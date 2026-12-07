@@ -7,6 +7,7 @@ import { startConfirmationReconciler } from "./modules/customer-messages/custome
 import { startTravelReminderWorker } from "./modules/egypt-clearance/travel-reminders.service.js";
 import prisma from "./config/database.js";
 import { startServer } from "./startup.js";
+import { startBotWorkers } from "./modules/whatsapp-bot/bot.service.js";
 
 const port = Number(process.env.PORT) || 5000;
 const positive = (value, fallback) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : fallback);
@@ -28,6 +29,9 @@ try {
         startConfirmationReconciler();
         // Staff reminders 3 days before an Egypt approval's travel date.
         startTravelReminderWorker();
+        // «نسيم»: resends replies that failed to send and answers stored
+        // messages a restart interrupted (modules/whatsapp-bot).
+        startBotWorkers();
       }
     },
   });

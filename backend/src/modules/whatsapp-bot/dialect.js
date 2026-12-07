@@ -1,0 +1,290 @@
+// Sudanese-Arabic understanding without a language model: normalization,
+// places, dates, traveler counts and intents. It is the fallback when the
+// model is not configured or unreachable, and it is also run on every
+// message so the model's answer can be cross-checked (a city the model
+// names must exist in PLACES; a date must parse).
+
+const DIACRITICS = /[ً-ْٰـ]/g; // harakat, dagger alif, tatweel
+const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+const PERSIAN_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
+
+export function normalizeArabic(text) {
+  return String(text ?? "")
+    .replace(DIACRITICS, "")
+    .replace(/[٠-٩]/g, (d) => String(ARABIC_DIGITS.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(PERSIAN_DIGITS.indexOf(d)))
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[،؛؟]/g, (c) => ({ "،": ",", "؛": ";", "؟": "?" })[c])
+    .replace(/(.)\1{2,}/g, "$1$1") // «سلاااام» → «سلاام»
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+// IATA code → names customers write (normalized form, see normalizeArabic).
+// Sudanese spellings and common misspellings included. Only these codes are
+// ever quoted: a city outside this list (or the Airport directory) is
+// treated as unknown and the customer is asked again.
+export const PLACES = Object.freeze({
+  PZU: { ar: "بورتسودان", names: ["بورتسودان", "بورت سودان", "بورسودان", "بورسعيد السودان", "البورت", "بورت", "port sudan", "portsudan", "pzu"] },
+  KRT: { ar: "الخرطوم", names: ["الخرطوم", "خرطوم", "الخرتوم", "khartoum", "krt"] },
+  KSL: { ar: "كسلا", names: ["كسلا", "كسلي", "kassala", "ksl"] },
+  DOG: { ar: "دنقلا", names: ["دنقلا", "دنقله", "دنقلي", "dongola", "dog"] },
+  EBD: { ar: "الأبيض", names: ["الابيض", "ابيض", "el obeid", "obeid", "ebd"] },
+  ATB: { ar: "عطبرة", names: ["عطبره", "عطبرا", "atbara", "atb"] },
+  MWE: { ar: "مروي", names: ["مروي", "merowe", "mwe"] },
+  ELF: { ar: "الفاشر", names: ["الفاشر", "فاشر", "el fasher", "elf"] },
+  NUD: { ar: "نيالا", names: ["نيالا", "nyala", "nud"] },
+  JED: { ar: "جدة", names: ["جده", "جدا", "جيده", "jeddah", "jedda", "jed"] },
+  MED: { ar: "المدينة المنورة", names: ["المدينه المنوره", "المدينه", "مدينه المنوره", "medina", "madinah", "med"] },
+  RUH: { ar: "الرياض", names: ["الرياض", "رياض", "riyadh", "ruh"] },
+  DMM: { ar: "الدمام", names: ["الدمام", "دمام", "dammam", "dmm"] },
+  TIF: { ar: "الطائف", names: ["الطايف", "طايف", "taif", "tif"] },
+  AHB: { ar: "أبها", names: ["ابها", "abha", "ahb"] },
+  GIZ: { ar: "جازان", names: ["جازان", "جيزان", "jazan", "giz"] },
+  TUU: { ar: "تبوك", names: ["تبوك", "tabuk", "tuu"] },
+  ELQ: { ar: "القصيم", names: ["القصيم", "قصيم", "qassim", "elq"] },
+  CAI: { ar: "القاهرة", names: ["القاهره", "قاهره", "مصر", "cairo", "cai"] },
+  ASW: { ar: "أسوان", names: ["اسوان", "aswan", "asw"] },
+  HBE: { ar: "الإسكندرية", names: ["اسكندريه", "الاسكندريه", "alexandria", "hbe"] },
+  DXB: { ar: "دبي", names: ["دبي", "دبى", "dubai", "dxb"] },
+  SHJ: { ar: "الشارقة", names: ["الشارقه", "شارقه", "sharjah", "shj"] },
+  AUH: { ar: "أبوظبي", names: ["ابوظبي", "ابو ظبي", "abu dhabi", "auh"] },
+  DOH: { ar: "الدوحة", names: ["الدوحه", "دوحه", "قطر", "doha", "doh"] },
+  MCT: { ar: "مسقط", names: ["مسقط", "عمان مسقط", "muscat", "mct"] },
+  KWI: { ar: "الكويت", names: ["الكويت", "كويت", "kuwait", "kwi"] },
+  BAH: { ar: "البحرين", names: ["البحرين", "بحرين", "bahrain", "bah"] },
+  IST: { ar: "إسطنبول", names: ["اسطنبول", "استنبول", "تركيا", "istanbul", "ist"] },
+  ADD: { ar: "أديس أبابا", names: ["اديس ابابا", "اديس", "addis ababa", "addis", "add"] },
+  JUB: { ar: "جوبا", names: ["جوبا", "juba", "jub"] },
+  NBO: { ar: "نيروبي", names: ["نيروبي", "nairobi", "nbo"] },
+  AMM: { ar: "عمّان", names: ["عمان الاردن", "الاردن", "amman", "amm"] },
+});
+
+const PLACE_INDEX = Object.entries(PLACES)
+  .flatMap(([code, place]) => place.names.map((name) => ({ code, name: normalizeArabic(name) })))
+  // Longest names first: «المدينه المنوره» before «المدينه», «بورت سودان» before «بورت».
+  .sort((a, b) => b.name.length - a.name.length);
+
+export function placeName(code) {
+  return PLACES[code]?.ar || code;
+}
+
+export function isKnownPlace(code) {
+  return Boolean(PLACES[String(code || "").toUpperCase()]);
+}
+
+// Every place mentioned, in reading order, with the word before it (من / الى).
+export function findPlaces(normalized) {
+  const hits = [];
+  const taken = new Array(normalized.length).fill(false);
+  for (const { code, name } of PLACE_INDEX) {
+    const pattern = new RegExp(`(^|[^\\p{L}])((?:لل|بال|وال|ب|ل|و|ف)?(?:ال)?)(${escapeRegExp(name)})(?=$|[^\\p{L}])`, "gu");
+    let match;
+    while ((match = pattern.exec(normalized))) {
+      const start = match.index + match[1].length;
+      const end = start + match[2].length + match[3].length;
+      if (taken.slice(start, end).some(Boolean)) continue;
+      for (let i = start; i < end; i += 1) taken[i] = true;
+      const before = normalized.slice(Math.max(0, start - 8), start);
+      hits.push({ code, start, prefix: match[2], before });
+    }
+  }
+  return hits.sort((a, b) => a.start - b.start);
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// Origin and destination from «من كسلا لجدة», «كسلا جدة», «عايز جده من بورتسودان».
+export function extractRoute(normalized) {
+  const places = findPlaces(normalized);
+  if (!places.length) return {};
+  const isFrom = (p) => /(^|\s)من\s*$/.test(p.before) || /(^|\s)(من)$/.test(p.before.trim());
+  const isTo = (p) => /(^|\s)(الي|لي|ل|علي|ناحيه|لحدي|لغايه)\s*$/.test(p.before) || p.prefix.startsWith("ل");
+  const from = places.find(isFrom);
+  const to = places.find((p) => p !== from && isTo(p));
+  if (from && to) return { origin: from.code, destination: to.code };
+  if (from) {
+    const other = places.find((p) => p.code !== from.code);
+    return other ? { origin: from.code, destination: other.code } : { origin: from.code };
+  }
+  if (to) {
+    const other = places.find((p) => p.code !== to.code);
+    return other ? { origin: other.code, destination: to.code } : { destination: to.code };
+  }
+  if (places.length >= 2 && places[0].code !== places[1].code) return { origin: places[0].code, destination: places[1].code };
+  return { mentioned: places[0].code };
+}
+
+const WEEKDAYS = [
+  ["الاحد", 0], ["احد", 0], ["الاتنين", 1], ["الاثنين", 1], ["اتنين", 1], ["التلات", 2], ["الثلاثاء", 2], ["التلاتا", 2],
+  ["الاربعاء", 3], ["الاربعا", 3], ["الخميس", 4], ["خميس", 4], ["الجمعه", 5], ["جمعه", 5], ["السبت", 6], ["سبت", 6],
+];
+const MONTHS = [
+  ["يناير", 1], ["فبراير", 2], ["مارس", 3], ["ابريل", 4], ["مايو", 5], ["يونيو", 6], ["يوليو", 7], ["اغسطس", 8],
+  ["سبتمبر", 9], ["اكتوبر", 10], ["نوفمبر", 11], ["ديسمبر", 12],
+  ["jan", 1], ["feb", 2], ["mar", 3], ["apr", 4], ["may", 5], ["jun", 6], ["jul", 7], ["aug", 8], ["sep", 9], ["oct", 10], ["nov", 11], ["dec", 12],
+];
+
+const pad = (n) => String(n).padStart(2, "0");
+export function isoDate(date) {
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
+}
+function utcDay(now) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+function addDays(date, days) {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+}
+function validDay(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date : null;
+}
+// A day/month without a year: this year, or next year when it already passed.
+function upcoming(today, month, day) {
+  const thisYear = validDay(today.getUTCFullYear(), month, day);
+  if (!thisYear) return null;
+  return thisYear < today ? validDay(today.getUTCFullYear() + 1, month, day) : thisYear;
+}
+
+// Travel date as YYYY-MM-DD (Sudan time is UTC+2; `now` is passed in so
+// tests are deterministic). Returns null when nothing date-like is found.
+export function extractDate(normalized, now = new Date()) {
+  const local = new Date(now.getTime() + 2 * 3600 * 1000);
+  const today = utcDay(local);
+  if (/بعد\s*بكره|بعد\s*بكرا|بعد بكرة/.test(normalized)) return isoDate(addDays(today, 2));
+  if (/\b(بكره|بكرا|باكر|غدا|بكرة)\b|(^|\s)(بكره|بكرا|باكر|غدا)(\s|$)/.test(normalized)) return isoDate(addDays(today, 1));
+  if (/(^|\s)(الليله|اليوم|الليلة)(\s|$)/.test(normalized)) return isoDate(today);
+
+  let m = normalized.match(/(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) {
+    const date = validDay(Number(m[1]), Number(m[2]), Number(m[3]));
+    if (date) return isoDate(date);
+  }
+  m = normalized.match(/(?:^|[^\d])(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2,4}))?(?!\d)/);
+  if (m) {
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : null;
+    const date = year ? validDay(year, month, day) : upcoming(today, month, day);
+    if (date) return isoDate(date);
+  }
+  for (const [name, month] of MONTHS) {
+    const re = new RegExp(`(\\d{1,2})\\s*(?:من\\s*)?(?:شهر\\s*)?${name}`);
+    m = normalized.match(re);
+    if (m) {
+      const date = upcoming(today, month, Number(m[1]));
+      if (date) return isoDate(date);
+    }
+  }
+  m = normalized.match(/(\d{1,2})\s*(?:من\s*)?(?:شهر|الشهر)\s*(\d{1,2})/);
+  if (m) {
+    const date = upcoming(today, Number(m[2]), Number(m[1]));
+    if (date) return isoDate(date);
+  }
+  // «يوم 15» / «15 الشهر الجاي»: the next 15th.
+  m = normalized.match(/(?:يوم|تاريخ|بتاريخ)\s*(\d{1,2})(?!\s*(?:نفر|شخص|زول|تذكره|تذاكر|[-/.]\d))/);
+  if (m) {
+    const day = Number(m[1]);
+    let date = validDay(today.getUTCFullYear(), today.getUTCMonth() + 1, day);
+    if (!date || date < today || /(الشهر|شهر)\s*(الجاي|القادم|الجاييه)/.test(normalized)) {
+      const next = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1));
+      date = validDay(next.getUTCFullYear(), next.getUTCMonth() + 1, day);
+    }
+    if (date) return isoDate(date);
+  }
+  for (const [name, weekday] of WEEKDAYS) {
+    if (new RegExp(`(^|\\s)(يوم\\s*)?${name}(\\s|$)`).test(normalized)) {
+      let diff = (weekday - today.getUTCDay() + 7) % 7;
+      // The next such day; «الجمعة» said on a Friday means next week's.
+      if (diff === 0) diff = 7;
+      return isoDate(addDays(today, diff));
+    }
+  }
+  return null;
+}
+
+const NUMBER_WORDS = [
+  ["واحد", 1], ["نفر واحد", 1], ["نفرين", 2], ["اتنين", 2], ["اثنين", 2], ["تنين", 2], ["تلاته", 3], ["ثلاثه", 3], ["تلاتة", 3],
+  ["اربعه", 4], ["اربعة", 4], ["خمسه", 5], ["سته", 6], ["سبعه", 7], ["تمنيه", 8], ["ثمانيه", 8], ["تسعه", 9],
+];
+
+// Number of travelers: «تذكرتين», «نفرين», «3 اشخاص», «انا ومرتي» (2), «انا وولدي وامي» (3).
+export function extractTravelers(normalized) {
+  if (/(تذكرتين|نفرين|شخصين|زولين|اتنين نفر)/.test(normalized)) return 2;
+  let m = normalized.match(/(\d{1,2})\s*(?:نفر|انفار|اشخاص|شخص|زول|ناس|تذاكر|تذكره|ركاب|راكب|افراد|معتمر|معتمرين)/);
+  if (m) return clampTravelers(Number(m[1]));
+  for (const [word, count] of NUMBER_WORDS) {
+    if (new RegExp(`(^|\\s)${word}\\s*(?:نفر|انفار|اشخاص|زول|تذاكر|ركاب|افراد|معتمرين)`).test(normalized)) return count;
+  }
+  m = normalized.match(/(^|\s)انا\s+و(\S+)(?:\s+و(\S+))?(?:\s+و(\S+))?/);
+  if (m) return 1 + [m[2], m[3], m[4]].filter(Boolean).length;
+  return null;
+}
+function clampTravelers(n) {
+  return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null;
+}
+
+// Intent keywords. Order matters: the first matching group wins, so the
+// specific asks (staff, booking confirmation) come before the general ones.
+const INTENT_RULES = [
+  ["HUMAN", /(موظف|زول\s*(حقيقي|بشر)|انسان|بشري|عايز\s*(اتكلم|اكلم)|داير\s*(اتكلم|اكلم)|كلمني|اتصل|اتصلوا|ادوني\s*زول|المدير|شكوي|شكوه)/],
+  ["BOOK", /(احجز(لي)?|احجزوا|اكد(وا)?\s*(الحجز|لي)|تاكيد\s*الحجز|اصدر|اصدار|اقطع(لي)?|اقطعوا|عايز\s*اقطع|داير\s*اقطع|ادفع|طريقه\s*الدفع|حسابكم|رقم\s*الحساب)/],
+  ["SECURITY_APPROVAL", /(موافقه\s*(امنيه|حربي|الحربي|مصر)|الموافقه\s*الامنيه|موافقه\s*امنيه|حربي|تصريح\s*(امني|دخول)|كلير(نس)?|clearance)/],
+  ["UMRAH", /(عمره|العمره|معتمر|اعتمر|الحرم|الحرمين|umrah)/],
+  ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|visa|زياره\s*عائليه|زياره)/],
+  ["FLIGHT", /(تذكر|تذاكر|تزكر|طياره|طيران|رحله|حجز|سفر|مسافر|مسافرين|اسافر|ماشي|طالع|نازل|تاركو|بدر|tarco|badr|flight|ticket)/],
+  ["GREETING", /^(السلام عليكم|سلام|السلام|مرحبا|هلا|اهلا|صباح|مساء|كيفنك|كيفك|ازيك|ازيكم|يا\s*نسيم|hi|hello)/],
+  ["THANKS", /(شكرا|مشكور|تسلم|الله\s*يجزيك|جزاك\s*الله|مشكورين|ثانكس|thanks)/],
+];
+
+export function detectIntent(normalized) {
+  for (const [intent, pattern] of INTENT_RULES) {
+    if (pattern.test(normalized)) return intent;
+  }
+  return null;
+}
+
+export function detectAirline(normalized) {
+  if (/(تاركو|tarco|3t)/.test(normalized)) return "3T";
+  if (/(بدر|badr|j4)/.test(normalized)) return "J4";
+  return null;
+}
+
+export function asksPrice(normalized) {
+  return /(سعر|اسعار|(^|\s)(بكم|بكام|كم|بي\s*كم)(\s|\?|$)|تكلفه|تكلف|قروش|فلوس|رسوم|التمن|الثمن)/.test(normalized);
+}
+
+export function wantsReturn(normalized) {
+  return /(ذهاب\s*و\s*(عوده|اياب|رجوع)|ذهاب\s*واياب|رايح\s*جاي|وراجع|و\s*الرجوع|round)/.test(normalized);
+}
+
+// Rule-based understanding of one message.
+export function understandWithRules(text, now = new Date()) {
+  const normalized = normalizeArabic(text);
+  const route = extractRoute(normalized);
+  const slots = {};
+  if (route.origin) slots.origin = route.origin;
+  if (route.destination) slots.destination = route.destination;
+  if (route.mentioned) slots.mentioned = route.mentioned;
+  const date = extractDate(normalized, now);
+  if (date) slots.date = date;
+  const travelers = extractTravelers(normalized);
+  if (travelers) slots.travelers = travelers;
+  const airline = detectAirline(normalized);
+  if (airline) slots.airline = airline;
+  if (/(مصر|القاهره|حربي)/.test(normalized) && /(بري|البر|المعبر|ارقين|قسطل|اشكيت|بص|البص)/.test(normalized)) slots.entryMode = "BORDER";
+  else if (/(مصر|القاهره|حربي|موافقه)/.test(normalized) && /(جوي|طياره|بالطياره|مطار)/.test(normalized)) slots.entryMode = "AIR";
+  let intent = detectIntent(normalized);
+  // «كسلا جده يوم 10» with no keyword is a flight question.
+  if ((!intent || intent === "GREETING") && (slots.origin || slots.destination) && (slots.date || asksPrice(normalized))) intent = "FLIGHT";
+  return { intent: intent || "UNKNOWN", slots, asksPrice: asksPrice(normalized), roundTrip: wantsReturn(normalized), source: "rules", normalized };
+}

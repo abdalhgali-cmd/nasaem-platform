@@ -270,5 +270,20 @@
   "POST /api/users": ["SUPER_ADMIN"],
   "POST /api/visa-types": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"],
   "POST /api/visa-types/:visaTypeId/requirements": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"],
-  "PUT /api/contact-requests/egypt/alert-settings": ["ADMIN", "SUPER_ADMIN"]
+  "PUT /api/contact-requests/egypt/alert-settings": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/webhook": "PUBLIC",
+  "POST /api/whatsapp-bot/webhook": "PUBLIC",
+  "POST /api/whatsapp-bot/fares/ingest": "PUBLIC",
+  "GET /api/whatsapp-bot/admin/status": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/conversations": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/conversations/:id": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/conversations/:id/reply": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/conversations/:id/mode": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/simulate": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/fares": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/quote-preview": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/margins": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/margins": ["ADMIN", "SUPER_ADMIN"],
+  "PATCH /api/whatsapp-bot/admin/margins/:id": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/profit-summary": ["ADMIN", "SUPER_ADMIN"]
 }

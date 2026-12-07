@@ -1,5 +1,14 @@
 # Nasaem Platform — Release Tasks
 
+## «نسيم» WhatsApp assistant — 2026-12-07 (branch `claude/naseem-whatsapp-bot-as5dn5`, local test version)
+
+Owner request: Sudanese-dialect WhatsApp bot on the official Cloud API, prices only from existing data (cheapest purchase cost by current FX + margin, sale price only to the customer), flights / Umrah / visas / security approval, admin panel, human handoff, no automatic booking, no duplicate replies, survives connection loss, runs on the cloud server. Local test first; **no official number, no deployment without owner approval.** Design and setup: `docs/whatsapp-bot.md`.
+
+- Added: `backend/src/modules/whatsapp-bot/` (webhook with Meta signature check, fare ingest for the Tarco/Badr monitors, pricing on top of the existing FX rates and catalog pricing, dialect rules + optional Claude extraction, outbox with retries), additive migration `20261207100000_whatsapp_bot` (4 new tables), feature flag `WHATSAPP_BOT`, FX rate `OMR`, admin page `/admin/whatsapp`. `fx-refresh.service.js` now uses the shared FX key list (QAR/OMR inventory prices did not follow rate changes).
+- VERIFIED (local disposable PostgreSQL 16): new suites whatsappBotDialect + whatsappBotPricing + whatsappBotFlow 44/44; rbacMatrix, featureFlags, exchangeRates, flightFxRefresh green; web typecheck, lint (changed files) and `next build` green.
+- NOT TESTED: real Meta test number / public webhook, Claude with a real key, voice transcription provider, the actual Tarco/Badr monitors pushing fares, staging, GitHub Actions.
+- NEXT (owner): Meta developer app + test number and the env values in `docs/whatsapp-bot.md`; margin rules and FX rates; approval to deploy to staging. Then connect the monitors to `/api/whatsapp-bot/fares/ingest`.
+
 ## Production release — 2026-11-12 (owner-approved, all production data is test data per owner)
 
 - MERGED: PR #197 (`chore/security-deps-20261111` → `main`, merge commit `8795547a3ef364820bbe1f887161ec7585689ee1`) carrying #191–#196. Its tree equals the CI-verified head `739c8f5` (Backend, Frontend build, Playwright E2E, build-apk, backup drill all green). #192–#196 remain open only because their bases were intermediate branches.
