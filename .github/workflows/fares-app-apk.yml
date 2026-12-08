@@ -43,7 +43,9 @@ jobs:
       - name: Tests (pricing parity with the server, Excel, offline cache, no secrets)
         run: npm test
       - name: Stamp version
-        run: sed -i "s/appVersion: \"[^\"]*\"/appVersion: \"2.0.${{ github.run_number }}\"/" www/js/config.js
+        run: |
+          sed -i "s/appVersion: \"[^\"]*\"/appVersion: \"2.0.${{ github.run_number }}\"/" www/js/config.js
+          grep -F 'appVersion: "2.0.${{ github.run_number }}"' www/js/config.js
       - run: npx cap sync android
       - uses: actions/setup-java@v4
         with:
