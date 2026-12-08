@@ -598,3 +598,16 @@ Remaining known gaps (not blockers while every service is QUOTE): hotel and ferr
 - `fares-app/` «نسائم-أسعار الطيران» 2.x (`com.nasaem.airfares`; stable 1.2 `com.nasaem.fares` untouched). No secret in the APK: managers sign in and the app reads `/admin/fares/feed`. CI workflow `fares-app-apk.yml` builds a QA artifact only.
 - NOT TESTED: APK on a real device; Excel files from the real Tarco engine template (the layout is unknown — the PC is not reachable).
 - BLOCKED: FARE_INGEST_TOKEN on staging (owner enters it); FX values on staging (admin panel).
+
+## Fares app 2.1 + staging readiness — 2026-12-08
+- VERIFIED:
+  - CI APK build run 48129784933 (2.0.x) succeeded; 2.1 rebuilt on this commit
+  - app tests 9/9
+  - backend bot + RBAC + app↔API suites 72/72 (real sign-in, sync, employee 403, central rates via Bearer, logout revokes)
+- VERIFIED: a real Excel file (Drive «اسعار التذاكر», agency Badr sheet) imports 14 rows and reports 8 empty rows; the date is asked because the file has none. Its lookup sheet has wrong IATA codes; the app uses its own table.
+- VERIFIED: migration on the old schema with data, and the old code (f0a33b7) running on the migrated DB. Plan: docs/fares-staging-rollout.md.
+- NOT TESTED:
+  - APK on a real phone
+  - Excel exports from the PC monitors (Tarco V1.3/V2, Badr): the PC is not reachable
+  - the staging deploy itself (awaiting approval)
+- BLOCKED: FARE_INGEST_TOKEN (owner); staging deploy approval.

@@ -44,8 +44,8 @@ jobs:
         run: npm test
       - name: Stamp version
         run: |
-          sed -i "s/appVersion: \"[^\"]*\"/appVersion: \"2.0.${{ github.run_number }}\"/" www/js/config.js
-          grep -F 'appVersion: "2.0.${{ github.run_number }}"' www/js/config.js
+          sed -i "s/appVersion: \"[^\"]*\"/appVersion: \"2.1.${{ github.run_number }}\"/" www/js/config.js
+          grep -F 'appVersion: "2.1.${{ github.run_number }}"' www/js/config.js
       - run: npx cap sync android
       - uses: actions/setup-java@v4
         with:
@@ -59,7 +59,7 @@ jobs:
           chmod 600 ~/.android/debug.keystore
       - name: Build debug APK
         working-directory: fares-app/android
-        run: ./gradlew assembleDebug -PFARES_VERSION_CODE=$((200 + ${{ github.run_number }})) -PFARES_VERSION_NAME=2.0.${{ github.run_number }}
+        run: ./gradlew assembleDebug -PFARES_VERSION_CODE=$((210 + ${{ github.run_number }})) -PFARES_VERSION_NAME=2.1.${{ github.run_number }}
       - name: Verify package, version and that no secret is bundled
         working-directory: fares-app/android
         run: |
@@ -69,7 +69,7 @@ jobs:
           "$BT/aapt" dump badging "$APK" | grep -qF "name='com.nasaem.airfares'"
           if unzip -p "$APK" 'assets/public/*' | grep -aE 'FARE_INGEST_TOKEN|WHATSAPP_APP_SECRET'; then echo "::error::secret name found in APK"; exit 1; fi
           "$BT/apksigner" verify --print-certs "$APK" | head -3
-          mkdir -p ../dist && cp "$APK" ../dist/Nasaem-AirFares-2.0.${{ github.run_number }}-QA.apk
+          mkdir -p ../dist && cp "$APK" ../dist/Nasaem-AirFares-2.1.${{ github.run_number }}-QA.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Nasaem-AirFares-QA-apk

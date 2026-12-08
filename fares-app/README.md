@@ -1,4 +1,4 @@
-# «نسائم-أسعار الطيران» 2.x (internal staff app)
+# «نسائم لأسعار الطيران» 2.x (internal staff app)
 
 The new version of «نسائم-أسعار تاركو» (1.x, `com.nasaem.fares`). It has its own package id,
 `com.nasaem.airfares`, so the stable 1.2 app stays installed beside it.
@@ -23,3 +23,20 @@ Rules match the server (`tests/pricing.test.mjs` runs both on the same fares).
 `npm test` · CI: `.github/workflows/fares-app-apk.yml` builds a QA APK artifact only (no release,
 no distribution).
 Production servers are not listed in `www/js/config.js` until the owner approves.
+
+## 2.1
+- Agency identity: name «نسائم لأسعار الطيران», navy/gold/white, new launcher icon and splash.
+- Filters: departure, arrival, date, airline, purchase-account currency.
+- Per flight:
+  - adult / child / infant: sale price, cheapest purchase account, cost in SDG, profit, and savings versus the dearest usable account
+  - last update time, with a clear warning when the price is old or of unknown age
+- Rate bar on the search screen: any change recalculates every price instantly. Prices can be
+  saved centrally from «الصرف والأرباح».
+- Excel import reads the agency's own sheets:
+  - Arabic city, airline and currency names
+  - commission → net
+  - files without a date: the app asks for the date
+  - the wide Tarco-engine layout
+
+  Tested on the real Drive file «اسعار التذاكر»: 14 Badr rows imported, 8 empty rows reported.
+  That file's lookup sheet has wrong airport codes, so the app uses its own table.

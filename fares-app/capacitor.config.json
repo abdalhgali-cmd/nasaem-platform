@@ -1,6 +1,6 @@
 {
   "appId": "com.nasaem.airfares",
-  "appName": "نسائم أسعار الطيران",
+  "appName": "نسائم لأسعار الطيران",
   "webDir": "www",
   "server": { "androidScheme": "https" },
   "android": { "allowMixedContent": false },

@@ -3,9 +3,13 @@
 //   sheet «الرحلات»: one row per fare and account, headers = FARE_COLUMNS
 //                    (Arabic or English header names are both accepted);
 //   sheet «أسعار الصرف»: currency | SDG per unit.
+// Also reads the agency's own sheets (Arabic city / currency / airline names,
+// commission → net, no date column) and the wide Tarco-engine layout
+// (one price column per account: «سعودي شاشة», «عماني صافي», ...).
 // Imported rows are a snapshot: they keep the observation time in the file
 // (or the import time if missing) and are labelled as imported, never live.
 import { zipSync, unzipSync, strToU8, strFromU8 } from "../vendor/fflate.js";
+import { airline, airportCode, currencyCode, normAr } from "./places.js";
 
 export const FARE_COLUMNS = [
   ["source", "الشركة/المصدر"], ["account", "الحساب"], ["airlineCode", "رمز الشركة"], ["origin", "من"], ["destination", "إلى"],
@@ -13,7 +17,6 @@ export const FARE_COLUMNS = [
   ["totalAmount", "سعر الشاشة"], ["netAmount", "السعر الصافي"], ["currency", "العملة"], ["seatsAvailable", "المقاعد"],
   ["observedAt", "وقت الرصد"], ["reviewStatus", "حالة المراجعة"],
 ];
-const NUMERIC = new Set(["totalAmount", "netAmount", "seatsAvailable"]);
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function colName(i) {
@@ -86,68 +89,164 @@ export function readWorkbook(bytes) {
 
 // Excel stores dates as serial days since 1899-12-30.
 function asDay(v) {
+  if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return new Date(Math.round((v - 25569) * 86400_000)).toISOString().slice(0, 10);
-  const s = String(v || "").trim();
-  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/) || s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const s = toLatinDigits(String(v)).trim();
+  const m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/) || s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
   if (!m) return null;
   const [y, mo, d] = m[1].length === 4 ? [m[1], m[2], m[3]] : [m[3], m[2], m[1]];
-  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const iso = `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return Number.isNaN(Date.parse(iso)) ? null : iso;
 }
 function asTime(v) {
+  if (v === null || v === undefined || v === "") return null;
   if (typeof v === "number") return new Date(Math.round((v - 25569) * 86400_000)).toISOString();
-  const t = Date.parse(String(v || ""));
+  const t = Date.parse(toLatinDigits(String(v)));
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
 }
-const iata = (v) => { const s = String(v || "").trim().toUpperCase(); const m = s.match(/\(([A-Z]{3})\)\s*$/); return m ? m[1] : s; };
+// Arabic-Indic digits and separators («1٬566٬000٫00») → 1566000.00
+function toLatinDigits(s) {
+  return s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0));
+}
+function asNumber(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const s = toLatinDigits(String(v)).replace(/[٬,\s]/g, "").replace(/٫/g, ".");
+  const n = Number(s);
+  return s && Number.isFinite(n) ? n : null;
+}
+
+// Column aliases seen in the agency's files (staff sheets, the Tarco engine
+// template, this app's own export), compared after Arabic normalisation.
+const ALIASES = {
+  source: ["الشركة/المصدر", "المصدر", "source"],
+  airline: ["شركه الطيران", "شركة الطيران", "الشركة", "الناقل", "airline", "airlinecode", "رمز الشركة"],
+  account: ["الحساب", "حساب الشراء", "account"],
+  origin: ["من", "المغادرة", "مدينة المغادرة", "origin", "from"],
+  destination: ["إلى", "الى", "الوصول", "مدينة الوصول", "الوجهة", "destination", "to"],
+  route: ["المسار", "route"],
+  departDate: ["التاريخ", "تاريخ الرحلة", "تاريخ السفر", "date", "departdate"],
+  flightNumber: ["رقم الرحلة", "الرحلة", "flight", "flightnumber"],
+  cabin: ["الدرجة", "درجة الحجز", "cabin", "class"],
+  passengerType: ["فئة المسافر", "الفئة", "passengertype", "pax"],
+  totalAmount: ["سعر الشاشة", "السعر الرئسي", "السعر الرئيسي", "السعر", "الإجمالي", "total", "totalamount", "price"],
+  netAmount: ["السعر الصافي", "صافي المبلغ", "الصافي", "net", "netamount"],
+  commission: ["العموله", "العمولة", "commission"],
+  currency: ["العملة", "العمله", "currency"],
+  seatsAvailable: ["المقاعد", "المقاعد المتاحة", "seats", "seatsavailable"],
+  observedAt: ["وقت الرصد", "آخر تحديث", "اخر تحديث", "observedat", "updated"],
+  reviewStatus: ["حالة المراجعة", "reviewstatus"],
+};
+const HEADER = new Map(Object.entries(ALIASES).flatMap(([k, names]) => names.map((n) => [normAr(n), k])));
+// Wide layout (one row per route/date, one column per account price), e.g.
+// «سعودي شاشة», «عماني صافي», «سعر الطفل دولار».
+const WIDE_CUR = [["SDG", ["سوداني"]], ["SAR", ["سعودي"]], ["OMR", ["عماني"]], ["AED", ["اماراتي", "درهم"]], ["USD", ["دولار"]], ["EGP", ["مصري"]]];
+function wideColumn(header) {
+  const h = normAr(header);
+  const cur = WIDE_CUR.find(([, names]) => names.some((n) => h.includes(n)));
+  if (!cur) return null;
+  const kind = h.includes("صافي") ? "net" : h.includes("شاشه") || h.includes("شاشة") || h.includes("سعر") ? "screen" : null;
+  if (!kind) return null;
+  const pax = h.includes("رضيع") ? "INFANT" : h.includes("طفل") ? "CHILD" : "ADULT";
+  return { currency: cur[0], kind, pax };
+}
+const PAX = { "بالغ": "ADULT", "كبير": "ADULT", "طفل": "CHILD", "رضيع": "INFANT", adult: "ADULT", child: "CHILD", infant: "INFANT" };
+
+function pickSheet(book) {
+  // The sheet whose header row has the most recognised columns.
+  let best = null;
+  for (const [name, rows] of Object.entries(book)) {
+    const head = rows[0] || [];
+    const score = head.filter((h) => HEADER.has(normAr(h)) || wideColumn(h)).length;
+    if (!best || score > best.score) best = { name, rows, score };
+  }
+  return best;
+}
+
+// Returns { fares, rates, errors, needsDate, sheet }. `defaultDate` fills rows
+// without a date (staff price lists often have none); without it such rows
+// are reported and `needsDate` is true.
+export function workbookToFares(bytes, { importedAt = new Date().toISOString(), currencies, defaultDate = null } = {}) {
+  const book = readWorkbook(bytes);
+  const chosen = pickSheet(book);
+  const errors = [];
+  if (!chosen || chosen.score < 3) return { fares: [], rates: {}, errors: ["لم يُعثر على ورقة أسعار معروفة الأعمدة"], needsDate: false };
+  const [head, ...rows] = chosen.rows;
+  const cols = head.map((h) => HEADER.get(normAr(h)) || null);
+  const wide = head.map((h, i) => (cols[i] ? null : wideColumn(h)));
+  const hasLong = cols.includes("totalAmount") || cols.includes("netAmount");
+  const hasWide = wide.some(Boolean);
+  if (!cols.includes("route") && !(cols.includes("origin") && cols.includes("destination"))) errors.push("عمود مفقود: من / إلى");
+  if (!hasLong && !hasWide) errors.push("عمود مفقود: السعر");
+  if (errors.length) return { fares: [], rates: {}, errors, needsDate: false, sheet: chosen.name };
+  let needsDate = false;
+  const fares = [];
+  rows.forEach((row, i) => {
+    if (!row || row.every((v) => v === null || v === undefined || v === "")) return;
+    const line = i + 2;
+    const v = {};
+    cols.forEach((k, c) => { if (k) v[k] = row[c] ?? null; });
+    let origin = airportCode(v.origin);
+    let destination = airportCode(v.destination);
+    if (v.route && (!origin || !destination)) {
+      const parts = String(v.route).split(/\s*(?:→|←|-|–|إلى|الى)\s*/).filter(Boolean);
+      if (parts.length === 2) { origin = airportCode(parts[0]); destination = airportCode(parts[1]); }
+    }
+    if (!origin || !destination) { errors.push(`صف ${line}: مدينة غير معروفة (${v.origin ?? v.route ?? ""} → ${v.destination ?? ""})`); return; }
+    if (origin === destination) { errors.push(`صف ${line}: نفس المدينة`); return; }
+    const departDate = asDay(v.departDate) || defaultDate;
+    if (!departDate) { needsDate = true; errors.push(`صف ${line}: لا يوجد تاريخ`); return; }
+    const al = airline(v.airline) || airline(v.source) || { code: "3T", source: "TARCO" };
+    const base = {
+      source: al.source, airlineCode: al.code, origin, destination, departDate,
+      flightNumber: v.flightNumber ? String(v.flightNumber).trim() : null, cabin: v.cabin ? String(v.cabin).trim() : null,
+      seatsAvailable: asNumber(v.seatsAvailable), observedAt: asTime(v.observedAt) || importedAt, reviewStatus: "ACTIVE", importedFrom: "EXCEL",
+    };
+    base.available = base.seatsAvailable === null ? true : base.seatsAvailable > 0;
+    // No time in the file: the price is of unknown age, shown as such.
+    if (!asTime(v.observedAt)) base.observedUnknown = true;
+    const push = (f) => {
+      if (currencies && !currencies.includes(f.currency)) { errors.push(`صف ${line}: عملة غير مدعومة ${f.currency || "؟"}`); return; }
+      if (!(f.totalAmount > 0) && !(f.netAmount > 0)) return;
+      f.account = f.account || `${f.source}-${f.currency}`;
+      f.id = `x-${line}-${f.account}-${f.currency}-${f.passengerType}`;
+      fares.push(f);
+    };
+    if (hasLong) {
+      const total = asNumber(v.totalAmount);
+      let net = asNumber(v.netAmount);
+      const commission = asNumber(v.commission);
+      if ((net === null || net === 0) && total && commission) net = total - commission;
+      const currency = currencyCode(v.currency) || (v.currency ? null : "SDG");
+      const before = fares.length;
+      push({ ...base, account: v.account ? String(v.account).trim() : null, passengerType: PAX[normAr(v.passengerType)] || String(v.passengerType || "ADULT").toUpperCase(), totalAmount: total, netAmount: net || null, currency });
+      if (fares.length === before && !(total > 0) && !(net > 0)) errors.push(`صف ${line}: بلا سعر`);
+    }
+    if (hasWide) {
+      const acc = new Map();
+      wide.forEach((w, c) => {
+        if (!w) return;
+        const n = asNumber(row[c]);
+        if (n === null) return;
+        const key = `${w.currency}|${w.pax}`;
+        if (!acc.has(key)) acc.set(key, { currency: w.currency, pax: w.pax });
+        acc.get(key)[w.kind] = n;
+      });
+      for (const a of acc.values()) push({ ...base, account: null, passengerType: a.pax, totalAmount: a.screen ?? a.net, netAmount: a.net ?? null, currency: a.currency });
+    }
+  });
+  const rates = {};
+  const rateSheet = book["أسعار الصرف"] || book.Rates || null;
+  for (const [code, value] of (rateSheet || []).slice(1)) {
+    const c = currencyCode(code);
+    if (c && asNumber(value) > 0) rates[c] = asNumber(value);
+  }
+  return { fares, rates, errors, needsDate, sheet: chosen.name };
+}
 
 export function faresToWorkbook(fares, rates) {
   const header = FARE_COLUMNS.map(([, ar]) => ar);
   const rows = fares.map((f) => FARE_COLUMNS.map(([k]) => (k === "departDate" ? String(f.departDate).slice(0, 10) : f[k] ?? "")));
   const rateRows = [["العملة", "جنيه سوداني لكل وحدة"], ...Object.entries(rates).map(([c, r]) => [c, Number(r)])];
   return writeWorkbook({ "الرحلات": [header, ...rows], "أسعار الصرف": rateRows });
-}
-
-// Returns { fares, rates, errors }. Header names may be Arabic or English.
-export function workbookToFares(bytes, { importedAt = new Date().toISOString(), currencies } = {}) {
-  const book = readWorkbook(bytes);
-  const names = Object.keys(book);
-  const faresSheet = book["الرحلات"] || book.Fares || book[names[0]] || [];
-  const ratesSheet = book["أسعار الصرف"] || book.Rates || (names[1] ? book[names[1]] : []) || [];
-  const errors = [];
-  const [head = [], ...rows] = faresSheet;
-  const lookup = new Map(FARE_COLUMNS.flatMap(([k, ar]) => [[k.toLowerCase(), k], [ar, k]]));
-  const cols = head.map((h) => lookup.get(String(h ?? "").trim().toLowerCase()) || lookup.get(String(h ?? "").trim()) || null);
-  for (const need of ["origin", "destination", "departDate", "currency", "totalAmount", "account"]) {
-    if (!cols.includes(need)) errors.push(`عمود مفقود: ${FARE_COLUMNS.find(([k]) => k === need)[1]}`);
-  }
-  if (errors.length) return { fares: [], rates: {}, errors };
-  const fares = [];
-  rows.forEach((row, i) => {
-    if (!row || row.every((v) => v === null || v === undefined || v === "")) return;
-    const f = {};
-    cols.forEach((k, c) => { if (k) f[k] = row[c] ?? null; });
-    for (const k of NUMERIC) f[k] = f[k] === null || f[k] === "" || f[k] === undefined ? null : Number(f[k]);
-    f.origin = iata(f.origin); f.destination = iata(f.destination);
-    f.departDate = asDay(f.departDate);
-    f.currency = String(f.currency || "").trim().toUpperCase();
-    f.source = String(f.source || "TARCO").trim().toUpperCase().replace("تاركو", "TARCO").replace("بدر", "BADR");
-    f.airlineCode = String(f.airlineCode || (f.source === "BADR" ? "J4" : "3T")).trim().toUpperCase();
-    f.passengerType = String(f.passengerType || "ADULT").trim().toUpperCase();
-    f.observedAt = asTime(f.observedAt) || importedAt;
-    f.reviewStatus = "ACTIVE";
-    f.available = f.seatsAvailable === null ? true : f.seatsAvailable > 0;
-    f.importedFrom = "EXCEL";
-    const line = i + 2;
-    if (!/^[A-Z]{3}$/.test(f.origin) || !/^[A-Z]{3}$/.test(f.destination)) errors.push(`صف ${line}: رمز مطار غير صحيح`);
-    else if (!f.departDate) errors.push(`صف ${line}: تاريخ غير صحيح`);
-    else if (currencies && !currencies.includes(f.currency)) errors.push(`صف ${line}: عملة غير مدعومة ${f.currency}`);
-    else if (!(f.totalAmount > 0) && !(f.netAmount > 0)) errors.push(`صف ${line}: سعر غير صالح`);
-    else { f.id = `x-${line}-${f.account}-${f.currency}`; fares.push(f); }
-  });
-  const rates = {};
-  for (const [code, value] of ratesSheet.slice(1)) {
-    const c = String(code || "").trim().toUpperCase();
-    if (/^[A-Z]{3}$/.test(c) && Number(value) > 0) rates[c] = Number(value);
-  }
-  return { fares, rates, errors };
 }

@@ -1,6 +1,6 @@
 {
   "name": "nasaem-fares-app",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "«نسائم-أسعار الطيران»: internal staff app — Tarco/Badr fares, six currencies, cheapest purchase account, margins, offline cache, Excel, sync (Capacitor).",
   "type": "module",

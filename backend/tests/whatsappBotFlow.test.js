@@ -314,6 +314,21 @@ describe("«نسيم» WhatsApp flow", () => {
     assert.equal((await request(app).get("/api/whatsapp-bot/fares/ingest/ping").set("Authorization", "Bearer wrong-token-0123456789abcdef")).status, 401);
   });
 
+  test("duplicates in one batch collapse to one row (newest wins); different flight numbers are not compared together", async () => {
+    const t1 = new Date(Date.now() - 60_000).toISOString();
+    const t2 = new Date().toISOString();
+    const r = await ingest([tarco({ totalAmount: 150, observedAt: t1 }), tarco({ totalAmount: 160, observedAt: t2 }), tarco({ totalAmount: 150, observedAt: t1 })]);
+    assert.equal(r.body.data.stored, 2);
+    assert.equal(r.body.data.ignoredOlder, 1);
+    assert.equal(await prisma.supplierFare.count(), 1);
+    assert.equal(Number((await prisma.supplierFare.findFirst()).totalAmount), 160);
+    // Three accounts, but on three different flights: no outlier can be called.
+    const q = await ingest([tarco({ account: "X", flightNumber: "3T1", totalAmount: 100 }), tarco({ account: "Y", flightNumber: "3T2", totalAmount: 400 }), tarco({ account: "Z", flightNumber: "3T3", totalAmount: 150 })]);
+    assert.equal(q.body.data.quarantined, 0);
+    const cmp = await admin.get("/api/whatsapp-bot/admin/fares/compare").query({ origin: "KSL", destination: "JED", date: travelDay() });
+    assert.equal(cmp.body.data.flights.length, 4, "3T7202, 3T1, 3T2, 3T3 are separate flights");
+  });
+
   test("an implausible price is held for review (not deleted, not quoted) until a manager approves it", async () => {
     await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10, roundToSdg: 1000 }).expect(201);
     const r = await ingest([tarco({ account: "A", totalAmount: 150 }), tarco({ account: "B", totalAmount: 155 }), tarco({ account: "C", totalAmount: 50 })]);
