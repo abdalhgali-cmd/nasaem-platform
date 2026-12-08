@@ -572,3 +572,11 @@ VERIFIED wording: app flight and hotel screens and the website flight search say
 BLOCKED: `nasaem-website-change-plan.md` (named by the owner as the implementation reference) is not in either repository (any branch) nor findable in Google Drive; only the requirements stated directly by the owner were implemented against it.
 
 Remaining known gaps (not blockers while every service is QUOTE): hotel and ferry forms have no fixed-total step (a FIXED item there falls back to QUOTE, never charged unseen). FIXED stays disabled until the new Android app is distributed and checked on a real device.
+
+## Fare bridge (Tarco app → bot ingest), 2026-12-08
+- VERIFIED: the Nasaem-Tarco 1.2 APK (Drive) is offline-only (no INTERNET permission). Its data comes from Excel import of the Tarco engine XLSX plus a JSON backup; prices[] = EGP, SAR, OMR, SDG × screen/net. Its bundled rates are old (EGP 172, SAR 2400, OMR 23800) and it has no USD/AED.
+- VERIFIED: `scripts/fare-bridge` (dry run by default, staging allow-list, token from env), 4/4 tests. A dry run on the APK data at the 2026-12-08 rates: 271 fares, 39 past-dated, 5 outliers (e.g. KRT-DOG 12-25 EGP account 2.29× the median).
+- The bot already picks the cheapest account per trip after FX (fare-quote.js `pickCheapest`, with alternatives kept internal).
+- BLOCKED: FARE_INGEST_TOKEN is not set on staging. The owner enters it in Railway (staging, adaptable-quietude), like the other secrets.
+- BLOCKED: staging FX rates and margin rules need an admin entry. The PC monitors (V1.3/V2/Badr) are not reachable from the cloud ("not_available").
+- NEXT: the owner sets the token, then a `--send` test to staging; then a real WhatsApp quote with rates and margin.
