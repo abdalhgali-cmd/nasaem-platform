@@ -9,6 +9,21 @@ const int = (value, fallback, min = 0) => {
   return Number.isFinite(n) && n >= min ? Math.floor(n) : fallback;
 };
 
+// A placeholder left in a secret variable (e.g. "PASTE_APP_SECRET_HERE") is
+// treated as unset: a known string must never become the webhook signing
+// secret or the API token.
+const PLACEHOLDER = /^(paste[_-]|changeme|your[_-]|xxx|<)/i;
+export function isPlaceholder(value) {
+  return PLACEHOLDER.test(String(value || "").trim());
+}
+const secretValue = (...values) => {
+  for (const value of values) {
+    const text = String(value || "").trim();
+    if (text) return isPlaceholder(text) ? "" : text;
+  }
+  return "";
+};
+
 export function botConfig(env = process.env) {
   const allowList = String(env.WHATSAPP_BOT_ALLOWED_NUMBERS || "")
     .split(/[,\s]+/)
@@ -23,9 +38,9 @@ export function botConfig(env = process.env) {
     // WHATSAPP_BOT_TEST_MODE=false (owner approval to go live).
     testMode: !isProductionDeployment(env) || String(env.WHATSAPP_BOT_TEST_MODE || "true").toLowerCase() !== "false",
     allowList,
-    verifyToken: env.WHATSAPP_BOT_VERIFY_TOKEN || "",
-    appSecret: env.WHATSAPP_APP_SECRET || "",
-    token: env.WHATSAPP_BOT_API_TOKEN || env.WHATSAPP_API_TOKEN || "",
+    verifyToken: secretValue(env.WHATSAPP_BOT_VERIFY_TOKEN),
+    appSecret: secretValue(env.WHATSAPP_APP_SECRET),
+    token: secretValue(env.WHATSAPP_BOT_API_TOKEN, env.WHATSAPP_API_TOKEN),
     phoneNumberId: env.WHATSAPP_BOT_PHONE_NUMBER_ID || env.WHATSAPP_PHONE_NUMBER_ID || "",
     graphVersion: env.WHATSAPP_GRAPH_VERSION || "v21.0",
     graphBaseUrl: (env.WHATSAPP_GRAPH_BASE_URL || "https://graph.facebook.com").replace(/\/$/, ""),
@@ -86,4 +101,20 @@ export function botStatus(config = botConfig()) {
     fareMaxAgeHours: config.fareMaxAgeHours,
     handoffIdleMinutes: config.handoffIdleMinutes,
   };
+}
+
+// Startup report of the secret variables, without their values: which are
+// missing, which still hold a placeholder, and whether the App Secret has
+// Meta's format (32 hex characters).
+export function secretsReport(env = process.env) {
+  const names = ["WHATSAPP_BOT_API_TOKEN", "WHATSAPP_APP_SECRET", "WHATSAPP_BOT_VERIFY_TOKEN"];
+  const report = { missing: [], placeholder: [] };
+  for (const name of names) {
+    const value = String(env[name] || "").trim();
+    if (!value) report.missing.push(name);
+    else if (isPlaceholder(value)) report.placeholder.push(name);
+  }
+  const appSecret = String(env.WHATSAPP_APP_SECRET || "").trim();
+  report.appSecretFormatOk = /^[0-9a-f]{32}$/i.test(appSecret);
+  return report;
 }

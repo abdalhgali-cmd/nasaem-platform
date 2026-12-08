@@ -16,10 +16,10 @@ import prisma from "../../config/database.js";
 import { createNotification } from "../../utils/notifications.js";
 import { normalizePhone } from "../../utils/phone.js";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
-import { botConfig, mayAnswer, canSend } from "./config.js";
+import { botConfig, botStatus, mayAnswer, canSend, secretsReport } from "./config.js";
 import { understand } from "./nlu.js";
 import { decide, TEXT } from "./dialog.js";
-import { downloadMedia, markRead, sendText, transcribe } from "./transport.js";
+import { checkSendingAccess, downloadMedia, markRead, sendText, transcribe } from "./transport.js";
 
 const { Prisma } = prismaPackage;
 const LOCK_MS = 90_000;
@@ -371,8 +371,31 @@ export async function recoverOnce({ config = botConfig() } = {}) {
 }
 
 let recoveryTimer = null;
+// One log line at startup for operators: switches, secrets present or not
+// (never their values) and whether Meta accepts the token.
+export async function botSelfCheck(config = botConfig(), env = process.env) {
+  const status = botStatus(config);
+  const secrets = secretsReport(env);
+  const graph = config.enabled ? await checkSendingAccess(config) : { ok: false, error: "BOT_DISABLED" };
+  return {
+    enabled: status.enabled,
+    testMode: status.testMode,
+    allowListCount: status.allowListCount,
+    phoneNumberIdSet: Boolean(config.phoneNumberId),
+    missing: secrets.missing,
+    placeholder: secrets.placeholder,
+    appSecretFormatOk: secrets.appSecretFormatOk,
+    graphAccess: graph.ok ? "ok" : graph.error || `HTTP ${graph.status}`,
+  };
+}
+
 export function startBotWorkers({ intervalMs = 15_000 } = {}) {
   if (recoveryTimer) return;
+  if (botConfig().enabled) {
+    botSelfCheck()
+      .then((report) => console.log(`[whatsapp-bot] self-check ${JSON.stringify(report)}`))
+      .catch(() => console.log("[whatsapp-bot] self-check failed"));
+  }
   const run = () => track(recoverOnce());
   recoveryTimer = setInterval(run, intervalMs);
   recoveryTimer.unref?.();

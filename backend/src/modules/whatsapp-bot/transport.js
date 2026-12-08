@@ -39,6 +39,21 @@ export async function sendText(to, body, config = botConfig()) {
   }
 }
 
+// Whether Meta accepts the token for the configured phone number (a read of
+// the number's own record). Resolves { ok, status } or { ok:false, error }.
+export async function checkSendingAccess(config = botConfig()) {
+  if (!config.token || !config.phoneNumberId) return { ok: false, error: "NOT_CONFIGURED" };
+  try {
+    const response = await fetchImpl(graphUrl(config, `${config.phoneNumberId}?fields=id`), {
+      headers: { Authorization: `Bearer ${config.token}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    return { ok: response.ok, status: response.status };
+  } catch (error) {
+    return { ok: false, error: error?.name === "TimeoutError" ? "TIMEOUT" : "NETWORK" };
+  }
+}
+
 export async function markRead(waMessageId, config = botConfig()) {
   if (!config.token || !config.phoneNumberId || !waMessageId) return;
   await fetchImpl(graphUrl(config, `${config.phoneNumberId}/messages`), {
