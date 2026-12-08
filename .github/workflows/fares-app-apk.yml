@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - claude/naseem-whatsapp-bot-as5dn5
+      - dev/naseem
     paths:
       - "fares-app/**"
       - "backend/src/modules/whatsapp-bot/fare-quote.js"

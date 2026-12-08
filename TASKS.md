@@ -611,3 +611,17 @@ Remaining known gaps (not blockers while every service is QUOTE): hotel and ferr
   - Excel exports from the PC monitors (Tarco V1.3/V2, Badr): the PC is not reachable
   - the staging deploy itself (awaiting approval)
 - BLOCKED: FARE_INGEST_TOKEN (owner); staging deploy approval.
+
+## dev/naseem — admin recovery, CI gate, staging price pipeline — 2026-12-08
+Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18d1eeec`, deployed by the owner 18:39 UTC; no new staging deploy from this branch).
+- VERIFIED staging: `/api/health` 200; `GET /fares/ingest/ping` without token → 401; migrations: "No pending migrations"; bot self-check ok (test mode, allow-list 1).
+- VERIFIED (name only, value not read): `FARE_INGEST_TOKEN` and `SEED_ADMIN_PASSWORD` exist on staging/adaptable-quietude.
+- NEW `backend/src/scripts/admin-account.js` (`npm run admin:account`): read-only check of `admin@nasaem-platform.local` (exists / role / status / whether SEED_ADMIN_PASSWORD matches, yes/no); `--apply --confirm-database=<host>/<db>` creates it or resets its password to SEED_ADMIN_PASSWORD, ACTIVE + SUPER_ADMIN, ends old sessions, audit-logged. Refused on production; prints no password/hash/token. Tests: `adminAccountScript.test.js` 4/4.
+- BLOCKED (owner): running it on staging needs a shell in the service (`railway ssh`) — not available to Claude. Existence of the admin on staging is therefore NOT TESTED.
+- NEW CI: `ci.yml` runs on `dev/naseem` and this branch too, adds `fare_bridge` (python unittest + dry run) and `fares_app` (npm audit + tests) jobs and `release_gate` ("Staging release gate", green only if backend + fare bridge + fares app + web are green). `fares-app-apk.yml` also builds on `dev/naseem`.
+- NEW `scripts/staging-deploy-gate.sh <sha>`: refuses a staging deploy unless "Staging release gate" is green and no check failed/pending on that exact SHA. On `a506302` it answers BLOCKED (its backend suite never ran in GitHub CI; only the APK build did) — the deployed staging commit was tested locally only (72/72).
+- VERIFIED locally (disposable DB, same code): bridge dry-run, ping 200/401, Tarco+Badr 12-row batch → 11 stored (in-batch duplicate collapsed, newest Badr reading kept), resend → 0 stored / 11 unchanged, AED 3.58× outlier QUARANTINED, cheapest TARCO-SAR 1,858,500 / BADR-SAR 2,583,000 SDG; rates PATCH with owner values (SAR 3150, OMR 31500, AED 3390, USD 12200, EGP 219, SDG 1) → 200.
+- VERIFIED locally, real app UI (www, Pixel 7): manager sign-in, sync 11 fares, no secret in cache, offline: banner + cached results + last-update time + "no connection" on sync, real agency Excel import offline (snapshot label), logout clears session, password never stored.
+- NEW bot test: quarantined/rejected-only fare → no price sent, staff take over. Existing: stale → `PRICE_STALE_FARES` handoff, sale price only.
+- NOT TESTED on staging: ping with the real token, limited batch to staging, FX rates on staging, app sign-in against staging, real WhatsApp inbound — all need the owner (token in the proxy form or run by owner; admin login).
+- Margins: none created (owner forbids approving margins); app shows "بلا قاعدة ربح" and the bot hands over instead of quoting.

@@ -147,6 +147,19 @@ describe("«نسيم» WhatsApp flow", () => {
     assert.equal(conversation.handoffReason, "PRICE_STALE_FARES");
   });
 
+  test("an unconfirmed price (held for review or rejected) is never sent: staff take over", async () => {
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10 }).expect(201);
+    await ingest([tarco({ account: "HELD", totalAmount: 150 }), tarco({ account: "REJ", totalAmount: 140 })]);
+    await prisma.supplierFare.updateMany({ where: { flightNumber: "3T7202", account: "HELD" }, data: { reviewStatus: "QUARANTINED" } });
+    await prisma.supplierFare.updateMany({ where: { flightNumber: "3T7202", account: "REJ" }, data: { reviewStatus: "REJECTED" } });
+    await say(ALLOWED, `كسلا جدة ${dm(travelDay())} بكم`);
+    assert.equal(sent.length, 1);
+    assert.doesNotMatch(sent[0].text, /\d{3},\d{3}/, "no price in the reply");
+    const conversation = await conversationOf(ALLOWED);
+    assert.equal(conversation.mode, "HUMAN");
+    assert.match(conversation.handoffReason, /^PRICE_/);
+  });
+
   test("missing details are asked one at a time and the trip is remembered across messages", async () => {
     await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 5 }).expect(201);
     await ingest([tarco()]);
