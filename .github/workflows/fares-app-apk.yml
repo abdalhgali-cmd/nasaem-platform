@@ -1,0 +1,76 @@
+name: Fares app APK (internal QA)
+
+# «نسائم-أسعار الطيران» 2.x — internal staff app. Builds a QA APK as a
+# workflow artifact only; nothing is published or distributed from here.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - claude/naseem-whatsapp-bot-as5dn5
+    paths:
+      - "fares-app/**"
+      - "backend/src/modules/whatsapp-bot/fare-quote.js"
+      - ".github/workflows/fares-app-apk.yml"
+  pull_request:
+    paths:
+      - "fares-app/**"
+      - ".github/workflows/fares-app-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fares-app-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: fares-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: fares-app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Tests (pricing parity with the server, Excel, offline cache, no secrets)
+        run: npm test
+      - name: Stamp version
+        run: sed -i "s/appVersion: \"[^\"]*\"/appVersion: \"2.0.${{ github.run_number }}\"/" www/js/config.js
+      - run: npx cap sync android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Stable QA signing key (same QA key as the customer QA app; not a release key)
+        run: |
+          mkdir -p ~/.android
+          base64 -d ../mobile/android-debug.keystore.b64 > ~/.android/debug.keystore
+          chmod 600 ~/.android/debug.keystore
+      - name: Build debug APK
+        working-directory: fares-app/android
+        run: ./gradlew assembleDebug -PFARES_VERSION_CODE=$((200 + ${{ github.run_number }})) -PFARES_VERSION_NAME=2.0.${{ github.run_number }}
+      - name: Verify package, version and that no secret is bundled
+        working-directory: fares-app/android
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$BT/aapt" dump badging "$APK" | grep -E "^package:|^application-label:"
+          "$BT/aapt" dump badging "$APK" | grep -qF "name='com.nasaem.airfares'"
+          if unzip -p "$APK" 'assets/public/*' | grep -aE 'FARE_INGEST_TOKEN|WHATSAPP_APP_SECRET'; then echo "::error::secret name found in APK"; exit 1; fi
+          "$BT/apksigner" verify --print-certs "$APK" | head -3
+          mkdir -p ../dist && cp "$APK" ../dist/Nasaem-AirFares-2.0.${{ github.run_number }}-QA.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nasaem-AirFares-QA-apk
+          path: fares-app/dist/*.apk
+          if-no-files-found: error
+          retention-days: 14

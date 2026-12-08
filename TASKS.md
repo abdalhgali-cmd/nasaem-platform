@@ -580,3 +580,21 @@ Remaining known gaps (not blockers while every service is QUOTE): hotel and ferr
 - BLOCKED: FARE_INGEST_TOKEN is not set on staging. The owner enters it in Railway (staging, adaptable-quietude), like the other secrets.
 - BLOCKED: staging FX rates and margin rules need an admin entry. The PC monitors (V1.3/V2/Badr) are not reachable from the cloud ("not_available").
 - NEXT: the owner sets the token, then a `--send` test to staging; then a real WhatsApp quote with rates and margin.
+
+## Prices system: ingest hardening, review, central pricing, new app 2.x — 2026-12-08
+- VERIFIED (local, disposable DB): bot and RBAC suites 67/67, fare bridge 7/7, fares-app 7/7, web tsc and eslint clean.
+- Ingest now covers:
+  - six currencies (SDG/SAR/OMR/AED/USD/EGP) and passenger type
+  - dedupe by quote key (re-import = `unchanged`)
+  - refusal of readings older than 7 days
+  - token ping `GET /fares/ingest/ping`
+- Implausible prices: more than 1.6× above or below the same-flight median (3+ readings) → `QUARANTINED`. They stay stored and are never quoted until a manager approves or rejects them (`POST /admin/fares/:id/review`). Nothing is deleted.
+- Admin (نسيم ← الأسعار والهوامش):
+  - same-flight comparison with the cheapest purchase account
+  - review buttons
+  - margin rules by airline, route and passenger type
+  - the central FX panel already existed (أسعار الصرف tab)
+- Migration `20261208120000_fare_review_passenger_type`: additive columns with defaults (rollback-safe).
+- `fares-app/` «نسائم-أسعار الطيران» 2.x (`com.nasaem.airfares`; stable 1.2 `com.nasaem.fares` untouched). No secret in the APK: managers sign in and the app reads `/admin/fares/feed`. CI workflow `fares-app-apk.yml` builds a QA artifact only.
+- NOT TESTED: APK on a real device; Excel files from the real Tarco engine template (the layout is unknown — the PC is not reachable).
+- BLOCKED: FARE_INGEST_TOKEN on staging (owner enters it); FX values on staging (admin panel).

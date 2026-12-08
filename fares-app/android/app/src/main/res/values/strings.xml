@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">نسائم أسعار الطيران</string>
+    <string name="title_activity_main">نسائم أسعار الطيران</string>
+    <string name="package_name">com.nasaem.airfares</string>
+    <string name="custom_url_scheme">com.nasaem.airfares</string>
+</resources>
