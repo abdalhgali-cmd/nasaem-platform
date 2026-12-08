@@ -296,6 +296,64 @@ describe("«نسيم» WhatsApp flow", () => {
     assert.equal(Number(fares[0].totalAmount), 150);
   });
 
+  test("fare ingest: re-importing the same reading never duplicates; old exports and unknown currencies are refused", async () => {
+    const reading = tarco();
+    await ingest([reading]).expect(200);
+    const again = await ingest([reading]);
+    assert.equal(again.body.data.unchanged, 1);
+    assert.equal(again.body.data.stored, 0);
+    assert.equal(await prisma.supplierFare.count(), 1);
+    const old = await ingest([tarco({ account: "APK", observedAt: new Date(Date.now() - 8 * 86400_000).toISOString() })]);
+    assert.equal(old.body.data.rejectedStale, 1, "an APK / backup snapshot older than 7 days is not stored as a live price");
+    assert.equal((await ingest([tarco({ currency: "QAR" })])).status, 400);
+    const kept = await prisma.supplierFare.findFirst();
+    assert.equal(kept.flightNumber, "3T7202");
+    assert.equal(kept.currency, "USD");
+    assert.equal(kept.passengerType, "ADULT");
+    assert.equal((await request(app).get("/api/whatsapp-bot/fares/ingest/ping").set("Authorization", `Bearer ${INGEST}`)).status, 200);
+    assert.equal((await request(app).get("/api/whatsapp-bot/fares/ingest/ping").set("Authorization", "Bearer wrong-token-0123456789abcdef")).status, 401);
+  });
+
+  test("an implausible price is held for review (not deleted, not quoted) until a manager approves it", async () => {
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10, roundToSdg: 1000 }).expect(201);
+    const r = await ingest([tarco({ account: "A", totalAmount: 150 }), tarco({ account: "B", totalAmount: 155 }), tarco({ account: "C", totalAmount: 50 })]);
+    assert.equal(r.body.data.quarantined, 1);
+    const held = await prisma.supplierFare.findFirst({ where: { account: "C" } });
+    assert.equal(held.reviewStatus, "QUARANTINED");
+    assert.match(held.reviewReason, /OUTLIER/);
+
+    const preview = await admin.get("/api/whatsapp-bot/admin/quote-preview").query({ origin: "KSL", destination: "JED", date: travelDay() });
+    assert.equal(preview.body.data.internal.account, "A", "the held 50 USD fare is not quoted");
+
+    const cmp = await admin.get("/api/whatsapp-bot/admin/fares/compare").query({ origin: "KSL", destination: "JED", date: travelDay() });
+    assert.equal(cmp.status, 200);
+    const [flight] = cmp.body.data.flights;
+    assert.equal(flight.accounts.length, 3);
+    assert.equal(flight.cheapestFareId, (await prisma.supplierFare.findFirst({ where: { account: "A" } })).id);
+    assert.equal(flight.accounts.find((a) => a.account === "C").reason, "QUARANTINED");
+
+    assert.equal((await employee.post(`/api/whatsapp-bot/admin/fares/${held.id}/review`).send({ status: "APPROVED" })).status, 403);
+    await admin.post(`/api/whatsapp-bot/admin/fares/${held.id}/review`).send({ status: "APPROVED", note: "عرض حقيقي" }).expect(200);
+    const after = await admin.get("/api/whatsapp-bot/admin/quote-preview").query({ origin: "KSL", destination: "JED", date: travelDay() });
+    assert.equal(after.body.data.internal.account, "C");
+    assert.equal(await prisma.supplierFare.count(), 3, "nothing deleted");
+  });
+
+  test("margin rules by passenger type; the app feed is managers only and carries rates and rules", async () => {
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10, roundToSdg: 1000 }).expect(201);
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 5, roundToSdg: 1000, passengerType: "CHILD", airlineCode: "3T" }).expect(201);
+    await ingest([tarco(), tarco({ passengerType: "CHILD", totalAmount: 100 })]).expect(200);
+    assert.equal(await prisma.supplierFare.count(), 2, "a child fare is its own row");
+    const feed = await admin.get("/api/whatsapp-bot/admin/fares/feed");
+    assert.equal(feed.status, 200);
+    assert.equal(feed.body.data.fares.length, 2);
+    assert.equal(feed.body.data.marginRules.length, 2);
+    assert.ok(feed.body.data.rates.USD);
+    assert.deepEqual(feed.body.data.currencies, ["SDG", "SAR", "OMR", "AED", "USD", "EGP"]);
+    assert.equal((await employee.get("/api/whatsapp-bot/admin/fares/feed")).status, 403);
+    assert.equal((await request(app).get("/api/whatsapp-bot/admin/fares/feed")).status, 401);
+  });
+
   test("RBAC: employees handle conversations; costs, margins and the simulator are managers only", async () => {
     await ingest([tarco()]);
     assert.equal((await employee.get("/api/whatsapp-bot/admin/conversations")).status, 200);

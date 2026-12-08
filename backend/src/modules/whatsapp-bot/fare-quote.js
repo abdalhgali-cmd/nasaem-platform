@@ -35,6 +35,9 @@ export function isFresh(fare, now, maxAgeHours) {
   return Number.isFinite(observed) && now.getTime() - observed <= maxAgeHours * 3600 * 1000 && observed <= now.getTime() + 5 * 60 * 1000;
 }
 
+const BLOCKED_REVIEW = new Set(["QUARANTINED", "REJECTED"]);
+export const PASSENGER_TYPES = ["ADULT", "CHILD", "INFANT"];
+
 // Cheapest usable fare. Returns { best, considered, skipped } where skipped
 // lists why each other fare was left out (for the staff view).
 export function pickCheapest(fares, rates, { now = new Date(), maxAgeHours = 24 } = {}) {
@@ -42,6 +45,9 @@ export function pickCheapest(fares, rates, { now = new Date(), maxAgeHours = 24 
   const skipped = [];
   for (const fare of fares) {
     if (fare.available === false) { skipped.push({ id: fare.id, reason: "UNAVAILABLE" }); continue; }
+    // A fare held for review (price far from the other accounts) or rejected
+    // by staff is never quoted; it stays stored for the review screen.
+    if (BLOCKED_REVIEW.has(fare.reviewStatus)) { skipped.push({ id: fare.id, reason: fare.reviewStatus }); continue; }
     if (!isFresh(fare, now, maxAgeHours)) { skipped.push({ id: fare.id, reason: "STALE" }); continue; }
     const converted = costInSdg(fare, rates);
     if (converted.skip) { skipped.push({ id: fare.id, reason: converted.skip, currency: converted.currency }); continue; }
@@ -52,11 +58,13 @@ export function pickCheapest(fares, rates, { now = new Date(), maxAgeHours = 24 
 }
 
 // The most specific active rule for this service/airline/route.
-export function resolveMarginRule(rules, { service = "FLIGHT", airlineCode = null, origin = null, destination = null } = {}) {
+// passengerType: a rule without one applies to every passenger type.
+export function resolveMarginRule(rules, { service = "FLIGHT", airlineCode = null, origin = null, destination = null, passengerType = "ADULT" } = {}) {
   const fits = (rule, field, value) => !rule[field] || (value && String(rule[field]).toUpperCase() === String(value).toUpperCase());
   const candidates = rules.filter((rule) => rule.active !== false && rule.service === service
-    && fits(rule, "airlineCode", airlineCode) && fits(rule, "origin", origin) && fits(rule, "destination", destination));
-  const specificity = (rule) => (rule.origin ? 2 : 0) + (rule.destination ? 2 : 0) + (rule.airlineCode ? 1 : 0);
+    && fits(rule, "airlineCode", airlineCode) && fits(rule, "origin", origin) && fits(rule, "destination", destination)
+    && fits(rule, "passengerType", passengerType));
+  const specificity = (rule) => (rule.origin ? 4 : 0) + (rule.destination ? 4 : 0) + (rule.airlineCode ? 2 : 0) + (rule.passengerType ? 1 : 0);
   candidates.sort((a, b) => specificity(b) - specificity(a) || new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
   return candidates[0] || null;
 }
@@ -74,14 +82,15 @@ export function applyMargin(costSdg, rule) {
 }
 
 // Full quote. Returns { ok: true, sale, internal } or { ok: false, reason }.
-export function quoteFare(fares, rates, rules, { now = new Date(), maxAgeHours = 24, travelers = 1, defaultMarginPercent = null } = {}) {
-  const { best, considered, skipped } = pickCheapest(fares, rates, { now, maxAgeHours });
+export function quoteFare(fares, rates, rules, { now = new Date(), maxAgeHours = 24, travelers = 1, defaultMarginPercent = null, passengerType = "ADULT" } = {}) {
+  const ofType = fares.filter((f) => (f.passengerType || "ADULT") === passengerType);
+  const { best, considered, skipped } = pickCheapest(ofType, rates, { now, maxAgeHours });
   if (!best) {
-    const reason = fares.length === 0 ? "NO_FARES" : skipped.every((s) => s.reason === "STALE") ? "STALE_FARES" : skipped.some((s) => s.reason === "NO_RATE") ? "NO_RATE" : "NO_USABLE_FARE";
+    const reason = ofType.length === 0 ? "NO_FARES" : skipped.every((s) => s.reason === "STALE") ? "STALE_FARES" : skipped.some((s) => s.reason === "NO_RATE") ? "NO_RATE" : "NO_USABLE_FARE";
     return { ok: false, reason, internal: { skipped } };
   }
   const fare = best.fare;
-  const rule = resolveMarginRule(rules, { service: "FLIGHT", airlineCode: fare.airlineCode, origin: fare.origin, destination: fare.destination })
+  const rule = resolveMarginRule(rules, { service: "FLIGHT", airlineCode: fare.airlineCode, origin: fare.origin, destination: fare.destination, passengerType })
     || (defaultMarginPercent !== null ? { marginPercent: defaultMarginPercent, minMarginSdg: 0, roundToSdg: 1000, id: "ENV_DEFAULT" } : null);
   if (!rule) return { ok: false, reason: "NO_MARGIN_RULE", internal: { skipped, bestFareId: fare.id } };
   const priced = applyMargin(best.costSdg, rule);
@@ -116,4 +125,70 @@ export function quoteFare(fares, rates, rules, { now = new Date(), maxAgeHours =
       skipped,
     },
   };
+}
+
+// ---------------------------------------------------------------- comparison
+// Same flight = airline, route, day, flight number, cabin and passenger type.
+// Different accounts (and currencies) for the same flight are compared in SDG.
+export function comparisonKey(fare) {
+  const day = String(fare.departDate instanceof Date ? fare.departDate.toISOString() : fare.departDate).slice(0, 10);
+  return [fare.airlineCode, fare.origin, fare.destination, day, fare.flightNumber || "-", fare.cabin || "-", fare.passengerType || "ADULT"].join("|").toUpperCase();
+}
+
+// Fares whose SDG cost is more than `factor` times above or below the median of
+// the other fresh fares for the same flight (needs 3+ readings to tell which
+// one is off). Returns Map(id -> { ratio, medianSdg, costSdg }). Nothing is
+// deleted: the caller marks these QUARANTINED for staff review.
+export function detectOutliers(fares, rates, { now = new Date(), maxAgeHours = 24, factor = 1.6 } = {}) {
+  const groups = new Map();
+  for (const fare of fares) {
+    if (fare.available === false || fare.reviewStatus === "REJECTED" || !isFresh(fare, now, maxAgeHours)) continue;
+    const c = costInSdg(fare, rates);
+    if (c.skip) continue;
+    const key = comparisonKey(fare);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ fare, costSdg: c.costSdg });
+  }
+  const out = new Map();
+  for (const items of groups.values()) {
+    if (items.length < 3) continue;
+    const sorted = items.map((i) => i.costSdg).sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    for (const { fare, costSdg } of items) {
+      const ratio = costSdg / median;
+      if (ratio > factor || ratio < 1 / factor) out.set(fare.id, { ratio: round2(ratio), medianSdg: round2(median), costSdg });
+    }
+  }
+  return out;
+}
+
+// Staff comparison view: per flight, every account's cost in SDG, cheapest
+// usable first, with why a fare is not usable.
+export function compareFares(fares, rates, { now = new Date(), maxAgeHours = 24 } = {}) {
+  const groups = new Map();
+  for (const fare of fares) {
+    const key = comparisonKey(fare);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(fare);
+  }
+  return [...groups.entries()].map(([key, items]) => {
+    const { best, considered, skipped } = pickCheapest(items, rates, { now, maxAgeHours });
+    const why = new Map(skipped.map((s) => [s.id, s.reason]));
+    const cost = new Map(considered.map((c) => [c.fare.id, c]));
+    const f0 = items[0];
+    return {
+      key,
+      airlineCode: f0.airlineCode, origin: f0.origin, destination: f0.destination,
+      departDate: String(f0.departDate instanceof Date ? f0.departDate.toISOString() : f0.departDate).slice(0, 10),
+      flightNumber: f0.flightNumber || null, cabin: f0.cabin || null, passengerType: f0.passengerType || "ADULT",
+      cheapestFareId: best?.fare.id || null,
+      accounts: items.map((f) => ({
+        fareId: f.id, source: f.source, account: f.account, currency: f.currency,
+        totalAmount: Number(f.totalAmount), netAmount: f.netAmount === null || f.netAmount === undefined ? null : Number(f.netAmount),
+        seatsAvailable: f.seatsAvailable ?? null, observedAt: f.observedAt, reviewStatus: f.reviewStatus || "ACTIVE",
+        costSdg: cost.get(f.id)?.costSdg ?? null, usable: cost.has(f.id), reason: why.get(f.id) || null,
+      })).sort((a, b) => (a.costSdg ?? Infinity) - (b.costSdg ?? Infinity)),
+    };
+  });
 }

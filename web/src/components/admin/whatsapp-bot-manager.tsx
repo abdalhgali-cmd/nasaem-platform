@@ -15,14 +15,19 @@ type Quote = { kind?: string; reason?: string; sale?: { perTravelerSdg: number; 
 type Message = { id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
 type Detail = Omit<Conversation, "lastMessage"> & { windowOpen: boolean; messages: Message[] };
 type Status = { bot: Record<string, string | number | boolean | null>; conversationsNeedingAttention: number; conversationsWithStaff: number; fares: { count: number; lastObservedAt: string | null }; rates: Record<string, { rate: number | null; active: boolean; updatedAt: string | null }> };
-type Fare = { id: string; source: string; account: string; airlineCode: string; origin: string; destination: string; departDate: string; flightNumber: string | null; totalAmount: string; netAmount: string | null; currency: string; observedAt: string; available: boolean };
-type Rule = { id: string; airlineCode: string | null; origin: string | null; destination: string | null; marginPercent: string; minMarginSdg: string; roundToSdg: number; active: boolean };
+type Fare = { id: string; source: string; account: string; airlineCode: string; origin: string; destination: string; departDate: string; flightNumber: string | null; totalAmount: string; netAmount: string | null; currency: string; observedAt: string; available: boolean; cabin: string | null; passengerType: string; seatsAvailable: number | null; reviewStatus: "ACTIVE" | "QUARANTINED" | "APPROVED" | "REJECTED"; reviewReason: string | null };
+type CompareAccount = { fareId: string; source: string; account: string; currency: string; totalAmount: number; netAmount: number | null; seatsAvailable: number | null; observedAt: string; reviewStatus: string; costSdg: number | null; usable: boolean; reason: string | null };
+type CompareFlight = { key: string; airlineCode: string; origin: string; destination: string; departDate: string; flightNumber: string | null; cabin: string | null; passengerType: string; cheapestFareId: string | null; accounts: CompareAccount[] };
+type Rule = { id: string; airlineCode: string | null; origin: string | null; destination: string | null; passengerType: string | null; marginPercent: string; minMarginSdg: string; roundToSdg: number; active: boolean };
 type Profit = { days: number; quotes: number; quotedSaleSdg: number; quotedMarginSdg: number; averageMarginPercent: number | null; bookingRequests: number };
 
 const API = "/whatsapp-bot/admin";
 const sdg = (n: number | null | undefined) => (n === null || n === undefined ? "—" : `${Math.round(Number(n)).toLocaleString("en-US")} ج.س`);
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("ar-EG", { dateStyle: "short", timeStyle: "short" }) : "—");
 const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+const PAX: Record<string, string> = { ADULT: "بالغ", CHILD: "طفل", INFANT: "رضيع" };
+const REVIEW: Record<string, string> = { ACTIVE: "فعّال", QUARANTINED: "معزول للمراجعة", APPROVED: "معتمد", REJECTED: "مرفوض" };
+const SKIP: Record<string, string> = { STALE: "قديم", NO_RATE: "لا سعر صرف", UNAVAILABLE: "غير متاح", QUARANTINED: "معزول", REJECTED: "مرفوض", NO_AMOUNT: "بلا سعر" };
 const input = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm";
 const card = "rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-6";
 
@@ -136,7 +141,7 @@ function Inbox({ manager }: { manager: boolean }) {
 function Pricing() {
   const [fares, setFares] = React.useState<Fare[]>([]);
   const [rules, setRules] = React.useState<Rule[]>([]);
-  const [form, setForm] = React.useState({ airlineCode: "", origin: "", destination: "", marginPercent: "10", minMarginSdg: "0", roundToSdg: "1000" });
+  const [form, setForm] = React.useState({ airlineCode: "", origin: "", destination: "", passengerType: "", marginPercent: "10", minMarginSdg: "0", roundToSdg: "1000" });
   const [message, setMessage] = React.useState<{ kind: "error" | "ok"; text: string } | null>(null);
   const load = React.useCallback(async () => {
     try {
@@ -148,9 +153,12 @@ function Pricing() {
   async function addRule(e: React.FormEvent) {
     e.preventDefault(); setMessage(null);
     try {
-      await adminRequest(`${API}/margins`, { method: "POST", body: JSON.stringify({ airlineCode: form.airlineCode || null, origin: form.origin || null, destination: form.destination || null, marginPercent: Number(form.marginPercent), minMarginSdg: Number(form.minMarginSdg), roundToSdg: Number(form.roundToSdg) }) });
+      await adminRequest(`${API}/margins`, { method: "POST", body: JSON.stringify({ airlineCode: form.airlineCode || null, origin: form.origin || null, destination: form.destination || null, passengerType: form.passengerType || null, marginPercent: Number(form.marginPercent), minMarginSdg: Number(form.minMarginSdg), roundToSdg: Number(form.roundToSdg) }) });
       setMessage({ kind: "ok", text: "حُفظت قاعدة الهامش" }); await load();
     } catch (err) { setMessage({ kind: "error", text: errorText(err, "تعذر الحفظ") }); }
+  }
+  async function review(fare: Fare, status: "APPROVED" | "REJECTED") {
+    try { await adminRequest(`${API}/fares/${fare.id}/review`, { method: "POST", body: JSON.stringify({ status }) }); setMessage({ kind: "ok", text: status === "APPROVED" ? "اعتُمد السعر" : "رُفض السعر (محفوظ ولن يُعرض)" }); await load(); } catch (err) { setMessage({ kind: "error", text: errorText(err, "تعذر التحديث") }); }
   }
   async function toggle(rule: Rule) {
     try { await adminRequest(`${API}/margins/${rule.id}`, { method: "PATCH", body: JSON.stringify({ active: !rule.active }) }); await load(); } catch (err) { setMessage({ kind: "error", text: errorText(err, "تعذر التحديث") }); }
@@ -160,8 +168,9 @@ function Pricing() {
       {message ? <Alert kind={message.kind} text={message.text} /> : null}
       <form onSubmit={addRule} className={card}>
         <h2 className="text-lg font-black">هوامش الربح</h2>
-        <p className="mt-1 text-sm text-muted-foreground">تُطبّق القاعدة الأكثر تحديدًا (مسار ثم شركة ثم عامة). بدون قاعدة فعّالة لا يعطي نسيم سعرًا ويحوّل العميل لموظف.</p>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <p className="mt-1 text-sm text-muted-foreground">تُطبّق القاعدة الأكثر تحديدًا (مسار ثم شركة ثم فئة المسافر ثم عامة). بدون قاعدة فعّالة لا يعطي نسيم سعرًا ويحوّل العميل لموظف.</p>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-7">
+          <label className="text-xs font-bold">فئة المسافر<select className={input} value={form.passengerType} onChange={(e) => setForm({ ...form, passengerType: e.target.value })}><option value="">الكل</option><option value="ADULT">بالغ</option><option value="CHILD">طفل</option><option value="INFANT">رضيع</option></select></label>
           <label className="text-xs font-bold">الشركة (3T/J4)<input className={input} value={form.airlineCode} onChange={(e) => setForm({ ...form, airlineCode: e.target.value.toUpperCase() })} placeholder="الكل" /></label>
           <label className="text-xs font-bold">من (IATA)<input className={input} value={form.origin} onChange={(e) => setForm({ ...form, origin: e.target.value.toUpperCase() })} placeholder="الكل" /></label>
           <label className="text-xs font-bold">إلى (IATA)<input className={input} value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value.toUpperCase() })} placeholder="الكل" /></label>
@@ -170,15 +179,51 @@ function Pricing() {
           <label className="text-xs font-bold">التقريب لأعلى (ج.س)<input className={input} type="number" min="1" value={form.roundToSdg} onChange={(e) => setForm({ ...form, roundToSdg: e.target.value })} /></label>
         </div>
         <button type="submit" className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground">إضافة قاعدة</button>
-        <ul className="mt-4 space-y-2">{rules.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>{r.airlineCode || "كل الشركات"} · {r.origin || "أي مدينة"} ← {r.destination || "أي مدينة"} · {r.marginPercent}% · أدنى {sdg(Number(r.minMarginSdg))} · تقريب {r.roundToSdg}</span><button type="button" onClick={() => void toggle(r)} className={`rounded-lg px-3 py-1 text-xs font-black ${r.active ? "bg-emerald-600 text-white" : "bg-muted"}`}>{r.active ? "فعّالة" : "متوقفة"}</button></li>)}</ul>
+        <ul className="mt-4 space-y-2">{rules.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm"><span>{r.airlineCode || "كل الشركات"} · {r.origin || "أي مدينة"} ← {r.destination || "أي مدينة"} · {r.passengerType ? PAX[r.passengerType] : "كل الفئات"} · {r.marginPercent}% · أدنى {sdg(Number(r.minMarginSdg))} · تقريب {r.roundToSdg}</span><button type="button" onClick={() => void toggle(r)} className={`rounded-lg px-3 py-1 text-xs font-black ${r.active ? "bg-emerald-600 text-white" : "bg-muted"}`}>{r.active ? "فعّالة" : "متوقفة"}</button></li>)}</ul>
       </form>
+      <ComparePanel />
       <div className={card}>
         <h2 className="text-lg font-black">أسعار الشراء المرصودة (داخلي)</h2>
-        <p className="mt-1 text-sm text-muted-foreground">تصل من برنامجي رصد تاركو وبدر عبر /api/whatsapp-bot/fares/ingest. لا يراها العميل.</p>
-        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="p-2 text-start">المصدر/الحساب</th><th className="p-2 text-start">الرحلة</th><th className="p-2 text-start">التاريخ</th><th className="p-2 text-start">الإجمالي</th><th className="p-2 text-start">الصافي</th><th className="p-2 text-start">رُصد</th></tr></thead>
-          <tbody>{fares.length === 0 ? <tr><td colSpan={6} className="p-6 text-center text-muted-foreground">لا توجد أسعار مرصودة بعد.</td></tr> : null}{fares.map((f) => <tr key={f.id} className={`border-b ${f.available ? "" : "opacity-50"}`}><td className="p-2">{f.source} / {f.account}</td><td className="p-2" dir="ltr">{f.airlineCode} {f.flightNumber || ""} {f.origin}→{f.destination}</td><td className="p-2">{f.departDate.slice(0, 10)}</td><td className="p-2">{f.totalAmount} {f.currency}</td><td className="p-2">{f.netAmount ?? "—"}</td><td className="p-2">{when(f.observedAt)}</td></tr>)}</tbody></table></div>
+        <p className="mt-1 text-sm text-muted-foreground">تصل من برنامجي رصد تاركو وبدر عبر /api/whatsapp-bot/fares/ingest. لا يراها العميل. السعر البعيد عن بقية الحسابات لنفس الرحلة يُعزل للمراجعة ولا يُحذف.</p>
+        <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-sm"><thead><tr className="border-b text-xs text-muted-foreground"><th className="p-2 text-start">المصدر/الحساب</th><th className="p-2 text-start">الرحلة</th><th className="p-2 text-start">التاريخ</th><th className="p-2 text-start">الإجمالي</th><th className="p-2 text-start">الصافي</th><th className="p-2 text-start">المقاعد</th><th className="p-2 text-start">رُصد</th><th className="p-2 text-start">المراجعة</th></tr></thead>
+          <tbody>{fares.length === 0 ? <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">لا توجد أسعار مرصودة بعد.</td></tr> : null}{fares.map((f) => <tr key={f.id} className={`border-b ${f.available ? "" : "opacity-50"}`}><td className="p-2">{f.source} / {f.account}</td><td className="p-2" dir="ltr">{f.airlineCode} {f.flightNumber || ""} {f.origin}→{f.destination} {f.cabin || ""} {f.passengerType !== "ADULT" ? PAX[f.passengerType] : ""}</td><td className="p-2">{f.departDate.slice(0, 10)}</td><td className="p-2">{f.totalAmount} {f.currency}</td><td className="p-2">{f.netAmount ?? "—"}</td><td className="p-2">{f.seatsAvailable ?? "—"}</td><td className="p-2">{when(f.observedAt)}</td><td className="p-2"><span className={f.reviewStatus === "QUARANTINED" ? "font-black text-amber-700" : f.reviewStatus === "REJECTED" ? "text-red-700" : ""} title={f.reviewReason || undefined}>{REVIEW[f.reviewStatus] || f.reviewStatus}</span>{f.reviewStatus === "QUARANTINED" ? <span className="ms-2 inline-flex gap-1"><button type="button" onClick={() => void review(f, "APPROVED")} className="rounded-lg bg-emerald-600 px-2 py-0.5 text-xs font-black text-white">اعتماد</button><button type="button" onClick={() => void review(f, "REJECTED")} className="rounded-lg bg-red-600 px-2 py-0.5 text-xs font-black text-white">رفض</button></span> : null}</td></tr>)}</tbody></table></div>
       </div>
     </div>
+  );
+}
+
+// Same flight, every purchase account side by side in SDG; cheapest usable first.
+function ComparePanel() {
+  const [q, setQ] = React.useState({ origin: "", destination: "", date: "" });
+  const [flights, setFlights] = React.useState<CompareFlight[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  async function search(e: React.FormEvent) {
+    e.preventDefault(); setError(null);
+    const params = new URLSearchParams({ origin: q.origin, destination: q.destination, ...(q.date ? { date: q.date } : {}) });
+    try { setFlights((await adminRequest<{ data: { flights: CompareFlight[] } }>(`${API}/fares/compare?${params}`)).data.flights); } catch (err) { setError(errorText(err, "تعذر البحث")); }
+  }
+  return (
+    <form onSubmit={search} className={card}>
+      <h2 className="text-lg font-black">مقارنة الحسابات لنفس الرحلة</h2>
+      <p className="mt-1 text-sm text-muted-foreground">نفس الشركة والمسار والتاريخ ورقم الرحلة والدرجة وفئة المسافر. التكلفة بالجنيه السوداني بأسعار صرف اليوم (الصافي أولًا). داخلي فقط.</p>
+      <div className="mt-4 grid gap-3 sm:grid-cols-4">
+        <label className="text-xs font-bold">من (IATA)<input className={input} required value={q.origin} onChange={(e) => setQ({ ...q, origin: e.target.value.toUpperCase() })} /></label>
+        <label className="text-xs font-bold">إلى (IATA)<input className={input} required value={q.destination} onChange={(e) => setQ({ ...q, destination: e.target.value.toUpperCase() })} /></label>
+        <label className="text-xs font-bold">التاريخ (اختياري)<input className={input} type="date" value={q.date} onChange={(e) => setQ({ ...q, date: e.target.value })} /></label>
+        <button type="submit" className="self-end rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground">قارن</button>
+      </div>
+      {error ? <div className="mt-3"><Alert kind="error" text={error} /></div> : null}
+      {flights && flights.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">لا توجد أسعار لهذا المسار.</p> : null}
+      <div className="mt-4 space-y-3">{(flights || []).map((fl) => (
+        <div key={fl.key} className="rounded-2xl border border-border p-3">
+          <div className="text-sm font-black" dir="ltr">{fl.airlineCode} {fl.flightNumber || ""} {fl.origin}→{fl.destination} · {fl.departDate} {fl.cabin || ""} · {PAX[fl.passengerType] || fl.passengerType}</div>
+          <ul className="mt-2 space-y-1 text-sm">{fl.accounts.map((a) => (
+            <li key={a.fareId} className={`flex flex-wrap justify-between gap-2 rounded-lg px-2 py-1 ${a.fareId === fl.cheapestFareId ? "bg-emerald-50 font-black text-emerald-800" : a.usable ? "" : "text-muted-foreground line-through"}`}>
+              <span>{a.source} / {a.account} · {a.netAmount ?? a.totalAmount} {a.currency}{a.seatsAvailable !== null ? ` · ${a.seatsAvailable} مقعد` : ""}</span>
+              <span>{a.usable ? sdg(a.costSdg) : SKIP[a.reason || ""] || a.reason}{a.fareId === fl.cheapestFareId ? " ← أرخص حساب للشراء" : ""}</span>
+            </li>))}</ul>
+        </div>))}</div>
+    </form>
   );
 }
 

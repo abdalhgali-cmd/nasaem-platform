@@ -18,11 +18,16 @@ import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
 import { logActivity } from "../../utils/activityLog.js";
 import { isProductionDeployment } from "../../config/deployment.js";
 import { normalizePhone } from "../../utils/phone.js";
-import { getCurrencyRateStatuses } from "../flights/flights.service.js";
+import { getCurrencyRateStatuses, getCurrencyRates } from "../flights/flights.service.js";
 import { botConfig, botStatus } from "./config.js";
 import { botIdle, ingestWebhook, processConversation, reasonLabel, scheduleConversation, setMode, staffReply } from "./bot.service.js";
 import { quoteFlight } from "./pricing.service.js";
 import { isKnownPlace } from "./dialect.js";
+import { PASSENGER_TYPES, compareFares } from "./fare-quote.js";
+import { INGEST_MAX_AGE_DAYS, ingestFares, reviewOutliers } from "./fare-store.js";
+
+// The six currencies the agency buys in (SDG per unit set in the admin rates).
+const SUPPORTED_CURRENCIES = ["SDG", "SAR", "OMR", "AED", "USD", "EGP"];
 
 const router = Router();
 const STAFF = ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"];
@@ -80,6 +85,7 @@ function requireIngestToken(req, res, next) {
 const money = z.union([z.number(), z.string().regex(/^\d+(\.\d+)?$/)]).transform(Number).refine((n) => Number.isFinite(n) && n >= 0);
 const FareInput = z.object({
   source: z.enum(["TARCO", "BADR", "OTHER"]),
+  passengerType: z.enum(PASSENGER_TYPES).default("ADULT"),
   account: z.string().trim().min(1).max(60),
   airlineCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,3}$/),
   origin: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/),
@@ -91,44 +97,27 @@ const FareInput = z.object({
   taxAmount: money.optional().nullable(),
   totalAmount: money.refine((n) => n > 0, "totalAmount must be > 0"),
   netAmount: money.optional().nullable(),
-  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/),
+  currency: z.string().trim().toUpperCase().refine((c) => SUPPORTED_CURRENCIES.includes(c), "unsupported currency"),
   seatsAvailable: z.number().int().min(0).max(999).optional().nullable(),
   available: z.boolean().optional(),
   observedAt: z.string().datetime({ offset: true }),
 }).refine((f) => f.origin !== f.destination, "origin and destination must differ");
 const IngestBody = z.object({ fares: z.array(FareInput).min(1).max(500) });
 
-function quoteKey(f) {
-  return [f.source, f.account, f.airlineCode, f.origin, f.destination, f.departDate, f.flightNumber || "-", f.cabin || "-"].join("|").toUpperCase();
-}
-
 router.post("/fares/ingest", ingestLimiter, requireIngestToken, async (req, res, next) => {
   try {
     const parsed = IngestBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, message: "Invalid fares", issues: parsed.error.issues.slice(0, 10).map((i) => ({ path: i.path.join("."), message: i.message })) });
-    let stored = 0;
-    let ignoredOlder = 0;
-    for (const f of parsed.data.fares) {
-      const key = quoteKey(f);
-      const observedAt = new Date(f.observedAt);
-      if (observedAt.getTime() > Date.now() + 10 * 60_000) continue; // clock in the future: ignore
-      const data = {
-        source: f.source, account: f.account, airlineCode: f.airlineCode, origin: f.origin, destination: f.destination,
-        departDate: new Date(`${f.departDate}T00:00:00.000Z`), flightNumber: f.flightNumber || null, cabin: f.cabin || null,
-        baseAmount: f.baseAmount ?? null, taxAmount: f.taxAmount ?? null, totalAmount: f.totalAmount, netAmount: f.netAmount ?? null,
-        currency: f.currency, seatsAvailable: f.seatsAvailable ?? null, available: f.available !== false, observedAt,
-      };
-      const existing = await prisma.supplierFare.findUnique({ where: { quoteKey: key }, select: { observedAt: true } });
-      // An older reading never overwrites a newer one (a monitor re-sending
-      // its backlog after a connection loss).
-      if (existing && existing.observedAt >= observedAt) { ignoredOlder += 1; continue; }
-      await prisma.supplierFare.upsert({ where: { quoteKey: key }, update: data, create: { quoteKey: key, ...data } });
-      stored += 1;
-    }
-    res.json({ success: true, data: { received: parsed.data.fares.length, stored, ignoredOlder } });
+    res.json({ success: true, data: await ingestFares(parsed.data.fares) });
   } catch (error) {
     next(error);
   }
+});
+
+// Token check for the monitors / bridge: 200 with a valid token, 401 without.
+// Stores nothing.
+router.get("/fares/ingest/ping", ingestLimiter, requireIngestToken, (req, res) => {
+  res.json({ success: true, data: { ok: true, maxAgeDays: INGEST_MAX_AGE_DAYS, currencies: SUPPORTED_CURRENCIES } });
 });
 
 // ------------------------------------------------------------ staff admin
@@ -254,8 +243,64 @@ router.get("/admin/fares", requireRole(...MANAGERS), async (req, res, next) => {
     const where = {};
     if (req.query.origin) where.origin = String(req.query.origin).toUpperCase();
     if (req.query.destination) where.destination = String(req.query.destination).toUpperCase();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || ""))) where.departDate = new Date(`${req.query.date}T00:00:00.000Z`);
+    if (["ACTIVE", "QUARANTINED", "APPROVED", "REJECTED"].includes(String(req.query.reviewStatus))) where.reviewStatus = String(req.query.reviewStatus);
     const fares = await prisma.supplierFare.findMany({ where, orderBy: [{ departDate: "asc" }, { observedAt: "desc" }], take: 200 });
     res.json({ success: true, data: fares });
+  } catch (error) { next(error); }
+});
+
+// Same flight, every account side by side (cost in SDG at today's rates).
+const CompareQuery = z.object({ origin: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/), destination: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+router.get("/admin/fares/compare", requireRole(...MANAGERS), async (req, res, next) => {
+  try {
+    const parsed = CompareQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ success: false, message: "origin and destination (IATA) are required" });
+    const { origin, destination, date } = parsed.data;
+    const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+    const where = { origin, destination, ...(date ? { departDate: new Date(`${date}T00:00:00.000Z`) } : { departDate: { gte: today } }) };
+    const [fares, rates] = await Promise.all([prisma.supplierFare.findMany({ where, orderBy: [{ departDate: "asc" }], take: 1000 }), getCurrencyRates()]);
+    res.json({ success: true, data: { rates, maxAgeHours: botConfig().fareMaxAgeHours, flights: compareFares(fares, rates, { maxAgeHours: botConfig().fareMaxAgeHours }) } });
+  } catch (error) { next(error); }
+});
+
+// Review a held / suspicious fare. Nothing is deleted.
+const ReviewBody = z.object({ status: z.enum(["APPROVED", "REJECTED", "ACTIVE"]), note: z.string().trim().max(300).optional() });
+router.post("/admin/fares/:id/review", requireRole(...MANAGERS), async (req, res, next) => {
+  try {
+    const parsed = ReviewBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, message: "status must be APPROVED, REJECTED or ACTIVE" });
+    const before = await prisma.supplierFare.findUnique({ where: { id: req.params.id } });
+    if (!before) return res.status(404).json({ success: false, message: "Fare not found" });
+    const fare = await prisma.supplierFare.update({ where: { id: before.id }, data: { reviewStatus: parsed.data.status, reviewReason: parsed.data.note || before.reviewReason, reviewedById: req.user.id, reviewedAt: new Date() } });
+    await logActivity({ userId: req.user.id, action: "WHATSAPP_FARE_REVIEW", entity: "SupplierFare", entityId: fare.id, oldValue: { reviewStatus: before.reviewStatus }, newValue: { reviewStatus: fare.reviewStatus, note: parsed.data.note || null }, req });
+    if (parsed.data.status === "ACTIVE") {
+      const day = fare.departDate.toISOString().slice(0, 10);
+      await reviewOutliers([`${fare.origin}|${fare.destination}|${day}`]);
+    }
+    res.json({ success: true, data: await prisma.supplierFare.findUnique({ where: { id: fare.id } }) });
+  } catch (error) { next(error); }
+});
+
+// Sync feed for the staff prices app («نسائم-أسعار الطيران»): staff sign in
+// with their own account (Bearer access token from /auth/login); no key is
+// built into the app. Internal costs: managers only.
+const FeedQuery = z.object({ since: z.string().datetime({ offset: true }).optional(), days: z.coerce.number().int().min(1).max(14).default(3) });
+router.get("/admin/fares/feed", requireRole(...MANAGERS), async (req, res, next) => {
+  try {
+    const parsed = FeedQuery.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ success: false, message: "Invalid query" });
+    const now = new Date();
+    const today = new Date(now.toISOString().slice(0, 10) + "T00:00:00.000Z");
+    const observedFrom = new Date(now.getTime() - parsed.data.days * 86400_000);
+    const where = { departDate: { gte: today }, observedAt: { gte: observedFrom }, ...(parsed.data.since ? { updatedAt: { gt: new Date(parsed.data.since) } } : {}) };
+    const [fares, rates, rules] = await Promise.all([
+      prisma.supplierFare.findMany({ where, orderBy: [{ origin: "asc" }, { destination: "asc" }, { departDate: "asc" }], take: 5000,
+        select: { id: true, source: true, account: true, airlineCode: true, origin: true, destination: true, departDate: true, flightNumber: true, cabin: true, passengerType: true, totalAmount: true, netAmount: true, currency: true, seatsAvailable: true, available: true, observedAt: true, reviewStatus: true, reviewReason: true, updatedAt: true } }),
+      getCurrencyRates(),
+      prisma.botMarginRule.findMany({ where: { active: true } }),
+    ]);
+    res.json({ success: true, data: { serverTime: now.toISOString(), maxAgeHours: botConfig().fareMaxAgeHours, currencies: SUPPORTED_CURRENCIES, rates, marginRules: rules, fares, truncated: fares.length === 5000 } });
   } catch (error) { next(error); }
 });
 
@@ -274,6 +319,7 @@ const RuleBody = z.object({
   airlineCode: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,3}$/).nullable().optional(),
   origin: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
   destination: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/).nullable().optional(),
+  passengerType: z.enum(PASSENGER_TYPES).nullable().optional(),
   marginPercent: z.coerce.number().min(0).max(200),
   minMarginSdg: z.coerce.number().min(0).max(100_000_000).default(0),
   roundToSdg: z.coerce.number().int().min(1).max(1_000_000).default(1000),
@@ -290,7 +336,7 @@ router.post("/admin/margins", requireRole(...MANAGERS), async (req, res, next) =
   try {
     const parsed = RuleBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, message: "Invalid margin rule", issues: parsed.error.issues.map((i) => i.path.join(".")) });
-    const rule = await prisma.botMarginRule.create({ data: { ...parsed.data, airlineCode: parsed.data.airlineCode || null, origin: parsed.data.origin || null, destination: parsed.data.destination || null, updatedById: req.user.id } });
+    const rule = await prisma.botMarginRule.create({ data: { ...parsed.data, airlineCode: parsed.data.airlineCode || null, origin: parsed.data.origin || null, destination: parsed.data.destination || null, passengerType: parsed.data.passengerType || null, updatedById: req.user.id } });
     await logActivity({ userId: req.user.id, action: "WHATSAPP_MARGIN_CREATE", entity: "BotMarginRule", entityId: rule.id, newValue: parsed.data, req });
     res.status(201).json({ success: true, data: rule });
   } catch (error) { next(error); }

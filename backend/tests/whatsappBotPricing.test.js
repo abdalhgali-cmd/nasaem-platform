@@ -65,3 +65,31 @@ describe("«نسيم» pricing: cheapest real purchase cost, then margin", () =>
     assert.equal(result.internal.costSdg, 390000);
   });
 });
+
+import { compareFares, detectOutliers } from "../src/modules/whatsapp-bot/fare-quote.js";
+
+describe("fare review and comparison", () => {
+  test("outliers need 3+ fresh readings of the same flight; held fares are never picked", () => {
+    const three = [fare({ id: "a", totalAmount: 150 }), fare({ id: "b", totalAmount: 152 }), fare({ id: "c", totalAmount: 40 })];
+    const out = detectOutliers(three, RATES, { now: NOW });
+    assert.deepEqual([...out.keys()], ["c"]);
+    assert.equal(detectOutliers(three.slice(1), RATES, { now: NOW }).size, 0, "two readings: cannot tell which is wrong");
+    const { best, skipped } = pickCheapest([...three.slice(0, 2), { ...three[2], reviewStatus: "QUARANTINED" }], RATES, { now: NOW });
+    assert.equal(best.fare.id, "a");
+    assert.deepEqual(skipped, [{ id: "c", reason: "QUARANTINED" }]);
+  });
+
+  test("different flight numbers / cabins / passenger types are compared separately", () => {
+    const groups = compareFares([fare({ id: "a" }), fare({ id: "b", flightNumber: "3T9" }), fare({ id: "c", cabin: "Y" }), fare({ id: "d", passengerType: "CHILD" })], RATES, { now: NOW });
+    assert.equal(groups.length, 4);
+  });
+
+  test("passenger-type margin rule wins over the general one; a child quote uses child fares only", () => {
+    const rules = [RULE, { id: "child", service: "FLIGHT", passengerType: "CHILD", marginPercent: 5, minMarginSdg: 0, roundToSdg: 1000, active: true }];
+    assert.equal(resolveMarginRule(rules, { passengerType: "CHILD" }).id, "child");
+    assert.equal(resolveMarginRule(rules, { passengerType: "ADULT" }).id, "r1");
+    const q = quoteFare([fare({ id: "adult" }), fare({ id: "kid", totalAmount: 50, passengerType: "CHILD" })], RATES, rules, { now: NOW, passengerType: "CHILD" });
+    assert.equal(q.internal.fareId, "kid");
+    assert.equal(q.internal.marginRuleId, "child");
+  });
+});

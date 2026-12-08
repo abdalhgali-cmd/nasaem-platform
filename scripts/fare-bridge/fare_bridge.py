@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Nasaem fare bridge: Tarco/Badr price data -> Naseem bot fare ingest.
 
-Reads the fares table used by the «نسائم-أسعار تاركو» app (its data.json /
-"Nasaem-Fares-Backup.json" backup: routes[] with origin, destination, date and
-an 8-slot prices[] = EGP, SAR, OMR, SDG accounts x (screen, net)), or a JSON
-file in the ingest format, and:
+Inputs (Tarco and Badr, the six currencies SDG SAR OMR AED USD EGP):
+  * CSV from a monitor, one row per fare and account (see CSV_COLUMNS);
+  * JSON in the ingest format ({"fares": [...]});
+  * the old «نسائم-أسعار تاركو» app table (data.json / Nasaem-Fares-Backup.json:
+    routes[] with an 8-slot prices[] = EGP, SAR, OMR, SDG x screen/net).
+    That is a SNAPSHOT, not live prices: it is only sent with an explicit
+    --observed-at within the freshness window (default 24 h), never by file
+    date, so APK-bundled data can never reach customers as a live price.
+
+It:
 
   * flags anomalies (one account far above the others for the same route,
     past dates, zero/negative prices) using the agency FX rates;
@@ -39,6 +45,13 @@ DEFAULT_RATES = {"SDG": 1.0, "SAR": 3150.0, "OMR": 31500.0, "AED": 3390.0, "USD"
 # bundled rates [172, 2400, 23800, 1] line up with EGP, SAR, OMR, SDG pairs).
 APP_SLOTS = [("EGP", "screen"), ("EGP", "net"), ("SAR", "screen"), ("SAR", "net"),
              ("OMR", "screen"), ("OMR", "net"), ("SDG", "screen"), ("SDG", "net")]
+
+CURRENCIES = ("SDG", "SAR", "OMR", "AED", "USD", "EGP")
+AIRLINES = {"TARCO": "3T", "BADR": "J4"}
+PASSENGER_TYPES = ("ADULT", "CHILD", "INFANT")
+CSV_COLUMNS = ("source", "account", "airlineCode", "origin", "destination", "departDate", "flightNumber",
+               "cabin", "passengerType", "totalAmount", "netAmount", "currency", "seatsAvailable", "observedAt")
+SNAPSHOT_MAX_AGE_HOURS = 24
 
 ALLOWED_HOSTS = {"adaptable-quietude-staging.up.railway.app", "localhost", "127.0.0.1"}
 BATCH = 500
@@ -75,6 +88,62 @@ def from_app(data: dict, *, source: str, airline: str, observed_at: str) -> list
     return fares
 
 
+def _num(v):
+    v = (v or "").strip() if isinstance(v, str) else v
+    return None if v in (None, "") else float(v)
+
+
+def from_csv(path: str, *, default_source: str) -> list[dict]:
+    import csv
+    fares = []
+    with open(path, encoding="utf-8-sig", newline="") as fh:
+        for i, row in enumerate(csv.DictReader(fh), start=2):
+            src = (row.get("source") or default_source).strip().upper()
+            fare = {
+                "source": src, "account": (row.get("account") or "").strip(),
+                "airlineCode": (row.get("airlineCode") or AIRLINES.get(src, "")).strip().upper(),
+                "origin": iata(row["origin"]), "destination": iata(row["destination"]),
+                "departDate": row["departDate"].strip(),
+                "flightNumber": (row.get("flightNumber") or "").strip() or None,
+                "cabin": (row.get("cabin") or "").strip() or None,
+                "passengerType": (row.get("passengerType") or "ADULT").strip().upper(),
+                "totalAmount": _num(row.get("totalAmount")), "netAmount": _num(row.get("netAmount")),
+                "currency": (row.get("currency") or "").strip().upper(),
+                "available": True, "observedAt": (row.get("observedAt") or "").strip(),
+            }
+            seats = _num(row.get("seatsAvailable"))
+            if seats is not None:
+                fare["seatsAvailable"] = int(seats)
+                fare["available"] = seats > 0
+            if not fare["account"] or not fare["observedAt"]:
+                raise ValueError(f"row {i}: account and observedAt are required")
+            fares.append(fare)
+    return fares
+
+
+def validate(fares: list[dict]) -> list[str]:
+    errors = []
+    for i, f in enumerate(fares):
+        if f.get("source") not in AIRLINES and f.get("source") != "OTHER":
+            errors.append(f"#{i}: source {f.get('source')!r}")
+        if f.get("currency") not in CURRENCIES:
+            errors.append(f"#{i}: currency {f.get('currency')!r} not in {CURRENCIES}")
+        if f.get("passengerType", "ADULT") not in PASSENGER_TYPES:
+            errors.append(f"#{i}: passengerType {f.get('passengerType')!r}")
+    return errors
+
+
+def dedupe(fares: list[dict]) -> list[dict]:
+    """One fare per quote key (newest observation wins), as the server stores it."""
+    best = {}
+    for f in fares:
+        key = (f["source"], f["account"], f["airlineCode"], f["origin"], f["destination"], f["departDate"],
+               f.get("flightNumber") or "-", f.get("cabin") or "-", f.get("passengerType") or "ADULT")
+        if key not in best or f["observedAt"] > best[key]["observedAt"]:
+            best[key] = f
+    return list(best.values())
+
+
 def cost_sdg(fare: dict, rates: dict) -> float | None:
     rate = rates.get(fare["currency"])
     if not rate:
@@ -87,7 +156,7 @@ def analyse(fares: list[dict], rates: dict, *, today: dt.date, spread: float = 1
     """Return (usable fares, issues, cheapest-per-route)."""
     issues, usable, groups = [], [], {}
     for f in fares:
-        key = (f["origin"], f["destination"], f["departDate"])
+        key = (f["origin"], f["destination"], f["departDate"], f.get("airlineCode"), f.get("flightNumber") or "-", f.get("cabin") or "-", f.get("passengerType") or "ADULT")
         if f["origin"] == f["destination"]:
             issues.append(("SAME_AIRPORT", key, f["account"], None)); continue
         if f["totalAmount"] is None or f["totalAmount"] <= 0:
@@ -111,6 +180,16 @@ def analyse(fares: list[dict], rates: dict, *, today: dt.date, spread: float = 1
     return usable, issues, cheapest
 
 
+def ping(url: str, token: str, *, timeout: int = 15) -> int:
+    """Token check against /fares/ingest/ping: stores nothing; never prints the token."""
+    req = urllib.request.Request(url.rstrip("/") + "/ping", headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
 def send(fares: list[dict], url: str, token: str, *, timeout: int = 30) -> list[dict]:
     results = []
     for i in range(0, len(fares), BATCH):
@@ -125,14 +204,26 @@ def send(fares: list[dict], url: str, token: str, *, timeout: int = 30) -> list[
     return results
 
 
+def _guard(a) -> int:
+    host = urlparse(a.url).hostname or ""
+    if host not in ALLOWED_HOSTS and not a.allow_host:
+        print(f"refused: {host} is not in the staging allow-list", file=sys.stderr)
+        return 2
+    if len(os.environ.get("FARE_INGEST_TOKEN", "")) < 24:
+        print("FARE_INGEST_TOKEN is not set (or too short)", file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("file", help="app data.json / backup JSON, or {fares:[...]} ingest JSON")
+    ap.add_argument("file", nargs="?", help="monitor CSV, {fares:[...]} ingest JSON, or the old app data.json / backup")
     ap.add_argument("--source", default="TARCO", choices=["TARCO", "BADR", "OTHER"])
-    ap.add_argument("--airline", default="3T", help="airline IATA code (Tarco = 3T)")
-    ap.add_argument("--observed-at", help="ISO time the prices were read (default: file modified time)")
+    ap.add_argument("--airline", help="airline IATA code (default: TARCO 3T, BADR J4)")
+    ap.add_argument("--observed-at", help="ISO time the app snapshot was read (required for the app format)")
+    ap.add_argument("--ping", action="store_true", help="only check the token against staging (stores nothing)")
     ap.add_argument("--rates", help='JSON of SDG rates, e.g. {"SAR":3150} (merged over defaults)')
-    ap.add_argument("--include-outliers", action="store_true", help="also send fares flagged OUTLIER")
+    ap.add_argument("--exclude-outliers", action="store_true", help="do not send fares flagged OUTLIER (default: send; the server quarantines them)")
     ap.add_argument("--send", action="store_true", help="actually POST (default: dry run)")
     ap.add_argument("--url", default="https://adaptable-quietude-staging.up.railway.app/api/whatsapp-bot/fares/ingest")
     ap.add_argument("--allow-host", action="store_true", help="permit a host outside the staging allow-list")
@@ -142,15 +233,44 @@ def main(argv=None) -> int:
     rates = dict(DEFAULT_RATES)
     if a.rates:
         rates.update({k.upper(): float(v) for k, v in json.loads(a.rates).items()})
-    with open(a.file, encoding="utf-8-sig") as fh:
-        data = json.load(fh)
-    observed = a.observed_at or dt.datetime.fromtimestamp(os.path.getmtime(a.file), dt.timezone.utc).isoformat(timespec="seconds")
-    fares = data["fares"] if "fares" in data else from_app(data, source=a.source, airline=a.airline, observed_at=observed)
+    if a.ping:
+        guard = _guard(a)
+        if guard:
+            return guard
+        status = ping(a.url, os.environ["FARE_INGEST_TOKEN"])
+        print("token OK (200)" if status == 200 else f"token refused ({status})")
+        return 0 if status == 200 else 1
+    if not a.file:
+        ap.error("file is required unless --ping")
+    airline = a.airline or AIRLINES.get(a.source, "")
+    if a.file.lower().endswith(".csv"):
+        fares = from_csv(a.file, default_source=a.source)
+    else:
+        with open(a.file, encoding="utf-8-sig") as fh:
+            data = json.load(fh)
+        if "fares" in data:
+            fares = data["fares"]
+        else:
+            if not a.observed_at:
+                print("app snapshot: --observed-at is required (file dates are not used; old APK data is not a live price)", file=sys.stderr)
+                return 2
+            age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(a.observed_at)
+            if age > dt.timedelta(hours=SNAPSHOT_MAX_AGE_HOURS) and a.send:
+                print(f"app snapshot is {age} old: not sent as live prices (limit {SNAPSHOT_MAX_AGE_HOURS} h)", file=sys.stderr)
+                return 2
+            fares = from_app(data, source=a.source, airline=airline, observed_at=a.observed_at)
+    errors = validate(fares)
+    if errors:
+        print("invalid fares:\n  " + "\n  ".join(errors[:20]), file=sys.stderr)
+        return 2
+    fares = dedupe(fares)
     today = dt.date.fromisoformat(a.today) if a.today else dt.date.today()
     usable, issues, cheapest = analyse(fares, rates, today=today)
 
+    # Outliers are still sent unless --exclude-outliers: the server holds them
+    # (QUARANTINED) for staff review instead of losing them.
     outliers = {(k, acc) for kind, k, acc, _ in issues if kind == "OUTLIER"}
-    to_send = [f for f in usable if a.include_outliers or ((f["origin"], f["destination"], f["departDate"]), f["account"]) not in outliers]
+    to_send = [f for f in usable if not a.exclude_outliers or ((f["origin"], f["destination"], f["departDate"], f.get("airlineCode"), f.get("flightNumber") or "-", f.get("cabin") or "-", f.get("passengerType") or "ADULT"), f["account"]) not in outliers]
 
     print(f"rates (SDG): {rates}")
     print(f"fares read: {len(fares)} | usable: {len(usable)} | to send: {len(to_send)} | issues: {len(issues)}")
@@ -158,20 +278,16 @@ def main(argv=None) -> int:
         print(f"  {kind:12} {key[0]}-{key[1]} {key[2]} {acc} {extra if extra is not None else ''}")
     print("cheapest purchase account per route (cost SDG, before margin):")
     for key, (sdg, f) in sorted(cheapest.items()):
-        print(f"  {key[0]}-{key[1]} {key[2]}: {f['account']} {round(sdg):,}")
+        flight = " ".join(x for x in (key[3], key[4] if key[4] != "-" else "", key[5] if key[5] != "-" else "", key[6] if key[6] != "ADULT" else "") if x)
+        print(f"  {key[0]}-{key[1]} {key[2]} {flight}: {f['account']} {round(sdg):,}")
 
     if not a.send:
         print("dry run: nothing sent (use --send)")
         return 0
-    host = urlparse(a.url).hostname or ""
-    if host not in ALLOWED_HOSTS and not a.allow_host:
-        print(f"refused: {host} is not in the staging allow-list", file=sys.stderr)
-        return 2
-    token = os.environ.get("FARE_INGEST_TOKEN", "")
-    if len(token) < 24:
-        print("FARE_INGEST_TOKEN is not set (or too short)", file=sys.stderr)
-        return 2
-    results = send(to_send, a.url, token)
+    guard = _guard(a)
+    if guard:
+        return guard
+    results = send(to_send, a.url, os.environ["FARE_INGEST_TOKEN"])
     print(json.dumps(results, ensure_ascii=False))
     return 0 if all(r.get("success") for r in results) else 1
 

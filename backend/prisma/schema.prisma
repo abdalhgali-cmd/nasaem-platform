@@ -1984,12 +1984,20 @@ model SupplierFare {
   seatsAvailable Int?
   available      Boolean  @default(true)
   observedAt     DateTime
+  // ADULT | CHILD | INFANT
+  passengerType  String   @default("ADULT")
+  // ACTIVE | QUARANTINED (held for review, never quoted) | APPROVED | REJECTED
+  reviewStatus   String   @default("ACTIVE")
+  reviewReason   String?
+  reviewedById   String?
+  reviewedAt     DateTime?
   raw            Json?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   @@index([origin, destination, departDate])
   @@index([observedAt])
+  @@index([reviewStatus])
 }
 
 // Agency margin on a purchase cost, by service, optionally narrowed to an
@@ -2000,6 +2008,8 @@ model BotMarginRule {
   airlineCode   String?
   origin        String?
   destination   String?
+  // ADULT | CHILD | INFANT; null = every passenger type
+  passengerType String?
   marginPercent Decimal  @db.Decimal(6, 2)
   minMarginSdg  Decimal  @default(0) @db.Decimal(14, 2)
   roundToSdg    Int      @default(1000)
