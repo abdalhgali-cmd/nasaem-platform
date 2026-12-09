@@ -94,7 +94,57 @@ export function findPlaces(normalized) {
       hits.push({ code, start, prefix: match[2], before });
     }
   }
+  // Spelling mistakes: a word one letter away from a place name (two for long
+  // names) — «الخرطون», «القاهرا», «اسطمبول». Short words are never guessed.
+  const word = /\p{L}+/gu;
+  let w;
+  while ((w = word.exec(normalized))) {
+    const start = w.index;
+    const end = start + w[0].length;
+    if (taken.slice(start, end).some(Boolean) || NOT_PLACES.has(w[0])) continue;
+    const hit = fuzzyPlace(w[0]);
+    if (!hit) continue;
+    for (let i = start; i < end; i += 1) taken[i] = true;
+    hits.push({ code: hit.code, start, prefix: hit.prefix, before: normalized.slice(Math.max(0, start - 8), start), fuzzy: true });
+  }
   return hits.sort((a, b) => a.start - b.start);
+}
+
+// Common words that are one letter from a place name.
+const NOT_PLACES = new Set(["السلام", "الكلام", "الدوام", "القادم", "الماضي", "الحرمين", "البحرين"]);
+const FUZZY_INDEX = PLACE_INDEX.filter(({ name }) => name.length >= 5 && !name.includes(" ") && !/^[a-z]/.test(name));
+
+function editDistance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  const prev2 = [];
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) cur[j] = Math.min(cur[j], prev2[j - 2] + 1);
+    }
+    prev2.splice(0, prev2.length, ...prev);
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+function fuzzyPlace(token) {
+  const forms = [["", token]];
+  const m = token.match(/^(لل|بال|وال|ب|ل|و|ف)(.{5,})$/);
+  if (m) forms.push([m[1], m[1].endsWith("ال") ? `ال${m[2]}` : m[2]]);
+  let best = null;
+  for (const [prefix, form] of forms) {
+    if (form.length < 5) continue;
+    const limit = form.length >= 9 ? 2 : 1;
+    for (const { code, name } of FUZZY_INDEX) {
+      const d = editDistance(form, name, limit);
+      if (d <= limit && (!best || d < best.d)) best = { code, prefix, d };
+    }
+  }
+  return best;
 }
 
 function escapeRegExp(value) {
@@ -279,15 +329,21 @@ export function detectGreeting(normalized) {
   return null;
 }
 
+// A complaint: something went wrong with the agency. «ما مشكلة» (no problem)
+// is not one.
+const COMPLAINT = /(شكوي|شكوه|اشتكي|بشتكي|مشكله|زعلان|زعلانين|مستاء|ما\s*اتحل|اتاخرت(و|وا|م)|تاخير|تاخرتو|ما\s*وصلت?(ني)?\s*(التذكره|الفيزا|التاشيره|القروش|المبلغ|الرد)|ما\s*(رديت(و|وا|م)|بتردو|في\s*رد)|مافي\s*رد|نصب|احتيال|استرداد|استرجاع|رجع(و|وا)?\s*(لي)?\s*(قروشي|فلوسي|المبلغ)|ارجاع\s*(القروش|الفلوس|المبلغ)|خدمه\s*(سيئه|زفت|بطاله)|غلطتو|غلطتوا)/;
+const NOT_A_COMPLAINT = /(ما|مافي|ما\s*في|بدون|مش)\s*مشكله|لا\s*مشكله/;
+
 const INTENT_RULES = [
-  ["HUMAN", /(موظف|زول\s*(حقيقي|بشر)|انسان|بشري|عايز\s*(اتكلم|اكلم)|داير\s*(اتكلم|اكلم)|كلمني|اتصل|اتصلوا|ادوني\s*زول|المدير|شكوي|شكوه)/],
+  ["COMPLAINT", { test: (t) => COMPLAINT.test(t.replace(NOT_A_COMPLAINT, " ")) }],
+  ["HUMAN", /(موظف|زول\s*(حقيقي|بشر)|انسان|بشري|عايز\s*(اتكلم|اكلم)|داير\s*(اتكلم|اكلم)|كلمني|اتصل|اتصلوا|ادوني\s*زول|المدير)/],
   ["BOOK", /(احجز(لي)?|احجزوا|اكد(وا)?\s*(الحجز|لي)|تاكيد\s*الحجز|اصدر|اصدار|اقطع(لي)?|اقطعوا|عايز\s*اقطع|داير\s*اقطع|ادفع|طريقه\s*الدفع|حسابكم|رقم\s*الحساب)/],
   ["SECURITY_APPROVAL", /(موافقه\s*(امنيه|حربي|الحربي|مصر)|الموافقه\s*الامنيه|موافقه\s*امنيه|حربي|تصريح\s*(امني|دخول)|كلير(نس)?|clearance)/],
   // Only an explicit Umrah word: «الحرمين» alone is usually the agency's own
   // name («نسائم الحرمين»), not a request for packages (staging 2026-12-09).
   ["UMRAH", UMRAH_WORDS],
   ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|visa|زياره\s*عائليه|زياره)/],
-  ["FLIGHT", /(تذكر|تذاكر|تزكر|طياره|طيران|رحله|حجز|سفر|مسافر|مسافرين|اسافر|ماشي|طالع|نازل|تاركو|بدر|tarco|badr|flight|ticket)/],
+  ["FLIGHT", /(تذكر|تذاكر|تزكر|تكت|تكيت|تيكت|تكتات|طياره|طيران|رحله|حجز|سفر|مسافر|مسافرين|اسافر|ماشي|طالع|نازل|تاركو|بدر|tarco|badr|flight|ticket)/],
   ["GREETING", /^(السلام عليكم|سلام|السلام|مرحبا|مرحب|هلا|اهلا|صباح|مساء|كيفنك|كيفك|ازيك|ازيكم|عامل\s*كيف|كيف\s*الحال|اخبارك|يا\s*نسيم|hi|hello)/],
   ["THANKS", /(شكرا|مشكور|تسلم|الله\s*يجزيك|جزاك\s*الله|مشكورين|ثانكس|thanks)/],
 ];
@@ -297,6 +353,17 @@ export function detectIntent(normalized) {
     if (pattern.test(normalized)) return intent;
   }
   return null;
+}
+
+// Every intent the message matches, in rule order: «سعر التذكرة والفيزا».
+export function detectIntents(normalized) {
+  return INTENT_RULES.filter(([, pattern]) => pattern.test(normalized)).map(([intent]) => intent);
+}
+
+// «لا، خليها الرياض», «غيّر التاريخ لـ 25»: the customer corrects a detail.
+const CORRECTION = /(^|\s)(لا|لاء|لالا|خليها|خليه|خلي|غير|غيرها|غيره|بدل|بدلها|عدل|عدلها|اقصد|قصدي|الصاح|بالحري|معليش\s*غلطت|غلطت)(\s|$)/;
+export function isCorrection(normalized) {
+  return CORRECTION.test(normalized);
 }
 
 export function detectAirline(normalized) {
@@ -313,6 +380,8 @@ export function wantsReturn(normalized) {
   return /(ذهاب\s*و\s*(عوده|اياب|رجوع)|ذهاب\s*واياب|رايح\s*جاي|وراجع|و\s*الرجوع|round)/.test(normalized);
 }
 
+const TRAVEL_TO = /(^|\s)(اسافر|حسافر|بسافر|مسافر|مسافرين|ماشي|ماشين|رايح|رايحين|طالع|طالعين|نازل|وجهتي|عايز\s*امشي|داير\s*امشي)(\s|$)/;
+
 // Rule-based understanding of one message.
 export function understandWithRules(text, now = new Date()) {
   const normalized = normalizeArabic(text);
@@ -322,7 +391,10 @@ export function understandWithRules(text, now = new Date()) {
   const slots = {};
   if (route.origin) slots.origin = route.origin;
   if (route.destination) slots.destination = route.destination;
-  if (route.mentioned) slots.mentioned = route.mentioned;
+  // «عايز اسافر البحرين», «ماشي جده»: one place after a travel verb is where
+  // the customer is going.
+  if (route.mentioned && TRAVEL_TO.test(forIntent)) slots.destination = route.mentioned;
+  else if (route.mentioned) slots.mentioned = route.mentioned;
   const { outbound, back } = splitReturn(normalized);
   const date = extractDate(outbound, now) || (back ? null : extractDate(normalized, now));
   if (date) slots.date = date;
@@ -342,8 +414,19 @@ export function understandWithRules(text, now = new Date()) {
   if (airline) slots.airline = airline;
   if (/(مصر|القاهره|حربي)/.test(normalized) && /(بري|البر|المعبر|ارقين|قسطل|اشكيت|بص|البص)/.test(normalized)) slots.entryMode = "BORDER";
   else if (/(مصر|القاهره|حربي|موافقه)/.test(normalized) && /(جوي|طياره|بالطياره|مطار)/.test(normalized)) slots.entryMode = "AIR";
-  let intent = detectIntent(forIntent);
+  const intents = detectIntents(forIntent);
+  let intent = intents[0] || null;
   // «كسلا جده يوم 10» with no keyword is a flight question.
   if ((!intent || intent === "GREETING") && (slots.origin || slots.destination) && (slots.date || asksPrice(normalized))) intent = "FLIGHT";
-  return { intent: intent || "UNKNOWN", slots, asksPrice: asksPrice(normalized), roundTrip: wantsReturn(normalized) || Boolean(slots.returnDate), greeting, explicitUmrah: UMRAH_WORDS.test(forIntent), source: "rules", normalized };
+  // Several services in one message: a route makes the flight the main
+  // question; the other services are answered after it.
+  const services = intents.filter((i) => ["UMRAH", "VISA", "SECURITY_APPROVAL", "FLIGHT"].includes(i));
+  if (services.length > 1 && services.includes("FLIGHT") && (slots.origin || slots.destination) && ["UMRAH", "VISA", "SECURITY_APPROVAL"].includes(intent)) intent = "FLIGHT";
+  const alsoAsked = ["UMRAH", "VISA", "SECURITY_APPROVAL", "FLIGHT"].includes(intent)
+    ? services.filter((i) => i !== intent && i !== "FLIGHT")
+    : [];
+  return {
+    intent: intent || "UNKNOWN", slots, asksPrice: asksPrice(normalized), roundTrip: wantsReturn(normalized) || Boolean(slots.returnDate),
+    greeting, explicitUmrah: UMRAH_WORDS.test(forIntent), alsoAsked, correction: isCorrection(normalized), source: "rules", normalized,
+  };
 }

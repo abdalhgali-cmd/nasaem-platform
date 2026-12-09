@@ -13,7 +13,7 @@ import { z } from "zod";
 import { PLACES, isoDate, understandWithRules } from "./dialect.js";
 import { botConfig } from "./config.js";
 
-export const INTENTS = ["GREETING", "FLIGHT", "UMRAH", "VISA", "SECURITY_APPROVAL", "BOOK", "HUMAN", "THANKS", "OTHER"];
+export const INTENTS = ["GREETING", "FLIGHT", "UMRAH", "VISA", "SECURITY_APPROVAL", "BOOK", "HUMAN", "COMPLAINT", "THANKS", "OTHER"];
 const PLACE_CODES = Object.keys(PLACES);
 
 const nullable = (schema) => ({ anyOf: [schema, { type: "null" }] });
@@ -64,7 +64,7 @@ const SYSTEM_PROMPT = `You read WhatsApp messages sent to «نسيم», the assi
 Sudanese usage to understand: عايز/داير = I want; ماشي/طالع/مسافر = travelling; نفرين/زولين = two people; بكرة/باكر = tomorrow; بعد بكرة = the day after tomorrow; الجمعة الجاية = next Friday; البورت = Port Sudan; مرتي = my wife; كم/بكم/بي كم = how much; حربي/موافقة أمنية = the Egypt security approval; بري/بالبص/المعبر = by land (BORDER); جوي/بالطيارة = by air (AIR); تاركو = Tarco (3T); بدر = Badr (J4); اقطع لي/احجز لي/أكد = wants to book or buy (BOOK).
 
 Fields:
-- intent: FLIGHT (ticket/flight/route questions), UMRAH, VISA (visas other than the Egypt security approval), SECURITY_APPROVAL (Egypt security approval), BOOK (asks to book, confirm, issue, or pay), HUMAN (asks for a person, complains, or is upset), GREETING, THANKS, OTHER.
+- intent: FLIGHT (ticket/flight/route questions), UMRAH, VISA (visas other than the Egypt security approval), SECURITY_APPROVAL (Egypt security approval), BOOK (asks to book, confirm, issue, or pay), COMPLAINT (complains about the agency: a delay, no reply, a wrong or missing ticket, a refund; «ما مشكلة» means "no problem" and is not a complaint), HUMAN (asks for a person), GREETING, THANKS, OTHER.
 - origin/destination: airport codes from this list only: ${PLACE_LIST}. A country stands for its main airport here (مصر=CAI, قطر=DOH, تركيا=IST). If the customer names a place not in the list, set it to null and copy the name into unclearPlace.
 - date: the travel date as YYYY-MM-DD, resolved against the "today" given with the message (Sudan time). Day/month order is day first (10/12 = 10 December). A date without a year is the next such date from today. null if no date.
 - travelers: number of people travelling (1-9), or null if not said.
@@ -140,7 +140,8 @@ export async function understand(text, { now = new Date(), previousSlots = {}, c
     if (rules.slots.date && /\d|بكر|باكر|غدا|بعد/.test(rules.normalized)) slots.date = rules.slots.date;
     if (rules.slots.returnDate) slots.returnDate = rules.slots.returnDate;
     return {
-      intent: extraction.intent === "OTHER" && rules.intent !== "UNKNOWN" ? rules.intent : extraction.intent,
+      // A complaint the rules see is never downgraded by the model.
+      intent: rules.intent === "COMPLAINT" ? "COMPLAINT" : extraction.intent === "OTHER" && rules.intent !== "UNKNOWN" ? rules.intent : extraction.intent,
       slots,
       asksPrice: extraction.asksPrice || rules.asksPrice,
       roundTrip: extraction.roundTrip || Boolean(slots.returnDate),
@@ -149,6 +150,9 @@ export async function understand(text, { now = new Date(), previousSlots = {}, c
       // whether Umrah was actually named (dialog.js guards the catalog).
       greeting: rules.greeting,
       explicitUmrah: rules.explicitUmrah,
+      // Other services named in the same message, and «لا، خليها…».
+      alsoAsked: rules.alsoAsked,
+      correction: rules.correction,
       source: "model",
       normalized: rules.normalized,
     };

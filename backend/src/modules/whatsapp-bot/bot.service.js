@@ -278,7 +278,7 @@ async function loopState(conversationId, now) {
 
 // Slots without internal bookkeeping (sent to the language model).
 function publicSlots(slots) {
-  const { _unknown, lastQuote, ...rest } = slots || {};
+  const { _unknown, lastQuote, asked, askedTimes, ...rest } = slots || {};
   return rest;
 }
 
@@ -352,6 +352,7 @@ const REASONS = {
   NOT_UNDERSTOOD: "لم يفهم «نسيم» الطلب",
   NO_CATALOG_ITEM: "لا توجد خدمة مسعّرة للطلب",
   BOT_ERROR: "خلل في الرد الآلي",
+  COMPLAINT: "شكوى من العميل — تحتاج متابعة موظف مسؤول",
   LOOP_GUARD: "توقف «نسيم» لتكرار الردود (رد آلي محتمل)",
   STAFF_TOOK_OVER: "استلمها موظف",
 };

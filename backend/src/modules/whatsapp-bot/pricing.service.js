@@ -121,7 +121,9 @@ function priced(item, rates) {
   };
 }
 
-const SELECT = { id: true, code: true, name: true, basePrice: true, currency: true, pricingMode: true, priceUnit: true, paymentAfterDocumentReview: true, features: true, category: true };
+// Fields shared by Service (Umrah) and VisaType (visas, Egypt approval):
+// `features` exists on Service only and made every visa query fail.
+const SELECT = { id: true, code: true, name: true, basePrice: true, currency: true, pricingMode: true, priceUnit: true, paymentAfterDocumentReview: true, category: true };
 
 export async function catalogFor(intent, { entryMode = null } = {}) {
   const rates = await getCurrencyRates();

@@ -26,6 +26,18 @@ describe("«نسيم» dialect: routes, dates, travelers, intents", () => {
     ["اقطع لي التذكرة", { intent: "BOOK" }],
     ["السلام عليكم", { intent: "GREETING" }],
     ["شكرا ليكم", { intent: "THANKS", asksPrice: false }],
+    // Spelling mistakes and Sudanese words (2026-12-09 review).
+    ["عايز تكت من الخرطون للقاهرا يوم 23/12", { intent: "FLIGHT", origin: "KRT", destination: "CAI", date: "2026-12-23" }],
+    ["بكم التذكره من بورتسوان لجده", { intent: "FLIGHT", origin: "PZU", destination: "JED" }],
+    ["عايز اسافر اسطمبول", { intent: "FLIGHT", destination: "IST" }],
+    ["ماشي الرياض", { intent: "FLIGHT", destination: "RUH" }],
+    // Complaint ≠ asking for a person ≠ «no problem».
+    ["عندي شكوى التذكرة ما وصلتني", { intent: "COMPLAINT" }],
+    ["اتأخرتو علي شديد وما في رد", { intent: "COMPLAINT" }],
+    ["داير استرداد قروشي", { intent: "COMPLAINT" }],
+    ["ما مشكلة خليها يوم 25", { intent: "UNKNOWN", date: "2026-12-25" }],
+    ["السلام عليكم", { intent: "GREETING" }],
+    ["الحرمين", { intent: "UNKNOWN" }],
   ];
   for (const [text, expected] of cases) {
     test(text, () => {
@@ -36,6 +48,23 @@ describe("«نسيم» dialect: routes, dates, travelers, intents", () => {
       for (const [key, value] of Object.entries(slots)) assert.equal(result.slots[key], value, `${key} in «${text}»`);
     });
   }
+
+  test("several services in one message: the flight first, the others after it", () => {
+    const both = read("سعر تذكرة الخرطوم القاهرة 23/12 وكمان سعر الفيزا");
+    assert.equal(both.intent, "FLIGHT");
+    assert.deepEqual(both.alsoAsked, ["VISA"]);
+    const two = read("سعر الفيزا والعمرة");
+    assert.equal(two.intent, "UMRAH");
+    assert.deepEqual(two.alsoAsked, ["VISA"]);
+    assert.deepEqual(read("تذكرة الخرطوم جدة").alsoAsked, []);
+  });
+
+  test("a correction is recognized; common words are never read as places", () => {
+    assert.equal(read("لا خليها الرياض").correction, true);
+    assert.equal(read("الخرطوم القاهرة").correction, false);
+    for (const word of ["السلام", "الكلام", "الدوام", "القادم", "الحرمين"]) assert.equal(read(word).slots.mentioned, undefined, word);
+    assert.equal(read("البحرين").slots.mentioned, "BAH", "an exact name still counts");
+  });
 
   test("normalization: hamza, taa marbuta, Arabic digits, stretched letters", () => {
     assert.equal(normalizeArabic("أبها ١٢/٣ جِدّة سلاااام"), "ابها 12/3 جده سلاام");

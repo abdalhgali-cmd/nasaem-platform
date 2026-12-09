@@ -7,7 +7,7 @@ import { placeName } from "./dialect.js";
 import { catalogFor, quoteFlight, quotePassengerType } from "./pricing.service.js";
 
 export const SERVICE_INTENTS = ["FLIGHT", "UMRAH", "VISA", "SECURITY_APPROVAL"];
-const TRIP_SLOTS = ["origin", "destination", "date", "returnDate", "travelers", "adults", "children", "infants", "airline", "entryMode", "roundTrip"];
+const TRIP_SLOTS = ["origin", "destination", "date", "returnDate", "travelers", "adults", "children", "infants", "airline", "entryMode", "roundTrip", "asked", "askedTimes"];
 
 const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -48,6 +48,9 @@ export const TEXT = {
   askReturn: "تمام 👍 متين داير ترجع؟ اكتب تاريخ الرجوع، مثلاً 5/1.",
   thanks: "العفو، في الخدمة دايماً 🌿 لو احتجت أي حاجة تانية اكتب لي.",
   handoff: "حاضر 🙏 حوّلت محادثتك لموظف من فريق الوكالة، وحيرد عليك في أقرب وقت خلال ساعات العمل.",
+  complaint: "متأسفين جداً على الإزعاج 🙏 سجّلت شكواك وحوّلتها لموظف مسؤول، وحيتواصل معاك هنا في أقرب وقت.",
+  // Several details missing: one question, not three in a row.
+  askFlightMany: (keys) => `تمام 👍 عشان أديك السعر محتاج ${keys.map((k) => ({ origin: "من وين", destination: "لوين", date: "تاريخ السفر" })[k]).join(" و")}. مثلاً: «الخرطوم القاهرة 23/12».`,
   booking: (summary) => `تمام 👍 سجّلت طلبك${summary ? `:\n${summary}` : "."}\n\nموظفنا حيتواصل معاك هنا لتأكيد التوفر وإكمال الحجز والدفع. لن يتم تأكيد أي حجز أو إصدار تذكرة إلا بعد مراجعة الموظف.`,
   voiceNoTranscript: "وصلتني رسالتك الصوتية 🎙️ لكن ما قدرت أسمعها بوضوح. ممكن تكتب طلبك نصاً؟ وحيطّلع عليها موظف كمان.",
   unsupported: "وصلتني رسالتك 🙏 حالياً بقدر أتعامل مع الرسائل النصية والصوتية. ممكن تكتب طلبك؟",
@@ -82,6 +85,8 @@ export function mergeSlots(previous = {}, understanding) {
     if (!next.origin && next.destination !== mentioned) next.origin = mentioned;
     else if (!next.destination && next.origin !== mentioned) next.destination = mentioned;
   }
+  // «لا، خليها الرياض» after a full route: the destination changes.
+  if (mentioned && understanding.correction && previous.origin && previous.destination && mentioned !== next.origin) next.destination = mentioned;
   if (understanding.roundTrip) next.roundTrip = true;
   // Passenger mix: a total alone («نفرين») means adults; children and
   // infants are counted on top of the adults («وطفل» adds one child).
@@ -120,6 +125,7 @@ function catalogReply(intent, items) {
   return `${title}\n${lines.join("\n")}\n\nلو عايز تقدّم الطلب اكتب «احجز» وحيتواصل معاك موظف لإكمال المستندات والدفع.${testNote()}`;
 }
 
+const SERVICE_NAME = { UMRAH: "🕋 العمرة", VISA: "🛂 التأشيرة", SECURITY_APPROVAL: "🇪🇬 الموافقة الأمنية لمصر" };
 const PAX_LABEL = { ADULT: "البالغ", CHILD: "الطفل", INFANT: "الرضيع" };
 
 // Prices for every passenger type of one leg. Adults come from quoteFlight
@@ -158,9 +164,36 @@ function legLines(label, leg) {
   return lines;
 }
 
+// Ask for what is missing. The same question is never sent a third time in
+// a row: after two unanswered asks a person takes over.
+function ask(missing, slots) {
+  const key = missing.join(",");
+  const repeats = slots.asked === key ? (slots.askedTimes || 1) + 1 : 1;
+  const next = { ...slots, asked: key, askedTimes: repeats };
+  if (repeats >= 3) return { reply: TEXT.handoff, intent: "FLIGHT", slots: next, handoff: "NOT_UNDERSTOOD" };
+  const reply = missing[0] === "returnDate" ? TEXT.askReturn : missing.length > 1 ? TEXT.askFlightMany(missing) : TEXT.askFlight[missing[0]];
+  return { reply, intent: "FLIGHT", slots: next };
+}
+
 // decide() returns { reply, intent, slots, handoff?: reason, attention?: reason, silent?: reason, meta }
 export async function decide({ understanding, previousSlots = {}, agencyName, now = new Date(), unknownStreak = 0, welcomedRecently = false }) {
   const result = await decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently });
+  // No question this turn (ask() always writes a new count): the counter
+  // starts again.
+  if (result.slots?.asked && result.slots.asked === previousSlots.asked && result.slots.askedTimes === previousSlots.askedTimes) {
+    delete result.slots.asked;
+    delete result.slots.askedTimes;
+  }
+  // «سعر التذكرة والفيزا»: the other services asked in the same message are
+  // answered after the main one (their own catalog prices, or staff).
+  const extra = (understanding.alsoAsked || []).filter((s) => s !== result.intent && (s !== "UMRAH" || understanding.explicitUmrah !== false));
+  if (extra.length && !result.silent && SERVICE_INTENTS.includes(result.intent)) {
+    for (const service of extra) {
+      const items = await catalogFor(service, { entryMode: result.slots?.entryMode || null });
+      result.reply += items.length ? `\n\n${catalogReply(service, items)}` : `\n\n${SERVICE_NAME[service]}: يرد عليك الموظف بالسعر 🙏`;
+      if (!items.length) result.attention = result.attention || "NO_CATALOG_ITEM";
+    }
+  }
   // «السلام عليكم، عايز تذكرة…»: the greeting is answered first.
   const back = understanding.greeting && TEXT.greetBack[understanding.greeting];
   if (back && result.reply && result.intent !== "GREETING" && !result.silent) result.reply = `${back}\n${result.reply}`;
@@ -178,6 +211,7 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
   understanding = { ...understanding, intent };
   const slots = mergeSlots(previousSlots, understanding);
 
+  if (intent === "COMPLAINT") return { reply: TEXT.complaint, intent, slots, handoff: "COMPLAINT" };
   if (intent === "HUMAN") return { reply: TEXT.handoff, intent, slots, handoff: "CUSTOMER_ASKED" };
   if (intent === "BOOK") {
     const summary = slots.service === "FLIGHT" ? flightSummary(slots) : slots.service ? { UMRAH: "🕋 عمرة", VISA: "🛂 تأشيرة", SECURITY_APPROVAL: "🇪🇬 موافقة أمنية لمصر" }[slots.service] : "";
@@ -197,10 +231,9 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
     : ["UNKNOWN", "OTHER", "GREETING"].includes(intent) && newDetails ? slots.service || null : null;
 
   if (service === "FLIGHT") {
-    for (const key of ["origin", "destination", "date"]) {
-      if (!slots[key]) return { reply: TEXT.askFlight[key], intent: "FLIGHT", slots };
-    }
-    if (slots.roundTrip && !slots.returnDate) return { reply: TEXT.askReturn, intent: "FLIGHT", slots };
+    const missing = ["origin", "destination", "date"].filter((key) => !slots[key]);
+    if (slots.roundTrip && !missing.length && !slots.returnDate) missing.push("returnDate");
+    if (missing.length) return ask(missing, slots);
     const out = await priceLeg({ origin: slots.origin, destination: slots.destination, date: slots.date, slots, now });
     const quote = out.adult;
     if (out.ok) {

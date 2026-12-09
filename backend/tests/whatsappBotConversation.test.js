@@ -274,4 +274,88 @@ describe("«نسيم» conversations after the first real chat", () => {
     assert.match(reply, /2,045,000 ج\.س للشخص/);
     assert.equal((await conversation()).mode, "BOT");
   });
+
+  test("changing the destination, then the date, mid-conversation: each change re-priced, nothing asked again", async () => {
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10, roundToSdg: 1000 }).expect(201);
+    await ingest([
+      fare(),
+      fare({ destination: "JED", flightNumber: "3T 401", totalAmount: 500, netAmount: 490 }),
+      fare({ destination: "JED", departDate: day(21), flightNumber: "3T 401", totalAmount: 700, netAmount: 690 }),
+    ]);
+    // Spelling mistakes on purpose: «تكت», «الخرطون», «القاهرا».
+    const first = await say(`عايز تكت من الخرطون للقاهرا يوم ${dm(day(14))}`);
+    assert.match(first, /الخرطوم ← القاهرة/);
+    assert.match(first, /2,045,000 ج\.س للشخص/);
+    // 490 SAR × 3150 = 1,543,500 + 10% → 1,698,000.
+    const second = await say("لا خليها جدة");
+    assert.match(second, /الخرطوم ← جدة/);
+    assert.match(second, /1,698,000 ج\.س للشخص/);
+    // 690 SAR × 3150 = 2,173,500 + 10% → 2,391,000.
+    const third = await say(`غيّر التاريخ خليها يوم ${dm(day(21))}`);
+    assert.match(third, /الخرطوم ← جدة/);
+    assert.match(third, /2,391,000 ج\.س للشخص/);
+    const c = await conversation();
+    assert.deepEqual([c.slots.origin, c.slots.destination, c.slots.date], ["KRT", "JED", day(21)]);
+    for (const q of Object.values(TEXT.askFlight)) assert.ok(!sent.some((m) => m.text === q), "no detail asked again");
+  });
+
+  test("several missing details are asked in one question, and the same question is never sent a third time", async () => {
+    const first = await say("عايز تذكرة");
+    assert.equal(first, TEXT.askFlightMany(["origin", "destination", "date"]));
+    assert.equal(await say("لنفرين"), first, "asked a second time, same words");
+    const third = await say("وطفل");
+    assert.equal(third, TEXT.handoff);
+    const c = await conversation();
+    assert.equal(c.mode, "HUMAN");
+    assert.equal(c.handoffReason, "NOT_UNDERSTOOD");
+    assert.deepEqual([c.slots.adults, c.slots.children], [2, 1], "what was said is kept for staff");
+  });
+
+  test("an answered question resets the count: route then date, no handoff", async () => {
+    assert.equal(await say("عايز تذكرة"), TEXT.askFlightMany(["origin", "destination", "date"]));
+    assert.equal(await say("من الخرطوم للقاهرة"), TEXT.askFlight.date);
+    const c = await conversation();
+    assert.equal(c.mode, "BOT");
+    assert.equal(c.slots.asked, "date");
+    assert.equal(c.slots.askedTimes, 1);
+  });
+
+  test("a complaint goes to staff as a complaint, apart from «I want a person» and from «no problem»", async () => {
+    const reply = await say("السلام عليكم، عندي شكوى التذكرة ما وصلتني لحدي هسه");
+    assert.match(reply, /وعليكم السلام/);
+    assert.ok(reply.includes(TEXT.complaint));
+    const c = await conversation();
+    assert.equal(c.mode, "HUMAN");
+    assert.equal(c.handoffReason, "COMPLAINT");
+    assert.equal(c.needsAttention, true);
+    await new Promise((r) => setTimeout(r, 100));
+    const note = await prisma.notification.findFirst({ where: { type: "WHATSAPP_HANDOFF" } });
+    assert.match(note.message, /شكوى/);
+    const list = await employee.get("/api/whatsapp-bot/admin/conversations?filter=attention").expect(200);
+    assert.match(list.body.data.find((x) => x.waId === CUSTOMER).handoffReasonLabel, /شكوى/);
+
+    await prisma.waConversation.deleteMany({});
+    await say(`ما مشكلة، الخرطوم القاهرة ${dm(day(14))}`);
+    assert.notEqual((await conversation()).handoffReason, "COMPLAINT");
+  });
+
+  test("two services in one message: the flight is answered, then the visa", async () => {
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10, roundToSdg: 1000 }).expect(201);
+    await ingest([fare()]);
+    const reply = await say(`سعر تذكرة الخرطوم القاهرة ${dm(day(14))} وكمان سعر الفيزا`);
+    assert.match(reply, /2,045,000 ج\.س للشخص/);
+    assert.match(reply, /🛂/);
+    assert.ok(reply.indexOf("🛂") > reply.indexOf("2,045,000"), "flight first, then the visa");
+    assert.ok(!reply.includes("🕋"), "no Umrah that was not asked for");
+  });
+
+  test("visa and Egypt security approval questions are answered from the catalog, not crashed to staff", async () => {
+    for (const text of ["فيزا دبي كم", "الموافقة الامنية لمصر بري بكم"]) {
+      await prisma.waConversation.deleteMany({});
+      const reply = await say(text);
+      const c = await conversation();
+      assert.notEqual(c.handoffReason, "BOT_ERROR", `«${text}» must not fail: ${reply}`);
+      assert.ok(c.messages.every((m) => m.status !== "FAILED"), `«${text}» stored without error`);
+    }
+  });
 });
