@@ -98,6 +98,17 @@ export async function quoteFlight({ origin, destination, date, travelers = 1, ai
   return { ...quote, alternatives };
 }
 
+// Child and infant fares of the same day: never inferred from the adult
+// fare (airlines price them separately); without one, staff confirm it.
+export async function quotePassengerType({ origin, destination, date, airlineCode = null, passengerType, count }, { now = new Date(), config = botConfig() } = {}) {
+  const [fares, rates, rules] = await Promise.all([
+    supplierFaresFor({ origin, destination, date, airlineCode }),
+    getCurrencyRates(),
+    prisma.botMarginRule.findMany({ where: { active: true } }),
+  ]);
+  return quoteFare(fares, rates, rules, { now, maxAgeHours: config.fareMaxAgeHours, travelers: count, defaultMarginPercent: config.defaultMarginPercent, passengerType });
+}
+
 function priced(item, rates) {
   const pricing = catalogPricing(item);
   if (pricing.mode !== "FIXED") return { id: item.id, code: item.code, name: item.name, mode: "QUOTE" };

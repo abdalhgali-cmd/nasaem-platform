@@ -18,6 +18,7 @@ import { normalizePhone } from "../../utils/phone.js";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
 import { botConfig, botStatus, mayAnswer, canSend, secretsReport } from "./config.js";
 import { understand } from "./nlu.js";
+import { normalizeArabic, placeName } from "./dialect.js";
 import { decide, TEXT } from "./dialog.js";
 import { checkSendingAccess, downloadMedia, markRead, sendText, transcribe } from "./transport.js";
 
@@ -208,9 +209,21 @@ export async function processConversation(conversationId, { config = botConfig()
           result = { reply: voice ? TEXT.voiceNoTranscript : TEXT.unsupported, intent: voice ? "VOICE_UNREADABLE" : "UNSUPPORTED", slots: conversation.slots || {}, attention: voice ? "VOICE_NOT_TRANSCRIBED" : null };
         } else {
           const previousSlots = conversation.slots || {};
-          understanding = await understand(combined, { now, previousSlots: publicSlots(previousSlots), config });
-          result = await decide({ understanding, previousSlots, agencyName: config.agencyName, now, unknownStreak: previousSlots._unknown || 0 });
-          result.slots._unknown = result.intent === "UNKNOWN" ? (previousSlots._unknown || 0) + 1 : 0;
+          const loop = await loopState(conversationId, now);
+          const automatic = looksAutomatic(combined, loop.bodies);
+          if (automatic) {
+            // Stored for staff, never answered.
+            result = { silent: automatic, intent: "AUTO_REPLY", slots: previousSlots };
+          } else if (loop.burst >= LOOP_MAX_REPLIES) {
+            // Too many bot replies in a few minutes: stop and let a person look.
+            result = { silent: "LOOP_GUARD", intent: "LOOP_GUARD", slots: previousSlots, handoff: "LOOP_GUARD" };
+          } else {
+            understanding = await understand(combined, { now, previousSlots: publicSlots(previousSlots), config });
+            result = await decide({ understanding, previousSlots, agencyName: config.agencyName, now, unknownStreak: previousSlots._unknown || 0, welcomedRecently: loop.welcomedRecently });
+            result.slots._unknown = result.intent === "UNKNOWN" ? (previousSlots._unknown || 0) + 1 : 0;
+            // A second bare greeting right after ours gets no new answer.
+            if (result.intent === "GREETING" && loop.lastWasGreeting && !Object.keys(understanding.slots || {}).length) result.silent = "REPEAT_GREETING";
+          }
         }
         await commitTurn({ conversation, pending, last, result, understanding, simulated, now });
       } catch (error) {
@@ -225,6 +238,44 @@ export async function processConversation(conversationId, { config = botConfig()
   if (more) scheduleConversation(conversationId, config);
 }
 
+// ---------------------------------------------------------------- loops
+// A WhatsApp Business account answering «نسيم» with its own greeting or
+// away message, or our reply echoed back, must not start a reply loop.
+const AUTO_REPLY = /(رساله\s*تلقائيه|رد\s*تلقائي|رد\s*الي|automatic\s*reply|auto[\s-]?reply|out\s*of\s*office|away\s*message|شكرا\s*(لتواصلك|علي\s*تواصلك|لتواصلكم|لرسالتك)|thank\s*you\s*for\s*(contacting|your\s*message|reaching)|we\s*will\s*(get\s*back|reply|respond)|سنرد\s*عليك|سيتم\s*الرد|سنقوم\s*بالرد|سوف\s*نرد|خارج\s*اوقات\s*العمل|نحن\s*غير\s*متاحين)/;
+const LOOP_WINDOW_MS = 10 * 60 * 1000;
+const LOOP_MAX_REPLIES = 6;
+const WELCOME_MEMORY_MS = 6 * 3600 * 1000;
+
+export function looksAutomatic(text, recentBotBodies = []) {
+  const n = normalizeArabic(text);
+  if (!n) return false;
+  if (AUTO_REPLY.test(n)) return "AUTO_REPLY";
+  // Our own words coming back (a forwarder, a bot on the other side).
+  for (const body of recentBotBodies) {
+    const ours = normalizeArabic(body);
+    if (!ours) continue;
+    if (n === ours) return "ECHO_OF_BOT";
+    // Any long line of ours inside the message (a forwarded or quoted reply).
+    const lines = String(body).split("\n").map(normalizeArabic).filter((line) => line.length >= 30);
+    if (lines.some((line) => n.includes(line))) return "ECHO_OF_BOT";
+  }
+  return false;
+}
+
+async function loopState(conversationId, now) {
+  const recent = await prisma.waMessage.findMany({
+    where: { conversationId, direction: "OUTBOUND", author: "BOT", createdAt: { gte: new Date(now.getTime() - WELCOME_MEMORY_MS) } },
+    orderBy: { createdAt: "desc" }, take: 30, select: { body: true, intent: true, createdAt: true },
+  });
+  const inWindow = recent.filter((m) => now.getTime() - m.createdAt.getTime() < LOOP_WINDOW_MS);
+  return {
+    bodies: recent.slice(0, 5).map((m) => m.body || ""),
+    burst: inWindow.length,
+    welcomedRecently: recent.some((m) => m.intent === "GREETING"),
+    lastWasGreeting: Boolean(inWindow[0] && inWindow[0].intent === "GREETING"),
+  };
+}
+
 // Slots without internal bookkeeping (sent to the language model).
 function publicSlots(slots) {
   const { _unknown, lastQuote, ...rest } = slots || {};
@@ -232,7 +283,17 @@ function publicSlots(slots) {
 }
 
 async function commitTurn({ conversation, pending, last, result, understanding, simulated, now }) {
-  let reply;
+  let reply = null;
+  if (result.silent) {
+    await prisma.waMessage.updateMany({ where: { id: { in: pending.map((m) => m.id) } }, data: { status: "SKIPPED", error: result.silent, intent: result.intent } });
+    const handoff = result.handoff || null;
+    await prisma.waConversation.update({
+      where: { id: conversation.id },
+      data: { slots: result.slots || {}, ...(handoff ? { mode: "HUMAN", handoffReason: handoff, handoffAt: now, needsAttention: true } : {}) },
+    });
+    if (handoff) void alertStaff(conversation, handoff, result.slots);
+    return;
+  }
   try {
     reply = await prisma.waMessage.create({
       data: {
@@ -291,22 +352,37 @@ const REASONS = {
   NOT_UNDERSTOOD: "لم يفهم «نسيم» الطلب",
   NO_CATALOG_ITEM: "لا توجد خدمة مسعّرة للطلب",
   BOT_ERROR: "خلل في الرد الآلي",
+  LOOP_GUARD: "توقف «نسيم» لتكرار الردود (رد آلي محتمل)",
+  STAFF_TOOK_OVER: "استلمها موظف",
 };
+
+// One line for staff: what the customer asked so far.
+export function tripSummary(slots = {}) {
+  if (!slots || slots.service !== "FLIGHT") return slots?.service ? { UMRAH: "عمرة", VISA: "تأشيرة", SECURITY_APPROVAL: "موافقة أمنية لمصر" }[slots.service] || "" : "";
+  const parts = [];
+  if (slots.origin || slots.destination) parts.push(`${slots.origin ? placeName(slots.origin) : "؟"} ← ${slots.destination ? placeName(slots.destination) : "؟"}`);
+  if (slots.date) parts.push(slots.date);
+  if (slots.returnDate) parts.push(`عودة ${slots.returnDate}`);
+  const pax = [slots.adults || (!slots.children && !slots.infants ? slots.travelers : null), slots.children, slots.infants];
+  if (pax[0] || pax[1] || pax[2]) parts.push([pax[0] ? `${pax[0]} بالغ` : null, pax[1] ? `${pax[1]} طفل` : null, pax[2] ? `${pax[2]} رضيع` : null].filter(Boolean).join(" + "));
+  return parts.join(" · ");
+}
 export function reasonLabel(reason) {
   if (!reason) return "";
   if (reason.startsWith("PRICE_")) return `لا يوجد سعر صالح للعرض (${reason.slice(6)})`;
   return REASONS[reason] || reason;
 }
 
-async function alertStaff(conversation, reason) {
+async function alertStaff(conversation, reason, slots = null) {
   try {
     const users = await prisma.user.findMany({ where: { status: "ACTIVE", role: { in: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] } }, select: { id: true }, take: 50 });
     const who = conversation.displayName || maskPhone(conversation.waId);
+    const trip = tripSummary(slots || conversation.slots || {});
     await Promise.all(users.map((user) => createNotification({
       userId: user.id,
       type: "WHATSAPP_HANDOFF",
       title: "محادثة واتساب تحتاج موظف",
-      message: `${who}: ${reasonLabel(reason)}`,
+      message: `${who}: ${reasonLabel(reason)}${trip ? ` — ${trip}` : ""}`,
     })));
   } catch (error) {
     console.error("[whatsapp-bot] staff alert failed:", error?.message);

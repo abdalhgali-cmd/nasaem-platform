@@ -86,6 +86,8 @@ export async function downloadMedia(mediaId, config = botConfig()) {
 
 // Speech to text through an OpenAI-compatible /audio/transcriptions endpoint.
 // The audio is sent only to that configured provider and is not stored.
+export const STT_PROMPT = "محادثة بالعامية السودانية مع وكالة سفر: عايز تذكرة، داير أسافر، بكرة، بعد بكرة، نفرين، شافع، رضيع، ذهاب وعودة، تاركو، بدر، الخرطوم، بورتسودان، كسلا، دنقلا، عطبرة، الأبيض، جدة، الرياض، المدينة، الدمام، القاهرة، أسوان، دبي، الشارقة، مسقط، الدوحة، عمرة، تأشيرة، موافقة أمنية، بكم السعر.";
+
 export async function transcribe({ bytes, mimeType }, config = botConfig()) {
   if (!config.sttUrl) return null;
   const form = new FormData();
@@ -93,6 +95,9 @@ export async function transcribe({ bytes, mimeType }, config = botConfig()) {
   form.append("file", new Blob([bytes], { type: mimeType.split(";")[0] }), `voice.${ext}`);
   form.append("model", config.sttModel);
   form.append("language", "ar");
+  // Vocabulary hint (OpenAI-compatible «prompt»): Sudanese dialect and the
+  // places «نسيم» sells, so names like «البورت» or «دنقلا» come out right.
+  form.append("prompt", config.sttPrompt || STT_PROMPT);
   const response = await fetchImpl(config.sttUrl, {
     method: "POST",
     headers: config.sttKey ? { Authorization: `Bearer ${config.sttKey}` } : {},

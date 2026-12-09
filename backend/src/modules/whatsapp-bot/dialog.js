@@ -4,10 +4,10 @@
 // handed to staff with a summary.
 import { pricesAreTestData } from "../../config/deployment.js";
 import { placeName } from "./dialect.js";
-import { catalogFor, quoteFlight } from "./pricing.service.js";
+import { catalogFor, quoteFlight, quotePassengerType } from "./pricing.service.js";
 
 export const SERVICE_INTENTS = ["FLIGHT", "UMRAH", "VISA", "SECURITY_APPROVAL"];
-const TRIP_SLOTS = ["origin", "destination", "date", "travelers", "airline", "entryMode", "roundTrip"];
+const TRIP_SLOTS = ["origin", "destination", "date", "returnDate", "travelers", "adults", "children", "infants", "airline", "entryMode", "roundTrip"];
 
 const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -34,6 +34,18 @@ const testNote = () => (pricesAreTestData() ? "\n\n⚠️ تنبيه: هذا س�
 
 export const TEXT = {
   welcome: (agency) => `أهلاً وسهلاً بيك في ${agency} 🌿\nأنا «نسيم»، المساعد الآلي للوكالة. بقدر أساعدك في:\n1️⃣ أسعار تذاكر الطيران (تاركو، بدر وغيرها)\n2️⃣ باقات العمرة\n3️⃣ التأشيرات\n4️⃣ الموافقة الأمنية لمصر\n\nاكتب طلبك بالطريقة الطبيعية، مثلاً: «تذكرة من بورتسودان لجدة يوم 15/12 لنفرين».\nولو عايز تتكلم مع موظف اكتب «موظف».`,
+  // Answer to the greeting itself, Sudanese style, before anything else.
+  greetBack: {
+    SALAM: "وعليكم السلام ورحمة الله وبركاته 🌿",
+    MORNING: "صباح النور والسرور 🌿",
+    EVENING: "مساء النور 🌿",
+    HOW_ARE_YOU: "الحمد لله تمام، إنت كيفنك؟ إن شاء الله بخير 🌿",
+    HELLO: "أهلين وسهلين 🌿",
+  },
+  // Welcomed recently: no second menu, just an open door.
+  shortWelcome: "تفضّل، كيف أقدر أخدمك؟ ✈️ اكتب طلبك، مثلاً: «تذكرة الخرطوم القاهرة يوم 23/12»، أو اكتب «موظف».",
+  umrahOrFlight: "داير باقات العمرة ولا تذكرة طيران؟ 🙏 اكتب «عمرة» أو اكتب المسار والتاريخ، مثلاً «الخرطوم جدة يوم 23/12».",
+  askReturn: "تمام 👍 متين داير ترجع؟ اكتب تاريخ الرجوع، مثلاً 5/1.",
   thanks: "العفو، في الخدمة دايماً 🌿 لو احتجت أي حاجة تانية اكتب لي.",
   handoff: "حاضر 🙏 حوّلت محادثتك لموظف من فريق الوكالة، وحيرد عليك في أقرب وقت خلال ساعات العمل.",
   booking: (summary) => `تمام 👍 سجّلت طلبك${summary ? `:\n${summary}` : "."}\n\nموظفنا حيتواصل معاك هنا لتأكيد التوفر وإكمال الحجز والدفع. لن يتم تأكيد أي حجز أو إصدار تذكرة إلا بعد مراجعة الموظف.`,
@@ -71,6 +83,19 @@ export function mergeSlots(previous = {}, understanding) {
     else if (!next.destination && next.origin !== mentioned) next.destination = mentioned;
   }
   if (understanding.roundTrip) next.roundTrip = true;
+  // Passenger mix: a total alone («نفرين») means adults; children and
+  // infants are counted on top of the adults («وطفل» adds one child).
+  const said = understanding.slots || {};
+  if (said.travelers && !said.children && !said.infants && !said.adults) {
+    next.adults = Math.max(1, said.travelers - (next.children || 0) - (next.infants || 0));
+  }
+  if (next.adults || next.children || next.infants) {
+    next.adults = next.adults || Math.max(1, (previous.travelers || 1) - (previous.children || 0) - (previous.infants || 0));
+    next.children = next.children || 0;
+    next.infants = Math.min(next.infants || 0, next.adults); // one infant per adult lap
+    next.travelers = Math.min(9, next.adults + next.children + next.infants);
+  }
+  if (next.returnDate && next.date && next.returnDate < next.date) delete next.returnDate;
   return next;
 }
 
@@ -95,9 +120,62 @@ function catalogReply(intent, items) {
   return `${title}\n${lines.join("\n")}\n\nلو عايز تقدّم الطلب اكتب «احجز» وحيتواصل معاك موظف لإكمال المستندات والدفع.${testNote()}`;
 }
 
-// decide() returns { reply, intent, slots, handoff?: reason, attention?: reason, meta }
-export async function decide({ understanding, previousSlots = {}, agencyName, now = new Date(), unknownStreak = 0 }) {
-  const intent = understanding.intent;
+const PAX_LABEL = { ADULT: "البالغ", CHILD: "الطفل", INFANT: "الرضيع" };
+
+// Prices for every passenger type of one leg. Adults come from quoteFlight
+// (supplier fares, then the published price, then nearby days); children and
+// infants only from their own fares, never guessed from the adult fare.
+async function priceLeg({ origin, destination, date, slots, now }) {
+  const adults = slots.adults || slots.travelers || 1;
+  const adult = await quoteFlight({ origin, destination, date, travelers: adults, airlineCode: slots.airline || null }, { now });
+  if (!adult.ok) return { ok: false, adult };
+  const parts = [{ type: "ADULT", count: adults, per: adult.sale.perTravelerSdg, total: adult.sale.totalSdg }];
+  const missing = [];
+  for (const [type, count] of [["CHILD", slots.children || 0], ["INFANT", slots.infants || 0]]) {
+    if (!count) continue;
+    const q = adult.kind === "SUPPLIER"
+      ? await quotePassengerType({ origin, destination, date, airlineCode: adult.sale.airlineCode || slots.airline || null, passengerType: type, count }, { now })
+      : { ok: false, reason: "NO_FARES" };
+    if (q.ok) parts.push({ type, count, per: q.sale.perTravelerSdg, total: q.sale.totalSdg });
+    else missing.push(type);
+  }
+  return { ok: true, adult, parts, missing, complete: missing.length === 0 };
+}
+
+function legLines(label, leg) {
+  const s = leg.adult.sale;
+  const airline = s.airlineCode ? AIRLINES[s.airlineCode] || s.airlineCode : s.airlineName || "";
+  const lines = [
+    `${label}✈️ ${placeName(s.origin)} ← ${placeName(s.destination)}`,
+    `📅 ${dayLabel(s.departDate instanceof Date ? s.departDate.toISOString() : s.departDate)}${airline ? ` — ${airline}${s.flightNumber ? ` (${s.flightNumber})` : ""}` : ""}`,
+  ];
+  for (const p of leg.parts) {
+    lines.push(leg.parts.length === 1 && !leg.missing.length && p.type === "ADULT"
+      ? `💰 السعر: ${money(p.per)} للشخص (اتجاه واحد)`
+      : `💰 ${PAX_LABEL[p.type]}: ${money(p.per)}${p.count > 1 ? ` × ${p.count} = ${money(p.total)}` : ""}`);
+  }
+  for (const type of leg.missing) lines.push(`• سعر ${PAX_LABEL[type]}: يؤكده لك الموظف (ما عندي سعر محدّث له).`);
+  return lines;
+}
+
+// decide() returns { reply, intent, slots, handoff?: reason, attention?: reason, silent?: reason, meta }
+export async function decide({ understanding, previousSlots = {}, agencyName, now = new Date(), unknownStreak = 0, welcomedRecently = false }) {
+  const result = await decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently });
+  // «السلام عليكم، عايز تذكرة…»: the greeting is answered first.
+  const back = understanding.greeting && TEXT.greetBack[understanding.greeting];
+  if (back && result.reply && result.intent !== "GREETING" && !result.silent) result.reply = `${back}\n${result.reply}`;
+  return result;
+}
+
+async function decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently }) {
+  let intent = understanding.intent;
+  // Umrah packages only when Umrah is actually asked for (the agency's name
+  // «نسائم الحرمين» is not a request). A route then means a flight.
+  if (intent === "UMRAH" && understanding.explicitUmrah === false) {
+    if (understanding.slots?.origin || understanding.slots?.destination) intent = "FLIGHT";
+    else return { reply: TEXT.umrahOrFlight, intent: "UNKNOWN", slots: mergeSlots(previousSlots, { ...understanding, intent: "UNKNOWN" }) };
+  }
+  understanding = { ...understanding, intent };
   const slots = mergeSlots(previousSlots, understanding);
 
   if (intent === "HUMAN") return { reply: TEXT.handoff, intent, slots, handoff: "CUSTOMER_ASKED" };
@@ -122,20 +200,28 @@ export async function decide({ understanding, previousSlots = {}, agencyName, no
     for (const key of ["origin", "destination", "date"]) {
       if (!slots[key]) return { reply: TEXT.askFlight[key], intent: "FLIGHT", slots };
     }
-    const quote = await quoteFlight({ origin: slots.origin, destination: slots.destination, date: slots.date, travelers: slots.travelers || 1, airlineCode: slots.airline || null }, { now });
-    if (quote.ok) {
+    if (slots.roundTrip && !slots.returnDate) return { reply: TEXT.askReturn, intent: "FLIGHT", slots };
+    const out = await priceLeg({ origin: slots.origin, destination: slots.destination, date: slots.date, slots, now });
+    const quote = out.adult;
+    if (out.ok) {
+      const back = slots.returnDate ? await priceLeg({ origin: slots.destination, destination: slots.origin, date: slots.returnDate, slots, now }) : null;
+      const lines = legLines(back ? "الذهاب " : "", out);
+      if (back?.ok) lines.push("", ...legLines("العودة ", back));
+      else if (back) lines.push("", `↩️ العودة يوم ${dayLabel(slots.returnDate)}: ما عندي سعر محدّث لها، يؤكده لك الموظف.`);
+      const complete = out.complete && (!back || (back.ok && back.complete));
+      const total = out.parts.reduce((n, p) => n + p.total, 0) + (back?.ok ? back.parts.reduce((n, p) => n + p.total, 0) : 0);
+      const travelers = slots.travelers || 1;
+      if (complete && (travelers > 1 || back)) lines.push(`👥 الإجمالي لـ${travelers === 1 ? "مسافر واحد" : `${travelers} مسافرين`}${back ? " ذهاباً وعودة" : ""}: ${money(total)}`);
       const s = quote.sale;
-      const airline = s.airlineCode ? AIRLINES[s.airlineCode] || s.airlineCode : s.airlineName || "";
-      const lines = [
-        `✈️ ${placeName(s.origin)} ← ${placeName(s.destination)}`,
-        `📅 ${dayLabel(s.departDate instanceof Date ? s.departDate.toISOString() : s.departDate)}${airline ? ` — ${airline}${s.flightNumber ? ` (${s.flightNumber})` : ""}` : ""}`,
-        `💰 السعر: ${money(s.perTravelerSdg)} للشخص (اتجاه واحد)`,
-      ];
-      if (s.travelers > 1) lines.push(`👥 الإجمالي لـ${s.travelers} مسافرين: ${money(s.totalSdg)}`);
-      if (slots.roundTrip) lines.push("↩️ سعر العودة يؤكده لك الموظف حسب تاريخ الرجوع.");
       lines.push("", `السعر استرشادي حسب آخر تحديث (${timeLabel(s.observedAt)}) وقابل للتغيير حسب التوفر. التأكيد النهائي والحجز بواسطة موظفنا.`, "لو عايز تحجز اكتب «احجز» 👍");
-      slots.lastQuote = { perTravelerSdg: s.perTravelerSdg, totalSdg: s.totalSdg, at: now.toISOString() };
-      return { reply: lines.join("\n") + testNote(), intent: "FLIGHT", slots, meta: { quote: { kind: quote.kind, sale: s, internal: quote.internal } } };
+      slots.lastQuote = { perTravelerSdg: s.perTravelerSdg, totalSdg: complete ? total : null, at: now.toISOString() };
+      // A part we could not price (child, infant, return) is shown as «يؤكده
+      // الموظف» and flagged for staff, without stopping «نسيم».
+      return {
+        reply: lines.join("\n") + testNote(), intent: "FLIGHT", slots,
+        ...(complete ? {} : { attention: "PARTIAL_PRICE" }),
+        meta: { quote: { kind: quote.kind, sale: s, internal: quote.internal, parts: out.parts, missing: out.missing, back: back ? { ok: back.ok, parts: back.parts || [], missing: back.missing || [], sale: back.adult?.sale || null, internal: back.adult?.internal || null } : null } },
+      };
     }
     if (quote.alternatives?.length) {
       const alt = quote.alternatives.map((a) => `• ${dayLabel(a.date)}: ${money(a.perTravelerSdg)} للشخص`).join("\n");
@@ -155,7 +241,11 @@ export async function decide({ understanding, previousSlots = {}, agencyName, no
     return { reply: catalogReply(service, items), intent: service, slots, meta: { catalog: items.map(({ id, code, mode, unitPrice, currency, unitPriceSdg }) => ({ id, code, mode, unitPrice, currency, unitPriceSdg })) } };
   }
 
-  if (intent === "GREETING") return { reply: TEXT.welcome(agencyName), intent, slots };
+  if (intent === "GREETING") {
+    const back = TEXT.greetBack[understanding.greeting] || "";
+    const body = welcomedRecently ? TEXT.shortWelcome : TEXT.welcome(agencyName);
+    return { reply: back ? `${back}\n${body}` : body, intent, slots };
+  }
   // Two messages in a row that «نسيم» could not place: a person answers.
   if (unknownStreak >= 1) return { reply: TEXT.handoff, intent: "UNKNOWN", slots, handoff: "NOT_UNDERSTOOD" };
   return { reply: TEXT.notUnderstood, intent: "UNKNOWN", slots };

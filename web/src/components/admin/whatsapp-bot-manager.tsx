@@ -10,9 +10,9 @@ import { Bot, Check, Loader2, MessageCircle, RefreshCw, Send, UserRound } from "
 import { adminRequest } from "@/lib/admin-api";
 import { useAdminUser } from "@/components/admin/admin-shell";
 
-type Conversation = { id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
+type Conversation = { id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
 type Quote = { kind?: string; reason?: string; sale?: { perTravelerSdg: number; totalSdg: number }; internal?: { account?: string; currency?: string; costAmount?: number; costSdg?: number; marginSdg?: number; marginPercent?: number; rate?: number } };
-type Message = { id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
+type Message = { id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; deliveryStatus?: string | null; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
 type Detail = Omit<Conversation, "lastMessage"> & { windowOpen: boolean; messages: Message[] };
 type Status = { bot: Record<string, string | number | boolean | null>; conversationsNeedingAttention: number; conversationsWithStaff: number; fares: { count: number; lastObservedAt: string | null }; rates: Record<string, { rate: number | null; active: boolean; updatedAt: string | null }> };
 type Fare = { id: string; source: string; account: string; airlineCode: string; origin: string; destination: string; departDate: string; flightNumber: string | null; totalAmount: string; netAmount: string | null; currency: string; observedAt: string; available: boolean; cabin: string | null; passengerType: string; seatsAvailable: number | null; reviewStatus: "ACTIVE" | "QUARANTINED" | "APPROVED" | "REJECTED"; reviewReason: string | null };
@@ -100,6 +100,7 @@ function Inbox({ manager }: { manager: boolean }) {
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-black">{c.displayName || c.waId}</span>{c.mode === "HUMAN" ? <UserRound className="size-4 text-amber-600" aria-label="مع موظف" /> : <Bot className="size-4 text-emerald-600" aria-label="مع نسيم" />}</div>
                 <p className="mt-1 truncate text-xs text-muted-foreground">{c.lastMessage?.body || c.lastMessage?.transcript || (c.lastMessage?.kind === "AUDIO" ? "🎙️ رسالة صوتية" : "")}</p>
                 {c.needsAttention ? <p className="mt-1 text-xs font-bold text-destructive">{c.handoffReasonLabel || "تحتاج متابعة"}</p> : null}
+                {c.trip ? <p className="mt-1 truncate text-xs text-muted-foreground">{c.trip}</p> : null}
               </button>
             </li>
           ))}
@@ -110,7 +111,7 @@ function Inbox({ manager }: { manager: boolean }) {
         {!detail ? <p className="p-10 text-center text-muted-foreground"><MessageCircle className="mx-auto mb-2 size-8" />اختر محادثة.</p> : (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div><h2 className="text-lg font-black">{detail.displayName || detail.waId}</h2><p className="text-xs text-muted-foreground" dir="ltr">+{detail.waId}</p>{detail.handoffReasonLabel ? <p className="text-xs font-bold text-amber-700">{detail.handoffReasonLabel}{detail.assignedTo ? ` — ${detail.assignedTo}` : ""}</p> : null}</div>
+              <div><h2 className="text-lg font-black">{detail.displayName || detail.waId}</h2><p className="text-xs text-muted-foreground" dir="ltr">+{detail.waId}</p>{detail.handoffReasonLabel ? <p className="text-xs font-bold text-amber-700">{detail.handoffReasonLabel}{detail.assignedTo ? ` — ${detail.assignedTo}` : ""}</p> : null}{detail.trip ? <p className="text-xs font-bold text-foreground">الطلب: {detail.trip}</p> : null}</div>
               {detail.mode === "BOT"
                 ? <button type="button" disabled={busy} onClick={() => void act("mode", { mode: "HUMAN" }, "استلمت المحادثة؛ نسيم متوقف عنها")} className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-black text-white">استلام المحادثة (إيقاف نسيم)</button>
                 : <button type="button" disabled={busy} onClick={() => void act("mode", { mode: "BOT" }, "أُعيدت المحادثة إلى نسيم")} className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white">إعادة المحادثة إلى نسيم</button>}
@@ -118,7 +119,7 @@ function Inbox({ manager }: { manager: boolean }) {
             <ol className="max-h-[55vh] space-y-2 overflow-y-auto rounded-2xl bg-muted/40 p-3">
               {detail.messages.map((m) => (
                 <li key={m.id} className={`max-w-[85%] rounded-2xl p-3 text-sm ${m.author === "CUSTOMER" ? "bg-background" : m.author === "BOT" ? "ms-auto bg-emerald-50" : "ms-auto bg-sky-50"}`}>
-                  <p className="mb-1 text-[11px] font-bold text-muted-foreground">{m.author === "CUSTOMER" ? "العميل" : m.author === "BOT" ? "نسيم" : m.staffName || "موظف"} · {when(m.createdAt)} · {m.status}{m.simulated ? " · محاكاة" : ""}{m.error ? ` · ${m.error}` : ""}</p>
+                  <p className="mb-1 text-[11px] font-bold text-muted-foreground">{m.author === "CUSTOMER" ? "العميل" : m.author === "BOT" ? "نسيم" : m.staffName || "موظف"} · {when(m.createdAt)} · {m.status}{m.deliveryStatus ? ` (${({ sent: "أُرسلت", delivered: "وصلت", read: "قُرئت", failed: "فشل التسليم" } as Record<string, string>)[m.deliveryStatus] || m.deliveryStatus})` : ""}{m.simulated ? " · محاكاة" : ""}{m.error ? ` · ${m.error}` : ""}</p>
                   <p className="whitespace-pre-wrap leading-6">{m.body || (m.kind === "AUDIO" ? "🎙️ رسالة صوتية" : "")}</p>
                   {m.transcript ? <p className="mt-1 text-xs text-muted-foreground">النص المفرّغ: {m.transcript}</p> : null}
                   {manager && m.quote?.internal ? <p className="mt-2 rounded-lg bg-background/70 p-2 text-[11px] text-muted-foreground">داخلي: الحساب {m.quote.internal.account} · التكلفة {m.quote.internal.costAmount} {m.quote.internal.currency} (= {sdg(m.quote.internal.costSdg)}) · الهامش {m.quote.internal.marginPercent}% = {sdg(m.quote.internal.marginSdg)}</p> : null}

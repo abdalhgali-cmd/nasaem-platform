@@ -56,6 +56,7 @@ export function botConfig(env = process.env) {
     sttUrl: env.WHATSAPP_BOT_STT_URL || "",
     sttKey: env.WHATSAPP_BOT_STT_KEY || "",
     sttModel: env.WHATSAPP_BOT_STT_MODEL || "whisper-1",
+    sttPrompt: env.WHATSAPP_BOT_STT_PROMPT || "",
     // Fares older than this are never quoted (the monitors run on the office
     // computer; when it is off, prices go stale and staff answer instead).
     fareMaxAgeHours: int(env.WHATSAPP_BOT_FARE_MAX_AGE_HOURS, 24, 1),

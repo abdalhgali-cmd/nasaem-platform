@@ -20,7 +20,7 @@ import { isProductionDeployment } from "../../config/deployment.js";
 import { normalizePhone } from "../../utils/phone.js";
 import { getCurrencyRateStatuses, getCurrencyRates } from "../flights/flights.service.js";
 import { botConfig, botStatus } from "./config.js";
-import { botIdle, ingestWebhook, processConversation, reasonLabel, scheduleConversation, setMode, staffReply } from "./bot.service.js";
+import { tripSummary, botIdle, ingestWebhook, processConversation, reasonLabel, scheduleConversation, setMode, staffReply } from "./bot.service.js";
 import { quoteFlight } from "./pricing.service.js";
 import { isKnownPlace } from "./dialect.js";
 import { PASSENGER_TYPES, compareFares } from "./fare-quote.js";
@@ -157,7 +157,7 @@ router.get("/admin/conversations", requireRole(...STAFF), async (req, res, next)
       data: rows.map((r) => ({
         id: r.id, waId: r.waId, displayName: r.displayName, mode: r.mode, needsAttention: r.needsAttention,
         handoffReason: r.handoffReason, handoffReasonLabel: reasonLabel(r.handoffReason), assignedTo: names.get(r.assignedUserId) || null,
-        lastMessageAt: r.lastMessageAt, lastMessage: r.messages[0] || null, service: r.slots?.service || null,
+        lastMessageAt: r.lastMessageAt, lastMessage: r.messages[0] || null, service: r.slots?.service || null, trip: tripSummary(r.slots || {}),
       })),
     });
   } catch (error) { next(error); }
@@ -176,6 +176,7 @@ router.get("/admin/conversations/:id", requireRole(...STAFF), async (req, res, n
       data: {
         ...rest,
         handoffReasonLabel: reasonLabel(conversation.handoffReason),
+        trip: tripSummary(conversation.slots || {}),
         assignedTo: names.get(conversation.assignedUserId) || null,
         windowOpen: Boolean(conversation.lastInboundAt && Date.now() - conversation.lastInboundAt.getTime() < 24 * 3600 * 1000),
         messages: conversation.messages.map((m) => ({

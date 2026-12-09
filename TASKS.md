@@ -625,3 +625,15 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - NEW bot test: quarantined/rejected-only fare → no price sent, staff take over. Existing: stale → `PRICE_STALE_FARES` handoff, sale price only.
 - NOT TESTED on staging: ping with the real token, limited batch to staging, FX rates on staging, app sign-in against staging, real WhatsApp inbound — all need the owner (token in the proxy form or run by owner; admin login).
 - Margins: none created (owner forbids approving margins); app shows "بلا قاعدة ربح" and the bot hands over instead of quoting.
+
+## «نسيم» after the first real WhatsApp chat — 2026-12-09 (branch `dev/naseem`)
+- VERIFIED (Railway logs, staging `a506302`): 2026-12-09 15:19:54–15:22:44 UTC (17:19–17:22 Sudan) 17 signed Meta webhooks, all 200 (customer messages + sent/delivered/read receipts). The bot logs no per-message line; DB rows (slots, handoff, delivery status) NOT TESTED on staging (no DB/admin access from Claude). Note: `/admin/whatsapp` was opened on the API host (404); the panel is on the website host.
+- Reproduced locally (same code path): «عايز تذكرة من الخرطوم للقاهرة لشخص بالغ» → date asked → «23/12» → «ما عندي سعر محدّث…», HUMAN mode `PRICE_NO_FARES`, slots KRT/CAI/date/1 adult kept, staff notification + attention list now carry the trip («الخرطوم ← القاهرة · 2026-12-23 · 1 بالغ»).
+- NEW loop protection: business auto-replies/away messages and echoes of «نسيم»'s own lines are stored but never answered (`AUTO_REPLY`, `ECHO_OF_BOT`); a bare greeting right after our welcome gets no second answer; >6 bot replies in 10 min → silent + handoff `LOOP_GUARD`.
+- NEW Sudanese greetings: «وعليكم السلام ورحمة الله وبركاته», «صباح النور», «الحمد لله تمام، إنت كيفنك؟»; the salam is answered before a request; a customer welcomed in the last 6 h gets a short welcome, not the menu again.
+- FIX Umrah misclassification: «الحرمين» (the agency's own name) no longer means Umrah; Umrah packages only for explicit عمرة/معتمر/اعتمر, also when the language model says UMRAH.
+- NEW pricing: round trip (return date parsed, asked when missing), adults/children/infants («2 كبار وطفل ورضيع», «انا وشافع») with each type from its own fares; a type or leg without its fare is shown as «يؤكده الموظف», no total, staff flagged; nearby-day alternatives unchanged.
+- NEW voice: Sudanese vocabulary prompt sent to the speech-to-text endpoint (`WHATSAPP_BOT_STT_PROMPT` to override). Transcription itself still needs `WHATSAPP_BOT_STT_URL` (+ key) — NOT CONFIGURED on staging.
+- Admin panel: trip summary per conversation, delivery status (أُرسلت/وصلت/قُرئت) per message; take over / hand back to «نسيم» buttons (existing) and automatic return after 240 min idle — tested.
+- Tests: `whatsappBotConversation.test.js` 11/11; all bot tests 66/66; RBAC/app sync 9/9; web tsc clean.
+- BLOCKED: real Tarco/Badr prices on staging (owner: FARE_INGEST_TOKEN to the bridge, office PC monitors), approved margin rules (owner decision), staging deploy of this branch (owner approval).

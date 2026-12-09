@@ -227,7 +227,37 @@ export function extractTravelers(normalized) {
   }
   m = normalized.match(/(^|\s)انا\s+و(\S+)(?:\s+و(\S+))?(?:\s+و(\S+))?/);
   if (m) return 1 + [m[2], m[3], m[4]].filter(Boolean).length;
+  if (/(^|\s)(ل|لي\s*)?(شخص|نفر|زول|راكب)\s*(واحد|بالغ|كبير)?(\s|$)/.test(normalized) || /(^|\s)(انا\s*براي|براي|لوحدي|تذكره\s*واحده)(\s|$)/.test(normalized)) return 1;
   return null;
+}
+
+const COUNT = { "واحد": 1, "واحده": 1, "اتنين": 2, "اثنين": 2, "تنين": 2, "تلاته": 3, "ثلاثه": 3, "اربعه": 4 };
+function countBefore(normalized, words) {
+  const re = new RegExp(`(?:(\\d)|(واحد|واحده|اتنين|اثنين|تنين|تلاته|ثلاثه|اربعه))?\\s*(?:${words})`);
+  const m = normalized.match(re);
+  if (!m) return 0;
+  if (m[1]) return Number(m[1]);
+  if (m[2]) return COUNT[m[2]];
+  return 1;
+}
+
+// Passenger mix: «2 كبار وطفل ورضيع», «انا ومرتي وشافع». Children 2–11,
+// infants under 2 (airline rules). Returns null when none is mentioned.
+export function extractPassengers(normalized) {
+  const infants = /(رضيع|رضع|رضيعه|بيبي|طفل\s*رضيع|عمره\s*(شهور|سنه))/.test(normalized) ? Math.max(1, countBefore(normalized, "رضيع|رضع|رضيعه|بيبي")) : 0;
+  const childText = normalized.replace(/طفل\s*رضيع/g, "رضيع");
+  const children = /(طفل|اطفال|شافع|شفع|ولد\s*صغير|بت\s*صغيره|صغار)/.test(childText) ? Math.max(1, countBefore(childText, "طفل|اطفال|شافع|شفع|صغار")) : 0;
+  const adultsSaid = /(كبار|بالغ|بالغين|كبير)/.test(normalized) ? countBefore(normalized, "كبار|بالغين|بالغ|كبير") : 0;
+  if (!children && !infants && !adultsSaid) return null;
+  return { adults: adultsSaid || null, children, infants };
+}
+
+// The part of a message about the return leg: «والرجوع يوم 5/1».
+const RETURN_WORD = /(الرجوع|الرجعه|العوده|والعوده|والرجوع|راجع|راجعين|الاياب|اياب|return)/;
+export function splitReturn(normalized) {
+  const m = normalized.match(RETURN_WORD);
+  if (!m) return { outbound: normalized, back: "" };
+  return { outbound: normalized.slice(0, m.index), back: normalized.slice(m.index) };
 }
 function clampTravelers(n) {
   return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null;
@@ -235,14 +265,30 @@ function clampTravelers(n) {
 
 // Intent keywords. Order matters: the first matching group wins, so the
 // specific asks (staff, booking confirmation) come before the general ones.
+export const UMRAH_WORDS = /(عمره|العمره|عمرتين|معتمر|اعتمر|umrah)/;
+// The agency's own name, removed before intents are read.
+const AGENCY_NAME = /نسايم\s*(ال)?حرمين(\s*للسفر\s*والسياحه)?/g;
+
+// Which greeting opens the message, to answer it in kind.
+export function detectGreeting(normalized) {
+  if (/^(ال)?سلام\s*(عليكم|عليكو|عليك)?/.test(normalized)) return "SALAM";
+  if (/^صباح/.test(normalized)) return "MORNING";
+  if (/^مساء/.test(normalized)) return "EVENING";
+  if (/^(كيفنك|كيفك|ازيك|ازيكم|عامل\s*كيف|كيف\s*الحال|اخبارك)/.test(normalized)) return "HOW_ARE_YOU";
+  if (/^(مرحبا|مرحب|هلا|اهلا|يا\s*نسيم|hi|hello)/.test(normalized)) return "HELLO";
+  return null;
+}
+
 const INTENT_RULES = [
   ["HUMAN", /(موظف|زول\s*(حقيقي|بشر)|انسان|بشري|عايز\s*(اتكلم|اكلم)|داير\s*(اتكلم|اكلم)|كلمني|اتصل|اتصلوا|ادوني\s*زول|المدير|شكوي|شكوه)/],
   ["BOOK", /(احجز(لي)?|احجزوا|اكد(وا)?\s*(الحجز|لي)|تاكيد\s*الحجز|اصدر|اصدار|اقطع(لي)?|اقطعوا|عايز\s*اقطع|داير\s*اقطع|ادفع|طريقه\s*الدفع|حسابكم|رقم\s*الحساب)/],
   ["SECURITY_APPROVAL", /(موافقه\s*(امنيه|حربي|الحربي|مصر)|الموافقه\s*الامنيه|موافقه\s*امنيه|حربي|تصريح\s*(امني|دخول)|كلير(نس)?|clearance)/],
-  ["UMRAH", /(عمره|العمره|معتمر|اعتمر|الحرم|الحرمين|umrah)/],
+  // Only an explicit Umrah word: «الحرمين» alone is usually the agency's own
+  // name («نسائم الحرمين»), not a request for packages (staging 2026-12-09).
+  ["UMRAH", UMRAH_WORDS],
   ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|visa|زياره\s*عائليه|زياره)/],
   ["FLIGHT", /(تذكر|تذاكر|تزكر|طياره|طيران|رحله|حجز|سفر|مسافر|مسافرين|اسافر|ماشي|طالع|نازل|تاركو|بدر|tarco|badr|flight|ticket)/],
-  ["GREETING", /^(السلام عليكم|سلام|السلام|مرحبا|هلا|اهلا|صباح|مساء|كيفنك|كيفك|ازيك|ازيكم|يا\s*نسيم|hi|hello)/],
+  ["GREETING", /^(السلام عليكم|سلام|السلام|مرحبا|مرحب|هلا|اهلا|صباح|مساء|كيفنك|كيفك|ازيك|ازيكم|عامل\s*كيف|كيف\s*الحال|اخبارك|يا\s*نسيم|hi|hello)/],
   ["THANKS", /(شكرا|مشكور|تسلم|الله\s*يجزيك|جزاك\s*الله|مشكورين|ثانكس|thanks)/],
 ];
 
@@ -270,21 +316,34 @@ export function wantsReturn(normalized) {
 // Rule-based understanding of one message.
 export function understandWithRules(text, now = new Date()) {
   const normalized = normalizeArabic(text);
-  const route = extractRoute(normalized);
+  const greeting = detectGreeting(normalized);
+  const forIntent = normalized.replace(AGENCY_NAME, " ").replace(/\s+/g, " ").trim();
+  const route = extractRoute(forIntent);
   const slots = {};
   if (route.origin) slots.origin = route.origin;
   if (route.destination) slots.destination = route.destination;
   if (route.mentioned) slots.mentioned = route.mentioned;
-  const date = extractDate(normalized, now);
+  const { outbound, back } = splitReturn(normalized);
+  const date = extractDate(outbound, now) || (back ? null : extractDate(normalized, now));
   if (date) slots.date = date;
+  const returnDate = back ? extractDate(back, now) : null;
+  if (returnDate && (!date || returnDate >= date)) slots.returnDate = returnDate;
+  const passengers = extractPassengers(normalized);
   const travelers = extractTravelers(normalized);
-  if (travelers) slots.travelers = travelers;
+  if (passengers) {
+    // Adults only when said or implied by a total («3 اشخاص منهم طفل»);
+    // otherwise the conversation's earlier count stands (see mergeSlots).
+    const adults = passengers.adults || (travelers && travelers > passengers.children + passengers.infants ? travelers - passengers.children - passengers.infants : null);
+    if (adults) slots.adults = adults;
+    if (passengers.children) slots.children = passengers.children;
+    if (passengers.infants) slots.infants = passengers.infants;
+  } else if (travelers) slots.travelers = travelers;
   const airline = detectAirline(normalized);
   if (airline) slots.airline = airline;
   if (/(مصر|القاهره|حربي)/.test(normalized) && /(بري|البر|المعبر|ارقين|قسطل|اشكيت|بص|البص)/.test(normalized)) slots.entryMode = "BORDER";
   else if (/(مصر|القاهره|حربي|موافقه)/.test(normalized) && /(جوي|طياره|بالطياره|مطار)/.test(normalized)) slots.entryMode = "AIR";
-  let intent = detectIntent(normalized);
+  let intent = detectIntent(forIntent);
   // «كسلا جده يوم 10» with no keyword is a flight question.
   if ((!intent || intent === "GREETING") && (slots.origin || slots.destination) && (slots.date || asksPrice(normalized))) intent = "FLIGHT";
-  return { intent: intent || "UNKNOWN", slots, asksPrice: asksPrice(normalized), roundTrip: wantsReturn(normalized), source: "rules", normalized };
+  return { intent: intent || "UNKNOWN", slots, asksPrice: asksPrice(normalized), roundTrip: wantsReturn(normalized) || Boolean(slots.returnDate), greeting, explicitUmrah: UMRAH_WORDS.test(forIntent), source: "rules", normalized };
 }
