@@ -656,5 +656,6 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - NEW wording: the language model rewords replies; every line with a number (prices, dates, flights) and the test-data warning must come back verbatim and no new number may appear, else the template is sent (also on refusal/timeout/error). Off without `ANTHROPIC_API_KEY` (NOT SET on staging) or with `WHATSAPP_BOT_LLM_REPLIES=false`.
 - NEW admin check: a non-production server logs `[admin-account] check {...}` once at start (exists/role/status/seed password set and matching — yes/no only, no secret); refused on production. Deploying it needs owner approval.
 - VERIFIED local price rehearsal (disposable DB): 6 owner rates set; bridge dry run, token ping 200 / wrong 401; 11 fares stored, resend 0 (dedupe); AED outlier 3.58× quarantined; cheapest account TARCO-SAR 1,858,500 SDG before margin; newest Badr reading kept. Real Tarco/Badr import on staging: BLOCKED (office PC + token, owner).
-- Tests: bot + admin suites 100/100 locally.
+- NEW dialect evaluation (24 real-style Sudanese sentences: cities, dates, names, intents): 21/24 → 24/24 after fixing «فيزة», «التذكرة ما وصلتني» (complaint), duals «شافعين/رضيعين» = 2, a full route without a date = flight; «عمره 6 شهور» (an age) is no longer Umrah.
+- Tests: bot + admin suites 109/109 locally.
 - NEXT: CI on the new SHA → owner approval to deploy it; owner: admin reset approval after the logged check, rates entry after login, margins, OpenAI/Anthropic keys (paid), real WhatsApp test.

@@ -294,9 +294,11 @@ function countBefore(normalized, words) {
 // Passenger mix: «2 كبار وطفل ورضيع», «انا ومرتي وشافع». Children 2–11,
 // infants under 2 (airline rules). Returns null when none is mentioned.
 export function extractPassengers(normalized) {
-  const infants = /(رضيع|رضع|رضيعه|بيبي|طفل\s*رضيع|عمره\s*(شهور|سنه))/.test(normalized) ? Math.max(1, countBefore(normalized, "رضيع|رضع|رضيعه|بيبي")) : 0;
+  // Arabic dual («شافعين», «طفلين», «رضيعين») means two when no number is said.
+  const dual = (text, words) => (new RegExp(`(^|\\s)(${words})(\\s|$)`).test(text) ? 2 : 1);
+  const infants = /(رضيع|رضع|رضيعه|بيبي|طفل\s*رضيع|عمره\s*(شهور|سنه))/.test(normalized) ? Math.max(dual(normalized, "رضيعين|ورضيعين|بيبيين"), countBefore(normalized, "رضيع|رضع|رضيعه|بيبي")) : 0;
   const childText = normalized.replace(/طفل\s*رضيع/g, "رضيع");
-  const children = /(طفل|اطفال|شافع|شفع|ولد\s*صغير|بت\s*صغيره|صغار)/.test(childText) ? Math.max(1, countBefore(childText, "طفل|اطفال|شافع|شفع|صغار")) : 0;
+  const children = /(طفل|اطفال|شافع|شفع|ولد\s*صغير|بت\s*صغيره|صغار)/.test(childText) ? Math.max(dual(childText, "طفلين|وطفلين|شافعين|وشافعين|شفعين"), countBefore(childText, "طفل|اطفال|شافع|شفع|صغار")) : 0;
   const adultsSaid = /(كبار|بالغ|بالغين|كبير)/.test(normalized) ? countBefore(normalized, "كبار|بالغين|بالغ|كبير") : 0;
   if (!children && !infants && !adultsSaid) return null;
   return { adults: adultsSaid || null, children, infants };
@@ -317,6 +319,7 @@ function clampTravelers(n) {
 // specific asks (staff, booking confirmation) come before the general ones.
 export const UMRAH_WORDS = /(عمره|العمره|عمرتين|معتمر|اعتمر|umrah)/;
 // The agency's own name, removed before intents are read.
+const AGE = /عمر(ه|ها|و)\s*(\d+|سنه|سنتين|شهر|شهرين)\s*(شهر|شهور|اشهر|سنه|سنين|سنوات)?/g;
 const AGENCY_NAME = /نسايم\s*(ال)?حرمين(\s*للسفر\s*والسياحه)?/g;
 
 // Which greeting opens the message, to answer it in kind.
@@ -331,7 +334,7 @@ export function detectGreeting(normalized) {
 
 // A complaint: something went wrong with the agency. «ما مشكلة» (no problem)
 // is not one.
-const COMPLAINT = /(شكوي|شكوه|اشتكي|بشتكي|مشكله|زعلان|زعلانين|مستاء|ما\s*اتحل|اتاخرت(و|وا|م)|تاخير|تاخرتو|ما\s*وصلت?(ني)?\s*(التذكره|الفيزا|التاشيره|القروش|المبلغ|الرد)|ما\s*(رديت(و|وا|م)|بتردو|في\s*رد)|مافي\s*رد|نصب|احتيال|استرداد|استرجاع|رجع(و|وا)?\s*(لي)?\s*(قروشي|فلوسي|المبلغ)|ارجاع\s*(القروش|الفلوس|المبلغ)|خدمه\s*(سيئه|زفت|بطاله)|غلطتو|غلطتوا)/;
+const COMPLAINT = /((التذكره|التذاكر|الفيزا|الفيزه|التاشيره|القروش|المبلغ|الجواز|الرد)\s*(لسه\s*|لحدي\s*هسي\s*|لحدي\s*هسه\s*)?ما\s*(وصلت|وصل|جات|جا|اتعمل|اتعملت)|شكوي|شكوه|اشتكي|بشتكي|مشكله|زعلان|زعلانين|مستاء|ما\s*اتحل|اتاخرت(و|وا|م)|تاخير|تاخرتو|ما\s*وصلت?(ني)?\s*(التذكره|الفيزا|التاشيره|القروش|المبلغ|الرد)|ما\s*(رديت(و|وا|م)|بتردو|في\s*رد)|مافي\s*رد|نصب|احتيال|استرداد|استرجاع|رجع(و|وا)?\s*(لي)?\s*(قروشي|فلوسي|المبلغ)|ارجاع\s*(القروش|الفلوس|المبلغ)|خدمه\s*(سيئه|زفت|بطاله)|غلطتو|غلطتوا)/;
 const NOT_A_COMPLAINT = /(ما|مافي|ما\s*في|بدون|مش)\s*مشكله|لا\s*مشكله/;
 
 const INTENT_RULES = [
@@ -342,7 +345,7 @@ const INTENT_RULES = [
   // Only an explicit Umrah word: «الحرمين» alone is usually the agency's own
   // name («نسائم الحرمين»), not a request for packages (staging 2026-12-09).
   ["UMRAH", UMRAH_WORDS],
-  ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|visa|زياره\s*عائليه|زياره)/],
+  ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|فيزه|الفيزه|visa|زياره\s*عائليه|زياره)/],
   ["FLIGHT", /(تذكر|تذاكر|تزكر|تكت|تكيت|تيكت|تكتات|طياره|طيران|رحله|حجز|سفر|مسافر|مسافرين|اسافر|ماشي|طالع|نازل|تاركو|بدر|tarco|badr|flight|ticket)/],
   ["GREETING", /^(السلام عليكم|سلام|السلام|مرحبا|مرحب|هلا|اهلا|صباح|مساء|كيفنك|كيفك|ازيك|ازيكم|عامل\s*كيف|كيف\s*الحال|اخبارك|يا\s*نسيم|hi|hello)/],
   ["THANKS", /(شكرا|مشكور|تسلم|الله\s*يجزيك|جزاك\s*الله|مشكورين|ثانكس|thanks)/],
@@ -386,7 +389,8 @@ const TRAVEL_TO = /(^|\s)(اسافر|حسافر|بسافر|مسافر|مسافر
 export function understandWithRules(text, now = new Date()) {
   const normalized = normalizeArabic(text);
   const greeting = detectGreeting(normalized);
-  const forIntent = normalized.replace(AGENCY_NAME, " ").replace(/\s+/g, " ").trim();
+  // «عمره 6 شهور» is a child's age («his age»), not Umrah.
+  const forIntent = normalized.replace(AGENCY_NAME, " ").replace(AGE, " ").replace(/\s+/g, " ").trim();
   const route = extractRoute(forIntent);
   const slots = {};
   if (route.origin) slots.origin = route.origin;
@@ -417,7 +421,7 @@ export function understandWithRules(text, now = new Date()) {
   const intents = detectIntents(forIntent);
   let intent = intents[0] || null;
   // «كسلا جده يوم 10» with no keyword is a flight question.
-  if ((!intent || intent === "GREETING") && (slots.origin || slots.destination) && (slots.date || asksPrice(normalized))) intent = "FLIGHT";
+  if ((!intent || intent === "GREETING") && (slots.origin || slots.destination) && (slots.date || asksPrice(normalized) || (slots.origin && slots.destination))) intent = "FLIGHT";
   // Several services in one message: a route makes the flight the main
   // question; the other services are answered after it.
   const services = intents.filter((i) => ["UMRAH", "VISA", "SECURITY_APPROVAL", "FLIGHT"].includes(i));

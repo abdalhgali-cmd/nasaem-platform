@@ -38,6 +38,17 @@ describe("«نسيم» dialect: routes, dates, travelers, intents", () => {
     ["ما مشكلة خليها يوم 25", { intent: "UNKNOWN", date: "2026-12-25" }],
     ["السلام عليكم", { intent: "GREETING" }],
     ["الحرمين", { intent: "UNKNOWN" }],
+    // 2026-12-10 dialect evaluation: the three misses, now fixed.
+    ["فيزة دبي لي شهر بكم", { intent: "VISA" }],
+    ["التذكره ما وصلتني لحدي هسي", { intent: "COMPLAINT" }],
+    ["انا وشافعين ورضيع للدوحه من الخرطوم", { intent: "FLIGHT", origin: "KRT", destination: "DOH", children: 2, infants: 1 }],
+    ["التذكره وصلت شكرا", { intent: "FLIGHT" }],
+    // «عمره» = «his age» before a number or months/years: not Umrah.
+    ["عمره 6 شهور", { intent: "UNKNOWN" }],
+    ["عمرها سنتين", { intent: "UNKNOWN" }],
+    ["عايز عمره لي نفرين", { intent: "UMRAH", travelers: 2 }],
+    ["تاركو دنقله جده يوم 3 يناير", { intent: "FLIGHT", origin: "DOG", destination: "JED", date: "2027-01-03", airline: "3T" }],
+    ["الخرطون جيده بكره", { intent: "FLIGHT", origin: "KRT", destination: "JED", date: "2026-12-08" }],
   ];
   for (const [text, expected] of cases) {
     test(text, () => {
