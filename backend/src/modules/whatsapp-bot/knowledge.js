@@ -101,7 +101,7 @@ export async function getKnowledge(db = prisma) {
 // Saves the parts given (info, services, branches, offers, faqs). With
 // `expectedVersion`, a save made on an older copy is refused (two staff
 // editing at once never overwrite each other silently).
-export async function saveKnowledge(changes, { expectedVersion = null, db = prisma } = {}) {
+export async function saveKnowledge(changes, { expectedVersion = null, userId = null, note = null, db = prisma } = {}) {
   return db.$transaction(async (tx) => {
     const current = await getKnowledge(tx);
     if (expectedVersion !== null && expectedVersion !== current.version) throw new KnowledgeConflict(current.version);
@@ -116,6 +116,10 @@ export async function saveKnowledge(changes, { expectedVersion = null, db = pris
     const value = JSON.stringify(clean(merged));
     await tx.setting.upsert({ where: { key: KNOWLEDGE_KEY }, update: { value }, create: { key: KNOWLEDGE_KEY, value } });
     const saved = await getKnowledge(tx);
+    // Every version is kept, so any change can be undone (restoreKnowledge).
+    // (Upsert: a knowledge setting deleted by hand starts again at version 1.)
+    const revision = { value, userId, note: note ? String(note).slice(0, 200) : null };
+    await tx.botKnowledgeRevision.upsert({ where: { version: saved.version }, update: revision, create: { version: saved.version, ...revision } });
     const changed = [
       ...INFO_KEYS.filter((k) => current.info[k] !== saved.info[k]),
       ...(JSON.stringify(current.services) !== JSON.stringify(saved.services) ? ["services"] : []),
@@ -123,6 +127,17 @@ export async function saveKnowledge(changes, { expectedVersion = null, db = pris
     ];
     return { knowledge: saved, changed };
   });
+}
+
+// Puts back what «معرفة نسيم» said at an earlier version (saved as a new
+// version, so the restore itself can be undone too).
+export async function restoreKnowledge(version, { userId = null, expectedVersion = null, db = prisma } = {}) {
+  const revision = await db.botKnowledgeRevision.findUnique({ where: { version: Number(version) } });
+  if (!revision) return null;
+  let stored = {};
+  try { stored = JSON.parse(revision.value); } catch { return null; }
+  const { info, services, branches, offers, faqs } = clean(stored);
+  return saveKnowledge({ info, services, branches, offers, faqs }, { expectedVersion, userId, note: `استرجاع النسخة ${revision.version}`, db });
 }
 
 const sudanToday = (now) => new Date(now.getTime() + 2 * 3600 * 1000).toISOString().slice(0, 10);

@@ -195,6 +195,11 @@ const CONFIRMATIONS = [
   /(مقعدك|مكانك)\s*(محجوز|مضمون)/,
   /\b(confirmed|booked|issued)\b/,
 ];
+// True when a text confirms a booking, an issued ticket or a payment.
+export function confirmsBooking(text) {
+  const t = normalizeArabic(text);
+  return CONFIRMATIONS.some((re) => re.test(t));
+}
 export function phrasingIsSafe(draft, reply) {
   const text = String(reply || "");
   if (!text.trim()) return false;

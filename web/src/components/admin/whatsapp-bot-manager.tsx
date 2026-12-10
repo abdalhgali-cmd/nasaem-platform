@@ -10,6 +10,7 @@ import { Bot, Check, Loader2, MessageCircle, RefreshCw, Send, UserRound } from "
 import { adminRequest } from "@/lib/admin-api";
 import { useAdminUser } from "@/components/admin/admin-shell";
 import { KnowledgePanel } from "@/components/admin/whatsapp-bot-knowledge";
+import { LearningPanel, ReplyFeedback } from "@/components/admin/whatsapp-bot-learning";
 
 type Conversation = { id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
 type Quote = { kind?: string; reason?: string; sale?: { perTravelerSdg: number; totalSdg: number }; internal?: { account?: string; currency?: string; costAmount?: number; costSdg?: number; marginSdg?: number; marginPercent?: number; rate?: number } };
@@ -38,6 +39,7 @@ export function WhatsAppBotManager() {
   const tabs = [
     { key: "inbox", label: "المحادثات" },
     { key: "knowledge", label: "معرفة نسيم" },
+    { key: "learning", label: "مركز التعليم" },
     ...(manager ? [{ key: "pricing", label: "الأسعار والهوامش" }, { key: "rates", label: "أسعار الصرف" }, { key: "profit", label: "الأرباح" }, { key: "simulator", label: "المحاكي" }] : []),
     { key: "status", label: "الحالة" },
   ];
@@ -49,6 +51,7 @@ export function WhatsAppBotManager() {
       </div>
       {tab === "inbox" ? <Inbox manager={manager} /> : null}
       {tab === "knowledge" ? <KnowledgePanel /> : null}
+      {tab === "learning" ? <LearningPanel manager={manager} /> : null}
       {tab === "pricing" && manager ? <Pricing /> : null}
       {tab === "rates" && manager ? <Rates /> : null}
       {tab === "profit" && manager ? <ProfitPanel /> : null}
@@ -127,6 +130,7 @@ function Inbox({ manager }: { manager: boolean }) {
                   {m.transcript ? <p className="mt-1 text-xs text-muted-foreground">النص المفرّغ: {m.transcript}</p> : null}
                   {manager && m.quote?.internal ? <p className="mt-2 rounded-lg bg-background/70 p-2 text-[11px] text-muted-foreground">داخلي: الحساب {m.quote.internal.account} · التكلفة {m.quote.internal.costAmount} {m.quote.internal.currency} (= {sdg(m.quote.internal.costSdg)}) · الهامش {m.quote.internal.marginPercent}% = {sdg(m.quote.internal.marginSdg)}</p> : null}
                   {m.quote?.reason ? <p className="mt-1 text-[11px] text-destructive">لا سعر: {m.quote.reason}</p> : null}
+                  {m.author === "BOT" && m.body ? <ReplyFeedback messageId={m.id} /> : null}
                 </li>
               ))}
             </ol>

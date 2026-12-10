@@ -6,6 +6,7 @@ import { pricesAreTestData } from "../../config/deployment.js";
 import { placeName } from "./dialect.js";
 import { catalogFor, ferrySailings, quoteFlight, quotePassengerType } from "./pricing.service.js";
 import { getKnowledge, infoAnswer, matchFaq, offersText, serviceEnabled, validOffers } from "./knowledge.js";
+import { learnedAnswer } from "./learning/retrieval.js";
 
 export const SERVICE_INTENTS = ["FLIGHT", "FERRY", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "HONEYMOON", "TOUR"];
 // Services priced from the catalog that staff keep in the admin panel.
@@ -205,8 +206,10 @@ function ask(missing, slots) {
 }
 
 // decide() returns { reply, intent, slots, handoff?: reason, attention?: reason, silent?: reason, meta }
-export async function decide({ understanding, previousSlots = {}, agencyName, now = new Date(), unknownStreak = 0, welcomedRecently = false }) {
-  const result = await decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently });
+// learning: false answers without what managers approved in the learning
+// centre (the «before» side of an evaluation).
+export async function decide({ understanding, previousSlots = {}, agencyName, now = new Date(), unknownStreak = 0, welcomedRecently = false, learning = true }) {
+  const result = await decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently, learning });
   // No question this turn (ask() always writes a new count): the counter
   // starts again.
   if (result.slots?.asked && result.slots.asked === previousSlots.asked && result.slots.askedTimes === previousSlots.askedTimes) {
@@ -231,7 +234,16 @@ export async function decide({ understanding, previousSlots = {}, agencyName, no
   return result;
 }
 
-async function decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently }) {
+// An approved answer (a FAQ or an example reply approved in the learning
+// centre) found by meaning, for a message the rules could not place. Sent
+// word for word; it never carries a price (approval refuses one).
+async function learned(understanding, slots) {
+  const hit = await learnedAnswer(understanding.text || understanding.normalized || "");
+  if (!hit) return null;
+  return { reply: hit.type === "FAQ" ? `❓ ${hit.question}\n${hit.answer}` : hit.answer, intent: "FAQ", slots, meta: { learned: { id: hit.id, type: hit.type, score: hit.score } } };
+}
+
+async function decideTurn({ understanding, previousSlots, agencyName, now, unknownStreak, welcomedRecently, learning = true }) {
   let intent = understanding.intent;
   // Umrah packages only when Umrah is actually asked for (the agency's name
   // «نسائم الحرمين» is not a request). A route then means a flight.
@@ -248,11 +260,20 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
   // empty topic goes to staff.
   // A question staff answered in the FAQs (their key phrase is in it).
   if (!["COMPLAINT", "HUMAN", "BOOK"].includes(intent) && !understanding.slots?.date && !(understanding.slots?.origin && understanding.slots?.destination)) {
-    const faq = matchFaq(await getKnowledge(), understanding.normalized || "");
-    if (faq) return { reply: `❓ ${faq.question}\n${faq.answer}`, intent: "FAQ", slots, meta: { faq: faq.id } };
+    const knowledge = await getKnowledge();
+    // FAQs added from the learning centre carry a «learn-» id: the «before
+    // learning» side of an evaluation leaves them out.
+    const faqs = learning ? knowledge : { ...knowledge, faqs: (knowledge.faqs || []).filter((f) => !String(f.id).startsWith("learn-")) };
+    const faq = matchFaq(faqs, understanding.normalized || "");
+    if (faq) {
+      const fromLearning = String(faq.id).startsWith("learn-");
+      return { reply: `❓ ${faq.question}\n${faq.answer}`, intent: "FAQ", slots, meta: { faq: faq.id, ...(fromLearning ? { learned: { id: faq.id, type: "FAQ", score: 1 } } : {}) } };
+    }
   }
   if (intent === "INFO") {
     const answer = understanding.infoTopic ? await infoAnswer(understanding.infoTopic, { now }) : null;
+    const known = !answer && learning ? await learned(understanding, slots) : null;
+    if (known) return known;
     if (!answer) return { reply: TEXT.infoMissing, intent, slots, handoff: "INFO_MISSING", meta: { info: understanding.infoTopic || null } };
     return { reply: `${answer.title}\n${answer.text}`, intent, slots, meta: { info: understanding.infoTopic } };
   }
@@ -318,6 +339,10 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
     const back = TEXT.greetBack[understanding.greeting] || "";
     const body = welcomedRecently ? TEXT.shortWelcome : TEXT.welcome(agencyName);
     return { reply: back ? `${back}\n${body}` : body, intent, slots };
+  }
+  if (learning && ["UNKNOWN", "OTHER"].includes(intent)) {
+    const known = await learned(understanding, slots);
+    if (known) return known;
   }
   // Two messages in a row that «نسيم» could not place: a person answers.
   if (unknownStreak >= 1) return { reply: TEXT.handoff, intent: "UNKNOWN", slots, handoff: "NOT_UNDERSTOOD" };

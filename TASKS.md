@@ -675,3 +675,19 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - NEW pricing: margin type fixed (SDG) or percent in the admin form; rule specificity route > airline > passenger type. Cost basis = the supplier's net fare. No margin activated (owner approval). Not supported without a migration: margin per cabin class.
 - Tests (local disposable DB): new `whatsappBotSudaneseE2E.test.js` (37: 33 Sudanese sentences with spelling mistakes across every service and info topic, sea vs air, then a real conversation of 14 messages — services, flight with a change of destination and travellers, ferry, Umrah with an offer, Hajj, visa, Egypt approval, honeymoon, Tamara, branch — a booking handed to staff, staff reply while «نسيم» stays silent, hand back, complaint → staff, "talk to a person" → staff; no reply shows a purchase price, account, margin or booking confirmation); `whatsappBotAiProviders.test.js` (10); `whatsappBotKnowledge.test.js` (30). Bot + rbac + admin suites 191/191. Full backend locally: the only non-bot failures need CI's isolated databases and env (CORS, startup guard, Umrah scripts/migrations) — CI is authoritative. The E2E test prices the seeded Egypt border variant and restores it afterwards (verified with `egyptClearanceVariants` run after it: 49/49).
 - NOT deployed. Needs: full green CI on the new SHA + owner approval. BLOCKED (owner): AI/STT keys and budgets, margin approval, Fare Bridge token on the office PC (real Tarco/Badr import), knowledge content.
+
+## Staging check + «مركز تعليم نسيم» — 2026-12-10 (branch `dev/naseem`)
+- VERIFIED: CI on dcd6821 is green (14/14 checks, Playwright E2E and the staging release gate included).
+- VERIFIED (finding): staging is NOT on dcd6821. The backend runs 66d605f, deployed 08:38 by an automatic deploy that nobody approved; its Backend tests had failed. The website runs c8dae20, redeployed 08:32 (not a Claude action). Pushes to the Railway trigger branch `dev/naseem` auto-deployed, and pinning commitSha did not stop that.
+- Branch separation: `dev/naseem` (and its mirror `claude/naseem-whatsapp-bot-as5dn5`) is for development only. A new branch `staging/deploy` was created at 66d605f; it moves only on owner approval. The staging Railway source change for both services (→ `staging/deploy`, current commits) is STAGED, NOT committed: it needs owner approval (patch faa86311).
+- VERIFIED locally: the learning centre (`backend/src/modules/whatsapp-bot/learning/`, admin tab «مركز التعليم»):
+  - imports TXT, ZIP and JSON (multiple files, up to 100 files of 25 MB each); redacts phones, e-mails, links, passport and ID numbers, accounts, cards, birth dates and names before anything is stored;
+  - tells staff from customers; extracts FAQs, examples, procedures, warnings (objected or contradictory answers) and the staff style, by service; keeps historical prices apart, flagged [سعر تاريخي];
+  - nothing is used until a manager approves it; approving an answer that has a price, personal data or a booking confirmation is refused; approved FAQs go into «معرفة نسيم» (no second store); revoke and restore of knowledge versions;
+  - staff ratings and corrections; corrections become examples after approval; the not-understood list and weekly quality;
+  - before/after evaluation on held-out TEST chats, with leak and fabrication counts.
+  - Everything runs locally (TF-IDF with Sudanese synonyms); no chat goes to an outside provider.
+- Tests: whatsappBotLearning 15/15; all whatsappBot* tests with rbacMatrix, adminAccountScript and egyptClearanceVariants 218/218; web tsc and eslint clean.
+- NOT TESTED: real exported chats from the agency; staging; CI on the new SHA (pending).
+- BLOCKED on owner approval: migration `20261210120000_bot_learning_center` (new tables only) on staging; any staging deploy; committing the staged Railway source change.
+- NEXT: CI on this commit, then owner decisions above.

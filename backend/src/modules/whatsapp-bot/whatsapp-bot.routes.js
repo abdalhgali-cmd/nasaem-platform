@@ -22,10 +22,13 @@ import { getCurrencyRateStatuses, getCurrencyRates } from "../flights/flights.se
 import { botConfig, botStatus } from "./config.js";
 import { tripSummary, botIdle, ingestWebhook, processConversation, reasonLabel, scheduleConversation, setMode, staffReply } from "./bot.service.js";
 import { catalogFor, ferrySailings, quoteFlight } from "./pricing.service.js";
-import { INFO_MAX_LENGTH, INFO_TOPICS, KnowledgeConflict, LIMITS, SERVICES, SERVICE_CATEGORIES, getKnowledge, offerIsValid, saveKnowledge } from "./knowledge.js";
+import { INFO_MAX_LENGTH, INFO_TOPICS, KnowledgeConflict, LIMITS, SERVICES, SERVICE_CATEGORIES, getKnowledge, offerIsValid, restoreKnowledge, saveKnowledge } from "./knowledge.js";
 import { isKnownPlace } from "./dialect.js";
 import { PASSENGER_TYPES, compareFares } from "./fare-quote.js";
 import { INGEST_MAX_AGE_DAYS, ingestFares, reviewOutliers } from "./fare-store.js";
+import { addLearningRoutes } from "./learning/learning.routes.js";
+import { invalidateLearnedIndex } from "./learning/retrieval.js";
+import { rateReply } from "./learning/learning.service.js";
 
 // The six currencies the agency buys in (SDG per unit set in the admin rates).
 const SUPPORTED_CURRENCIES = ["SDG", "SAR", "OMR", "AED", "USD", "EGP"];
@@ -451,7 +454,7 @@ router.put("/admin/knowledge", requireRole(...MANAGERS), async (req, res, next) 
     const { version, ...changes } = parsed.data;
     let saved;
     try {
-      saved = await saveKnowledge(changes, { expectedVersion: version });
+      saved = await saveKnowledge(changes, { expectedVersion: version, userId: req.user.id });
     } catch (error) {
       if (error instanceof KnowledgeConflict) return res.status(409).json({ success: false, message: "عدّل موظف آخر المعرفة قبلك. حدّث الصفحة وأعد التعديل.", version: error.version });
       throw error;
@@ -469,5 +472,46 @@ router.get("/admin/knowledge/history", requireRole(...STAFF), async (req, res, n
     res.json({ success: true, data: logs.map((l) => ({ id: l.id, at: l.createdAt, by: names.get(l.userId) || null, changed: l.newValue?.changed || [], version: l.newValue?.version ?? null })) });
   } catch (error) { next(error); }
 });
+
+// Every saved version of «معرفة نسيم» (newest first) and putting one back.
+router.get("/admin/knowledge/revisions", requireRole(...STAFF), async (req, res, next) => {
+  try {
+    const rows = await prisma.botKnowledgeRevision.findMany({ orderBy: { version: "desc" }, take: 50, select: { version: true, userId: true, note: true, createdAt: true } });
+    const names = await staffNames(rows.map((r) => r.userId));
+    res.json({ success: true, data: rows.map((r) => ({ version: r.version, at: r.createdAt, by: names.get(r.userId) || null, note: r.note })) });
+  } catch (error) { next(error); }
+});
+
+router.post("/admin/knowledge/restore", requireRole(...MANAGERS), async (req, res, next) => {
+  try {
+    const parsed = z.object({ version: z.number().int().min(1), expectedVersion: z.number().int().min(0) }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صالحة" });
+    let saved;
+    try {
+      saved = await restoreKnowledge(parsed.data.version, { userId: req.user.id, expectedVersion: parsed.data.expectedVersion });
+    } catch (error) {
+      if (error instanceof KnowledgeConflict) return res.status(409).json({ success: false, message: "عدّل موظف آخر المعرفة قبلك. حدّث الصفحة وأعد المحاولة.", version: error.version });
+      throw error;
+    }
+    if (!saved) return res.status(404).json({ success: false, message: "النسخة غير موجودة" });
+    invalidateLearnedIndex();
+    await logActivity({ userId: req.user.id, action: "WHATSAPP_KNOWLEDGE_UPDATE", entity: "Setting", entityId: "whatsapp_bot_knowledge", newValue: { changed: saved.changed, version: saved.knowledge.version, restoredFrom: parsed.data.version }, req });
+    res.json({ success: true, data: { version: saved.knowledge.version, changed: saved.changed } });
+  } catch (error) { next(error); }
+});
+
+// A staff rating of a «نسيم» reply, with an optional corrected reply that a
+// manager can approve as an example.
+router.post("/admin/messages/:id/feedback", requireRole(...STAFF), async (req, res, next) => {
+  try {
+    const parsed = z.object({ rating: z.union([z.literal(1), z.literal(-1)]), correction: z.string().max(1500).optional() }).strict().safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صالحة" });
+    const result = await rateReply(req.params.id, { ...parsed.data, userId: req.user.id });
+    if (!result) return res.status(404).json({ success: false, message: "رد «نسيم» غير موجود" });
+    res.json({ success: true, data: result });
+  } catch (error) { next(error); }
+});
+
+addLearningRoutes(router);
 
 export default router;

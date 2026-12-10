@@ -1966,34 +1966,34 @@ model WaMessage {
 // actually owes after commission (preferred as the cost). Never shown to a
 // customer. quoteKey makes a re-sent observation update instead of duplicate.
 model SupplierFare {
-  id             String   @id @default(cuid())
-  quoteKey       String   @unique
+  id             String    @id @default(cuid())
+  quoteKey       String    @unique
   source         String
   account        String
   airlineCode    String
   origin         String
   destination    String
-  departDate     DateTime @db.Date
+  departDate     DateTime  @db.Date
   flightNumber   String?
   cabin          String?
-  baseAmount     Decimal? @db.Decimal(14, 2)
-  taxAmount      Decimal? @db.Decimal(14, 2)
-  totalAmount    Decimal  @db.Decimal(14, 2)
-  netAmount      Decimal? @db.Decimal(14, 2)
+  baseAmount     Decimal?  @db.Decimal(14, 2)
+  taxAmount      Decimal?  @db.Decimal(14, 2)
+  totalAmount    Decimal   @db.Decimal(14, 2)
+  netAmount      Decimal?  @db.Decimal(14, 2)
   currency       String
   seatsAvailable Int?
-  available      Boolean  @default(true)
+  available      Boolean   @default(true)
   observedAt     DateTime
   // ADULT | CHILD | INFANT
-  passengerType  String   @default("ADULT")
+  passengerType  String    @default("ADULT")
   // ACTIVE | QUARANTINED (held for review, never quoted) | APPROVED | REJECTED
-  reviewStatus   String   @default("ACTIVE")
+  reviewStatus   String    @default("ACTIVE")
   reviewReason   String?
   reviewedById   String?
   reviewedAt     DateTime?
   raw            Json?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@index([origin, destination, departDate])
   @@index([observedAt])
@@ -2019,4 +2019,113 @@ model BotMarginRule {
   updatedAt     DateTime @updatedAt
 
   @@index([service, active])
+}
+
+// ------------------------------------------------ «نسيم» learning centre
+// Past WhatsApp chats imported by a manager to teach «نسيم». Only the
+// redacted text is ever stored (phones, emails, passport/ID/account numbers,
+// links and names removed on import); the uploaded file is never kept and
+// nothing is sent to an outside provider. Nothing extracted is used until a
+// manager approves it.
+model BotLearningImport {
+  id          String   @id @default(cuid())
+  fileNames   Json
+  stats       Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  conversations BotLearningConversation[]
+}
+
+// split TRAIN conversations feed the extraction; TEST conversations are kept
+// aside, never learned from, to measure «نسيم» on chats it has not seen.
+model BotLearningConversation {
+  id         String    @id @default(cuid())
+  importId   String
+  label      String
+  service    String?
+  split      String    @default("TRAIN")
+  // [{ role: "CUSTOMER" | "STAFF", text, at }] — redacted.
+  messages   Json
+  redactions Int       @default(0)
+  startedAt  DateTime?
+  hash       String    @unique
+  createdAt  DateTime  @default(now())
+
+  import BotLearningImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId, split])
+}
+
+// One thing «نسيم» might learn, waiting for a manager:
+// kind FAQ | EXAMPLE | PROCEDURE | STYLE | WARNING; status PENDING →
+// APPROVED | REJECTED, and APPROVED → REVOKED (undo). An approved FAQ or
+// PROCEDURE is written into «معرفة نسيم» (appliedRef = its FAQ id); an
+// approved EXAMPLE is answered from by retrieval. Historical prices are kept
+// apart (historicalPrices) and never in an answer.
+model BotLearningItem {
+  id               String    @id @default(cuid())
+  kind             String
+  status           String    @default("PENDING")
+  service          String?
+  question         String?
+  answer           String?
+  keywords         Json?
+  details          Json?
+  flags            Json?
+  historicalPrices Json?
+  frequency        Int       @default(1)
+  source           String    @default("IMPORT")
+  importId         String?
+  appliedRef       String?
+  createdById      String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, kind])
+  @@index([importId])
+}
+
+// A staff rating (1 / -1) of one «نسيم» reply, with an optional corrected
+// reply (which becomes a pending EXAMPLE).
+model BotReplyFeedback {
+  id             String   @id @default(cuid())
+  messageId      String
+  conversationId String
+  rating         Int
+  correction     String?
+  itemId         String?
+  userId         String
+  createdAt      DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@index([createdAt])
+}
+
+// Every saved version of «معرفة نسيم», so a change can be undone.
+model BotKnowledgeRevision {
+  id        String   @id @default(cuid())
+  version   Int      @unique
+  value     String
+  userId    String?
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+// One evaluation of «نسيم» on held-out chats (mode BEFORE = without learned
+// knowledge, AFTER = with it).
+model BotEvalRun {
+  id          String   @id @default(cuid())
+  mode        String
+  importId    String?
+  total       Int
+  metrics     Json
+  samples     Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
 }

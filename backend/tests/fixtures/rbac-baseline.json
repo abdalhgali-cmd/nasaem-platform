@@ -292,5 +292,22 @@
   "GET /api/whatsapp-bot/admin/profit-summary": ["ADMIN", "SUPER_ADMIN"],
   "GET /api/whatsapp-bot/admin/knowledge": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PUT /api/whatsapp-bot/admin/knowledge": ["ADMIN", "SUPER_ADMIN"],
-  "GET /api/whatsapp-bot/admin/knowledge/history": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"]
+  "GET /api/whatsapp-bot/admin/knowledge/history": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/knowledge/revisions": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/knowledge/restore": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/messages/:id/feedback": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/learning/imports": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/learning/imports": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "DELETE /api/whatsapp-bot/admin/learning/imports/:id": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/learning/imports/:id/conversations": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/learning/refresh": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/learning/items": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "PATCH /api/whatsapp-bot/admin/learning/items/:id": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/learning/items/:id/approve": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/learning/items/:id/reject": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/learning/items/:id/revoke": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/learning/search": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/learning/insights": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/whatsapp-bot/admin/learning/evaluate": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/learning/evaluations/:id": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"]
 }

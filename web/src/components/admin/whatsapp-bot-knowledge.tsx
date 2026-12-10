@@ -31,6 +31,7 @@ type Knowledge = {
   canEdit: boolean;
 };
 type History = { id: string; at: string; by: string | null; changed: string[]; version: number | null };
+type Revision = { version: number; at: string; by: string | null; note: string | null };
 
 const API = "/whatsapp-bot/admin";
 const input = "h-10 w-full rounded-lg border border-border bg-background px-3 text-sm";
@@ -50,12 +51,13 @@ export function KnowledgePanel() {
   const [offers, setOffers] = React.useState<Offer[]>([]);
   const [faqs, setFaqs] = React.useState<Faq[]>([]);
   const [history, setHistory] = React.useState<History[]>([]);
+  const [revisions, setRevisions] = React.useState<Revision[]>([]);
   const [message, setMessage] = React.useState<{ kind: "error" | "ok"; text: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    const [d, h] = await Promise.all([adminRequest<{ data: Knowledge }>(`${API}/knowledge`), adminRequest<{ data: History[] }>(`${API}/knowledge/history`)]);
-    setData(d.data); setHistory(h.data);
+    const [d, h, r] = await Promise.all([adminRequest<{ data: Knowledge }>(`${API}/knowledge`), adminRequest<{ data: History[] }>(`${API}/knowledge/history`), adminRequest<{ data: Revision[] }>(`${API}/knowledge/revisions`)]);
+    setData(d.data); setHistory(h.data); setRevisions(r.data);
     setInfo(d.data.info.values);
     setOffered(Object.fromEntries(d.data.offered.map((s) => [s.key, s.enabled])));
     setBranches(d.data.branches); setOffers(d.data.offers.map((o) => ({ ...o, validNow: undefined }))); setFaqs(d.data.faqs);
@@ -71,6 +73,16 @@ export function KnowledgePanel() {
       setMessage({ kind: "ok", text: r.data.changed.length ? "حُفظ التعديل، ونسيم يستخدمه من الرسالة التالية (مسجّل في السجل)" : "لا تغيير" });
       await load();
     } catch (err) { setMessage({ kind: "error", text: errorText(err, "تعذر الحفظ") }); } finally { setBusy(false); }
+  }
+
+  async function restore(version: number) {
+    if (!data || !window.confirm(`استرجاع «معرفة نسيم» كما كانت في النسخة ${version}؟`)) return;
+    setMessage(null); setBusy(true);
+    try {
+      await adminRequest(`${API}/knowledge/restore`, { method: "POST", body: JSON.stringify({ version, expectedVersion: data.version }) });
+      setMessage({ kind: "ok", text: `استُرجعت النسخة ${version} (محفوظة كنسخة جديدة)` });
+      await load();
+    } catch (err) { setMessage({ kind: "error", text: errorText(err, "تعذر الاسترجاع") }); } finally { setBusy(false); }
   }
 
   if (!data) return <div className={card}>{message ? <Banner {...message} /> : "جاري التحميل…"}</div>;
@@ -178,6 +190,12 @@ export function KnowledgePanel() {
 
       <div className={card}>
         <h2 className="text-lg font-black">سجل التعديلات</h2>
+        {revisions.length > 1 ? (
+          <div className="mt-3 rounded-2xl bg-muted/40 p-3">
+            <p className="text-sm font-bold">التراجع عن تعديل: استرجع نسخة سابقة (تُحفظ كنسخة جديدة ويمكن التراجع عنها أيضاً).</p>
+            <ul className="mt-2 space-y-1 text-sm">{revisions.slice(1, 11).map((r) => <li key={r.version} className="flex flex-wrap items-center gap-2">نسخة {r.version} — {when(r.at)} — {r.by || "—"}{r.note ? ` (${r.note})` : ""}{edit ? <button type="button" disabled={busy} onClick={() => void restore(r.version)} className="rounded-lg bg-background px-2 py-0.5 text-xs font-bold">استرجاع</button> : null}</li>)}</ul>
+          </div>
+        ) : null}
         {history.length ? <ul className="mt-3 space-y-1 text-sm">{history.map((h) => <li key={h.id}>{when(h.at)} — {h.by || "—"}: {h.changed.map((c) => SECTION[c] || data.info.topics.find((t) => t.key === c)?.title || c).join("، ")}{h.version !== null ? ` (نسخة ${h.version})` : ""}</li>)}</ul> : <p className="mt-2 text-sm text-muted-foreground">لا توجد تعديلات بعد.</p>}
       </div>
     </div>
