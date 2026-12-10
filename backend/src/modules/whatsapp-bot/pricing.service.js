@@ -10,7 +10,7 @@ import prisma from "../../config/database.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 import { computeSdgSnapshot } from "../finance/fx-snapshot.js";
-import { UMRAH_SERVICE_CATEGORIES } from "../requirements/umrah-guarantor.js";
+import { SERVICE_CATEGORIES } from "./knowledge.js";
 import { EGYPT_CLEARANCE_CODE } from "../egypt-clearance/egypt-clearance-variants.js";
 import { quoteFare } from "./fare-quote.js";
 import { botConfig } from "./config.js";
@@ -127,8 +127,10 @@ const SELECT = { id: true, code: true, name: true, basePrice: true, currency: tr
 
 export async function catalogFor(intent, { entryMode = null } = {}) {
   const rates = await getCurrencyRates();
-  if (intent === "UMRAH") {
-    const items = await prisma.service.findMany({ where: { active: true, category: { in: [...UMRAH_SERVICE_CATEGORIES] } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: SELECT, take: 10 });
+  // Umrah, Hajj, hotels and tour programmes: the service catalog, by the
+  // categories staff give them (knowledge.js).
+  if (SERVICE_CATEGORIES[intent]) {
+    const items = await prisma.service.findMany({ where: { active: true, category: { in: [...SERVICE_CATEGORIES[intent]] } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: SELECT, take: 10 });
     return items.map((item) => priced(item, rates));
   }
   if (intent === "SECURITY_APPROVAL") {

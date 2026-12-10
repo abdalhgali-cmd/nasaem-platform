@@ -21,7 +21,8 @@ import { normalizePhone } from "../../utils/phone.js";
 import { getCurrencyRateStatuses, getCurrencyRates } from "../flights/flights.service.js";
 import { botConfig, botStatus } from "./config.js";
 import { tripSummary, botIdle, ingestWebhook, processConversation, reasonLabel, scheduleConversation, setMode, staffReply } from "./bot.service.js";
-import { quoteFlight } from "./pricing.service.js";
+import { catalogFor, quoteFlight } from "./pricing.service.js";
+import { INFO_MAX_LENGTH, INFO_TOPICS, SERVICE_CATEGORIES, getKnowledge, saveKnowledge } from "./knowledge.js";
 import { isKnownPlace } from "./dialect.js";
 import { PASSENGER_TYPES, compareFares } from "./fare-quote.js";
 import { INGEST_MAX_AGE_DAYS, ingestFares, reviewOutliers } from "./fare-store.js";
@@ -366,6 +367,63 @@ router.get("/admin/profit-summary", requireRole(...MANAGERS), async (req, res, n
     const totalSale = quotes.reduce((s, q) => s + Number(q.sale.totalSdg || 0), 0);
     const bookings = await prisma.waConversation.count({ where: { handoffReason: "BOOKING_REQUEST", handoffAt: { gte: since } } });
     res.json({ success: true, data: { days, quotes: quotes.length, quotedSaleSdg: totalSale, quotedMarginSdg: Math.round(totalMargin), averageMarginPercent: totalSale ? Math.round((totalMargin / totalSale) * 1000) / 10 : null, bookingRequests: bookings } });
+  } catch (error) { next(error); }
+});
+
+// «معرفة نسيم»: everything «نسيم» may tell a customer, in one place. Prices
+// and services stay in their own admin pages (services, visas, fares, rates,
+// margins); this shows what «نسيم» reads from them and edits the agency's
+// information and policies, which «نسيم» quotes word for word.
+const KNOWLEDGE_SERVICES = [
+  { key: "UMRAH", title: "العمرة", editPath: "/admin/services", source: "SERVICE" },
+  { key: "HAJJ", title: "الحج", editPath: "/admin/services", source: "SERVICE" },
+  { key: "VISA", title: "التأشيرات", editPath: "/admin/visas", source: "VISA_TYPE" },
+  { key: "SECURITY_APPROVAL", title: "الموافقة الأمنية لمصر", editPath: "/admin/visas", source: "VISA_TYPE" },
+  { key: "HOTEL", title: "الفنادق", editPath: "/admin/services", source: "SERVICE" },
+  { key: "TOUR", title: "البرامج السياحية", editPath: "/admin/services", source: "SERVICE" },
+];
+router.get("/admin/knowledge", requireRole(...STAFF), async (req, res, next) => {
+  try {
+    const now = new Date();
+    const freshSince = new Date(now.getTime() - botConfig().fareMaxAgeHours * 3600 * 1000);
+    const [services, knowledge, rates, fares, freshFares, margins] = await Promise.all([
+      Promise.all(KNOWLEDGE_SERVICES.map(async (service) => {
+        const items = await catalogFor(service.key);
+        return {
+          ...service,
+          categories: SERVICE_CATEGORIES[service.key] || [],
+          items: items.map(({ id, code, name, mode, unitPrice, currency, unitPriceSdg, priceUnit }) => ({ id, code, name, mode, unitPrice, currency, unitPriceSdg, priceUnit })),
+        };
+      })),
+      getKnowledge(),
+      getCurrencyRateStatuses(),
+      prisma.supplierFare.aggregate({ _max: { observedAt: true }, _count: { _all: true } }),
+      prisma.supplierFare.count({ where: { observedAt: { gte: freshSince }, available: true, reviewStatus: { in: ["ACTIVE", "APPROVED"] } } }),
+      prisma.botMarginRule.count({ where: { active: true } }),
+    ]);
+    const canEdit = MANAGERS.includes(req.user.role);
+    res.json({
+      success: true,
+      data: {
+        services,
+        flights: { faresTotal: fares._count._all, freshFares, lastObservedAt: fares._max.observedAt, activeMarginRules: margins, rates },
+        info: { topics: INFO_TOPICS, values: knowledge.info, updatedAt: knowledge.updatedAt, maxLength: INFO_MAX_LENGTH },
+        canEdit,
+      },
+    });
+  } catch (error) { next(error); }
+});
+
+const KnowledgeBody = z.object(Object.fromEntries(INFO_TOPICS.map((t) => [t.key, z.string().max(INFO_MAX_LENGTH).optional()]))).strict();
+router.put("/admin/knowledge/info", requireRole(...MANAGERS), async (req, res, next) => {
+  try {
+    const parsed = KnowledgeBody.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صالحة" });
+    const before = await getKnowledge();
+    const saved = await saveKnowledge({ ...before.info, ...parsed.data });
+    const changed = INFO_TOPICS.map((t) => t.key).filter((key) => before.info[key] !== saved.info[key]);
+    await logActivity({ userId: req.user.id, action: "WHATSAPP_KNOWLEDGE_UPDATE", entity: "Setting", entityId: "whatsapp_bot_knowledge", oldValue: { changed }, newValue: { changed }, req });
+    res.json({ success: true, data: { values: saved.info, updatedAt: saved.updatedAt } });
   } catch (error) { next(error); }
 });
 

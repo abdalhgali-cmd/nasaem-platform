@@ -335,17 +335,44 @@ export function detectGreeting(normalized) {
 // A complaint: something went wrong with the agency. «ما مشكلة» (no problem)
 // is not one.
 const COMPLAINT = /((التذكره|التذاكر|الفيزا|الفيزه|التاشيره|القروش|المبلغ|الجواز|الرد)\s*(لسه\s*|لحدي\s*هسي\s*|لحدي\s*هسه\s*)?ما\s*(وصلت|وصل|جات|جا|اتعمل|اتعملت)|شكوي|شكوه|اشتكي|بشتكي|مشكله|زعلان|زعلانين|مستاء|ما\s*اتحل|اتاخرت(و|وا|م)|تاخير|تاخرتو|ما\s*وصلت?(ني)?\s*(التذكره|الفيزا|التاشيره|القروش|المبلغ|الرد)|ما\s*(رديت(و|وا|م)|بتردو|في\s*رد)|مافي\s*رد|نصب|احتيال|استرداد|استرجاع|رجع(و|وا)?\s*(لي)?\s*(قروشي|فلوسي|المبلغ)|ارجاع\s*(القروش|الفلوس|المبلغ)|خدمه\s*(سيئه|زفت|بطاله)|غلطتو|غلطتوا)/;
-const NOT_A_COMPLAINT = /(ما|مافي|ما\s*في|بدون|مش)\s*مشكله|لا\s*مشكله/;
+const NOT_A_COMPLAINT = /(ما|مافي|ما\s*في|بدون|مش)\s*مشكله|لا\s*مشكله|(سياسه|شروط|نظام)\s*(ال)?(استرداد|استرجاع)/g;
+
+// Questions about the agency itself, answered from what staff wrote in
+// «معرفة نسيم» (knowledge.js). First match wins.
+const INFO_RULES = [
+  ["cancellationPolicy", /((سياسه|شروط|نظام)\s*(ال)?(الغاء|استرداد|استرجاع|تعديل|تغيير)|(الغاء|تعديل|تغيير)\s*(ال)?(حجز|تذكره)\s*(كيف|ممكن|بكم|برسوم|رسوم|عليه)|(ممكن|لو)\s*(الغي|الغيت|اعدل|عدلت|اغير|غيرت|ابدل|بدلت)\s*(ال)?(حجز|تذكره|موعد|سفريه))/],
+  ["bookingPolicy", /(كيف\s*(احجز|الحجز|ادفع|الدفع|اقدم)|(احجز|ادفع|اقدم)\s*كيف|طريقه\s*(ال)?(حجز|دفع|تقديم)|طرق\s*(ال)?دفع|(بتقبلو|تقبلو|بتقبلوا|بقبلو)\s*(بنكك|كاش|تحويل|فوري)|خطوات\s*(ال)?(حجز|تقديم))/],
+  ["documents", /((ال)?مستندات|(ال)?اوراق\s*(ال)?مطلوبه|(ال)?ورق\s*(ال)?مطلوب|(ال)?مطلوبات|(محتاج|محتاجين|اجيب|نجيب)\s*(شنو|شن|ياتو)\s*(اوراق|مستندات|ورق)?)/],
+  ["workingHours", /(مواعيد\s*(ال)?(عمل|دوام|شغل|مكتب)|ساعات\s*(ال)?(عمل|دوام)|(بتفتحو|بتقفلو|فاتحين|قافلين|بتفتحوا|بتقفلوا)|(ال)?دوام\s*(متين|من|لحدي|كم)|(شغالين|فاتحين)\s*(متين|لحدي|الجمعه|السبت|يوم))/],
+  ["location", /(وين\s*(مكتبكم|مكانكم|محلكم|انتو|انتم|المكتب|الوكاله|موقعكم|فرعكم)|(مكتبكم|مكانكم|محلكم|فرعكم)\s*(وين|في\s*ياتو)|عنوانكم|عنوان\s*(ال)?(مكتب|وكاله)|موقعكم|لوكيشن|location)/],
+  ["contact", /(رقمكم|ارقامكم|رقم\s*(ال)?(تلفون|تليفون|هاتف|مكتب|وكاله|واتساب)|ايميلكم|(ال)?ايميل|email|كيف\s*(اتواصل|نتواصل))/],
+  ["about", /(خدماتكم|(بتقدمو|بتقدموا|بتعملو|بتعملوا)\s*(شنو|شن|في\s*شنو)|عندكم\s*(شنو|شن)\s*(من\s*)?(خدمات)?\s*\??$|(ال)?خدمات\s*(ال)?(موجوده|متاحه|العندكم)|منو\s*(انتو|انتم)|عن\s*(ال)?وكاله)/],
+];
+export function infoTopic(normalized) {
+  for (const [topic, pattern] of INFO_RULES) if (pattern.test(normalized)) return topic;
+  return null;
+}
+// The services «نسيم» answers from the catalog (the rest of the intents are
+// conversation moves).
+export const SERVICE_WORDS = ["FLIGHT", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "TOUR"];
+const FLIGHT_WORDS = /(تذكر|تذاكر|تزكر|تكت|تكيت|تيكت|طياره|طيران|flight|ticket)/;
+const TOURIST_VISA = /(فيزا|فيزه|تاشيره|visa)\s*(ال)?سياحيه/g;
 
 const INTENT_RULES = [
   ["COMPLAINT", { test: (t) => COMPLAINT.test(t.replace(NOT_A_COMPLAINT, " ")) }],
+  ["INFO", { test: (t) => Boolean(infoTopic(t)) }],
   ["HUMAN", /(موظف|زول\s*(حقيقي|بشر)|انسان|بشري|عايز\s*(اتكلم|اكلم)|داير\s*(اتكلم|اكلم)|كلمني|اتصل|اتصلوا|ادوني\s*زول|المدير)/],
   ["BOOK", /(احجز(لي)?|احجزوا|اكد(وا)?\s*(الحجز|لي)|تاكيد\s*الحجز|اصدر|اصدار|اقطع(لي)?|اقطعوا|عايز\s*اقطع|داير\s*اقطع|ادفع|طريقه\s*الدفع|حسابكم|رقم\s*الحساب)/],
   ["SECURITY_APPROVAL", /(موافقه\s*(امنيه|حربي|الحربي|مصر)|الموافقه\s*الامنيه|موافقه\s*امنيه|حربي|تصريح\s*(امني|دخول)|كلير(نس)?|clearance)/],
   // Only an explicit Umrah word: «الحرمين» alone is usually the agency's own
   // name («نسائم الحرمين»), not a request for packages (staging 2026-12-09).
   ["UMRAH", UMRAH_WORDS],
+  // «حج», not «حجز».
+  ["HAJJ", /((^|\s)(ال)?(حج|حجاج|حاج)(\s|$)|فريضه\s*(ال)?حج|hajj)/],
   ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|فيزه|الفيزه|visa|زياره\s*عائليه|زياره)/],
+  // A tourist visa is a visa, not a tour programme.
+  ["TOUR", { test: (t) => /(رحل(ه|ات)\s*سياحيه|برامج?\s*سياحي(ه)?|سياحه|سياحيه|جوله|جولات|tour)/.test(t.replace(TOURIST_VISA, " ")) }],
+  ["HOTEL", /(فندق|فنادق|اوتيل|اوتيلات|(^|\s)و?(ال)?سكن(\s|$)|hotel)/],
   ["FLIGHT", /(تذكر|تذاكر|تزكر|تكت|تكيت|تيكت|تكتات|طياره|طيران|رحله|حجز|سفر|مسافر|مسافرين|اسافر|ماشي|طالع|نازل|تاركو|بدر|tarco|badr|flight|ticket)/],
   ["GREETING", /^(السلام عليكم|سلام|السلام|مرحبا|مرحب|هلا|اهلا|صباح|مساء|كيفنك|كيفك|ازيك|ازيكم|عامل\s*كيف|كيف\s*الحال|اخبارك|يا\s*نسيم|hi|hello)/],
   ["THANKS", /(شكرا|مشكور|تسلم|الله\s*يجزيك|جزاك\s*الله|مشكورين|ثانكس|thanks)/],
@@ -420,17 +447,24 @@ export function understandWithRules(text, now = new Date()) {
   else if (/(مصر|القاهره|حربي|موافقه)/.test(normalized) && /(جوي|طياره|بالطياره|مطار)/.test(normalized)) slots.entryMode = "AIR";
   const intents = detectIntents(forIntent);
   let intent = intents[0] || null;
+  // «كيف احجز لجده بكرة» is a trip, not a question about the agency.
+  if (intent === "INFO" && (slots.origin || slots.destination || slots.date)) intent = intents[1] || null;
   // «كسلا جده يوم 10» with no keyword is a flight question.
   if ((!intent || intent === "GREETING") && (slots.origin || slots.destination) && (slots.date || asksPrice(normalized) || (slots.origin && slots.destination))) intent = "FLIGHT";
   // Several services in one message: a route makes the flight the main
   // question; the other services are answered after it.
-  const services = intents.filter((i) => ["UMRAH", "VISA", "SECURITY_APPROVAL", "FLIGHT"].includes(i));
+  const services = intents.filter((i) => SERVICE_WORDS.includes(i));
   if (services.length > 1 && services.includes("FLIGHT") && (slots.origin || slots.destination) && ["UMRAH", "VISA", "SECURITY_APPROVAL"].includes(intent)) intent = "FLIGHT";
-  const alsoAsked = ["UMRAH", "VISA", "SECURITY_APPROVAL", "FLIGHT"].includes(intent)
-    ? services.filter((i) => i !== intent && i !== "FLIGHT")
+  // «تذاكر وفنادق»: a ticket word (or a full route) makes the flight the main
+  // question; «حجز فندق» alone stays a hotel.
+  if (["HOTEL", "TOUR"].includes(intent) && (FLIGHT_WORDS.test(forIntent) || (slots.origin && slots.destination))) intent = "FLIGHT";
+  // A hotel named inside an Umrah or Hajj question is part of the package.
+  const alsoAsked = SERVICE_WORDS.includes(intent)
+    ? services.filter((i) => i !== intent && i !== "FLIGHT" && !(i === "HOTEL" && ["UMRAH", "HAJJ"].includes(intent)))
     : [];
+  const topic = intent === "INFO" ? infoTopic(forIntent) : null;
   return {
     intent: intent || "UNKNOWN", slots, asksPrice: asksPrice(normalized), roundTrip: wantsReturn(normalized) || Boolean(slots.returnDate),
-    greeting, explicitUmrah: UMRAH_WORDS.test(forIntent), alsoAsked, correction: isCorrection(normalized), source: "rules", normalized,
+    greeting, explicitUmrah: UMRAH_WORDS.test(forIntent), alsoAsked, ...(topic ? { infoTopic: topic } : {}), correction: isCorrection(normalized), source: "rules", normalized,
   };
 }

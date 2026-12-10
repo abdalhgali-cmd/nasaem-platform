@@ -19,6 +19,13 @@ type Fare = { id: string; source: string; account: string; airlineCode: string; 
 type CompareAccount = { fareId: string; source: string; account: string; currency: string; totalAmount: number; netAmount: number | null; seatsAvailable: number | null; observedAt: string; reviewStatus: string; costSdg: number | null; usable: boolean; reason: string | null };
 type CompareFlight = { key: string; airlineCode: string; origin: string; destination: string; departDate: string; flightNumber: string | null; cabin: string | null; passengerType: string; cheapestFareId: string | null; accounts: CompareAccount[] };
 type Rule = { id: string; airlineCode: string | null; origin: string | null; destination: string | null; passengerType: string | null; marginPercent: string; minMarginSdg: string; roundToSdg: number; active: boolean };
+type KnowledgeItem = { id: string; code: string; name: string; mode: string; unitPrice: number | null; currency: string; unitPriceSdg: number | null; priceUnit: string };
+type Knowledge = {
+  services: { key: string; title: string; editPath: string; source: string; categories: string[]; items: KnowledgeItem[] }[];
+  flights: { faresTotal: number; freshFares: number; lastObservedAt: string | null; activeMarginRules: number; rates: Record<string, { rate: number | null; active: boolean; updatedAt: string | null }> };
+  info: { topics: { key: string; title: string }[]; values: Record<string, string>; updatedAt: string | null; maxLength: number };
+  canEdit: boolean;
+};
 type Profit = { days: number; quotes: number; quotedSaleSdg: number; quotedMarginSdg: number; averageMarginPercent: number | null; bookingRequests: number };
 
 const API = "/whatsapp-bot/admin";
@@ -36,6 +43,7 @@ export function WhatsAppBotManager() {
   const manager = user?.role === "SUPER_ADMIN" || user?.role === "ADMIN";
   const tabs = [
     { key: "inbox", label: "المحادثات" },
+    { key: "knowledge", label: "معرفة نسيم" },
     ...(manager ? [{ key: "pricing", label: "الأسعار والهوامش" }, { key: "rates", label: "أسعار الصرف" }, { key: "profit", label: "الأرباح" }, { key: "simulator", label: "المحاكي" }] : []),
     { key: "status", label: "الحالة" },
   ];
@@ -46,6 +54,7 @@ export function WhatsAppBotManager() {
         {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} className={`rounded-xl px-4 py-2 text-sm font-black ${tab === t.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{t.label}</button>)}
       </div>
       {tab === "inbox" ? <Inbox manager={manager} /> : null}
+      {tab === "knowledge" ? <KnowledgePanel /> : null}
       {tab === "pricing" && manager ? <Pricing /> : null}
       {tab === "rates" && manager ? <Rates /> : null}
       {tab === "profit" && manager ? <ProfitPanel /> : null}
@@ -252,6 +261,65 @@ function Rates() {
       <div className="mt-4 grid gap-3 sm:grid-cols-3">{RATE_CODES.map(([code, label]) => <label key={code} className="text-xs font-bold">{label} ({code})<input className={input} type="number" min="0" step="0.0001" value={rates[code] ?? ""} onChange={(e) => setRates({ ...rates, [code]: e.target.value })} placeholder="غير مفعّلة" /></label>)}</div>
       <button type="submit" className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground">حفظ</button>
     </form>
+  );
+}
+
+// «معرفة نسيم»: everything «نسيم» may say, in one place. Services and prices
+// are edited on their own pages (linked); the agency's information and
+// policies are edited here and sent to customers word for word. An empty
+// topic is never guessed: «نسيم» hands the question to staff.
+function KnowledgePanel() {
+  const [data, setData] = React.useState<Knowledge | null>(null);
+  const [values, setValues] = React.useState<Record<string, string>>({});
+  const [message, setMessage] = React.useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const load = React.useCallback(async () => {
+    const d = (await adminRequest<{ data: Knowledge }>(`${API}/knowledge`)).data;
+    setData(d); setValues(d.info.values);
+  }, []);
+  React.useEffect(() => { void load().catch((err) => setMessage({ kind: "error", text: errorText(err, "تعذر التحميل") })); }, [load]);
+  async function save(e: React.FormEvent) {
+    e.preventDefault(); setMessage(null); setBusy(true);
+    try { await adminRequest(`${API}/knowledge/info`, { method: "PUT", body: JSON.stringify(values) }); setMessage({ kind: "ok", text: "حُفظت المعلومات، ونسيم يستخدمها من الرسالة التالية (تُسجَّل في سجل النشاط)" }); await load(); } catch (err) { setMessage({ kind: "error", text: errorText(err, "تعذر الحفظ") }); } finally { setBusy(false); }
+  }
+  if (!data) return <div className={card}>{message ? <Alert kind={message.kind} text={message.text} /> : "جاري التحميل…"}</div>;
+  const price = (i: KnowledgeItem) => (i.mode !== "FIXED" || i.unitPrice === null ? "السعر يحدده الموظف" : `${Number(i.unitPrice).toLocaleString("en-US")} ${i.currency}${i.currency !== "SDG" && i.unitPriceSdg ? ` (≈ ${sdg(i.unitPriceSdg)})` : ""}${i.priceUnit === "PER_TRAVELER" ? " للشخص" : ""}`);
+  const activeRates = Object.values(data.flights.rates).filter((r) => r.active && r.rate).length;
+  return (
+    <div className="space-y-5">
+      <div className={card}>
+        <h2 className="text-lg font-black">معرفة نسيم</h2>
+        <p className="mt-1 text-sm text-muted-foreground">نسيم يرد فقط بما هو مسجّل هنا وفي صفحات الخدمات والأسعار. لا يخترع سعرًا أو خدمة ولا يؤكد حجزًا؛ ما لا يجده يحوّله لموظف.</p>
+        <div className="mt-4 rounded-2xl bg-muted/40 p-4 text-sm">
+          <h3 className="font-black">✈️ تذاكر الطيران (تاركو وبدر)</h3>
+          <p className="mt-1">أسعار صالحة الآن: <b>{data.flights.freshFares}</b> من {data.flights.faresTotal} · آخر رصد {when(data.flights.lastObservedAt)} · أسعار صرف مفعّلة: <b>{activeRates}</b> · قواعد هامش فعّالة: <b>{data.flights.activeMarginRules}</b></p>
+          {data.flights.freshFares === 0 ? <p className="mt-1 text-amber-700">لا توجد أسعار حديثة: نسيم سيحوّل أسئلة الأسعار للموظف حتى يُرسل برنامج الرصد أسعارًا جديدة.</p> : null}
+          {data.flights.activeMarginRules === 0 ? <p className="mt-1 text-amber-700">لا توجد قاعدة هامش فعّالة: لن يعرض نسيم سعر تذكرة حتى يُعتمد هامش من «الأسعار والهوامش» (أو هامش افتراضي على الخادم).</p> : null}
+        </div>
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          {data.services.map((s) => (
+            <div key={s.key} className="rounded-2xl border border-border p-4">
+              <div className="flex items-center justify-between gap-2"><h3 className="font-black">{s.title}</h3><a href={s.editPath} className="text-xs font-bold text-primary underline">تعديل الخدمات والأسعار</a></div>
+              {s.items.length ? <ul className="mt-2 space-y-1 text-sm">{s.items.map((i) => <li key={i.id}>• {i.name}: <b>{price(i)}</b></li>)}</ul> : <p className="mt-2 text-sm text-amber-700">لا توجد خدمة فعّالة: نسيم سيحوّل السؤال لموظف.</p>}
+              {s.categories.length ? <p className="mt-2 text-xs text-muted-foreground">تظهر هنا الخدمات المفعّلة ذات التصنيف: <span dir="ltr">{s.categories.join(", ")}</span></p> : <p className="mt-2 text-xs text-muted-foreground">من صفحة التأشيرات.</p>}
+            </div>
+          ))}
+        </div>
+      </div>
+      <form onSubmit={save} className={card}>
+        <h2 className="text-lg font-black">معلومات الوكالة وسياسات الخدمة</h2>
+        <p className="mt-1 text-sm text-muted-foreground">يرسلها نسيم للعميل كما هي حرفيًا عند السؤال عنها. اترك الحقل فارغًا ليحوّل نسيم السؤال لموظف.{data.info.updatedAt ? ` آخر تحديث ${when(data.info.updatedAt)}.` : ""}</p>
+        {message ? <div className="mt-3"><Alert kind={message.kind} text={message.text} /></div> : null}
+        <div className="mt-4 grid gap-4 lg:grid-cols-2">
+          {data.info.topics.map((t) => (
+            <label key={t.key} className="text-xs font-bold">{t.title}
+              <textarea className="mt-1 min-h-28 w-full rounded-lg border border-border bg-background p-3 text-sm" maxLength={data.info.maxLength} readOnly={!data.canEdit} value={values[t.key] ?? ""} onChange={(e) => setValues({ ...values, [t.key]: e.target.value })} placeholder="غير مكتوبة — يحوّل نسيم السؤال لموظف" />
+            </label>
+          ))}
+        </div>
+        {data.canEdit ? <button type="submit" disabled={busy} className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-black text-primary-foreground">{busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}حفظ</button> : <p className="mt-3 text-xs text-muted-foreground">التعديل للمدير فقط.</p>}
+      </form>
+    </div>
   );
 }
 

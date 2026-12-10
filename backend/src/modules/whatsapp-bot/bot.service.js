@@ -225,7 +225,8 @@ export async function processConversation(conversationId, { config = botConfig()
             // A second bare greeting right after ours gets no new answer.
             if (result.intent === "GREETING" && loop.lastWasGreeting && !Object.keys(understanding.slots || {}).length) result.silent = "REPEAT_GREETING";
             // Natural wording by the model; prices, dates and numbers locked.
-            if (!result.silent && result.reply) {
+            // The agency's own information is sent exactly as staff wrote it.
+            if (!result.silent && result.reply && result.intent !== "INFO") {
               const worded = await phraseReply({ customerText: combined, draft: result.reply, config });
               result.reply = worded.reply;
               result.meta = { ...(result.meta || {}), wording: worded.source };
@@ -375,13 +376,14 @@ const REASONS = {
   NO_CATALOG_ITEM: "لا توجد خدمة مسعّرة للطلب",
   BOT_ERROR: "خلل في الرد الآلي",
   COMPLAINT: "شكوى من العميل — تحتاج متابعة موظف مسؤول",
+  INFO_MISSING: "سؤال عن معلومات الوكالة لم تُكتب إجابته في «معرفة نسيم»",
   LOOP_GUARD: "توقف «نسيم» لتكرار الردود (رد آلي محتمل)",
   STAFF_TOOK_OVER: "استلمها موظف",
 };
 
 // One line for staff: what the customer asked so far.
 export function tripSummary(slots = {}) {
-  if (!slots || slots.service !== "FLIGHT") return slots?.service ? { UMRAH: "عمرة", VISA: "تأشيرة", SECURITY_APPROVAL: "موافقة أمنية لمصر" }[slots.service] || "" : "";
+  if (!slots || slots.service !== "FLIGHT") return slots?.service ? { UMRAH: "عمرة", HAJJ: "حج", VISA: "تأشيرة", SECURITY_APPROVAL: "موافقة أمنية لمصر", HOTEL: "فندق", TOUR: "برنامج سياحي" }[slots.service] || "" : "";
   const parts = [];
   if (slots.origin || slots.destination) parts.push(`${slots.origin ? placeName(slots.origin) : "؟"} ← ${slots.destination ? placeName(slots.destination) : "؟"}`);
   if (slots.date) parts.push(slots.date);

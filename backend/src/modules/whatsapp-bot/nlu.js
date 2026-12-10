@@ -11,10 +11,10 @@
 // only the message text and the trip details already collected.
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
-import { PLACES, isoDate, understandWithRules } from "./dialect.js";
+import { PLACES, isoDate, normalizeArabic, understandWithRules } from "./dialect.js";
 import { botConfig } from "./config.js";
 
-export const INTENTS = ["GREETING", "FLIGHT", "UMRAH", "VISA", "SECURITY_APPROVAL", "BOOK", "HUMAN", "COMPLAINT", "THANKS", "OTHER"];
+export const INTENTS = ["GREETING", "FLIGHT", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "TOUR", "INFO", "BOOK", "HUMAN", "COMPLAINT", "THANKS", "OTHER"];
 const PLACE_CODES = Object.keys(PLACES);
 
 const nullable = (schema) => ({ anyOf: [schema, { type: "null" }] });
@@ -65,7 +65,7 @@ const SYSTEM_PROMPT = `You read WhatsApp messages sent to «نسيم», the assi
 Sudanese usage to understand: عايز/داير = I want; ماشي/طالع/مسافر = travelling; نفرين/زولين = two people; بكرة/باكر = tomorrow; بعد بكرة = the day after tomorrow; الجمعة الجاية = next Friday; البورت = Port Sudan; مرتي = my wife; كم/بكم/بي كم = how much; حربي/موافقة أمنية = the Egypt security approval; بري/بالبص/المعبر = by land (BORDER); جوي/بالطيارة = by air (AIR); تاركو = Tarco (3T); بدر = Badr (J4); اقطع لي/احجز لي/أكد = wants to book or buy (BOOK).
 
 Fields:
-- intent: FLIGHT (ticket/flight/route questions), UMRAH, VISA (visas other than the Egypt security approval), SECURITY_APPROVAL (Egypt security approval), BOOK (asks to book, confirm, issue, or pay), COMPLAINT (complains about the agency: a delay, no reply, a wrong or missing ticket, a refund; «ما مشكلة» means "no problem" and is not a complaint), HUMAN (asks for a person), GREETING, THANKS, OTHER.
+- intent: FLIGHT (ticket/flight/route questions), UMRAH, HAJJ, VISA (visas other than the Egypt security approval), SECURITY_APPROVAL (Egypt security approval), HOTEL (hotel stays), TOUR (tour programmes and tourist trips), INFO (questions about the agency itself: working hours, address, contact numbers, required documents, how to book or pay, cancellation and refund policy, what services it offers), BOOK (asks to book, confirm, issue, or pay), COMPLAINT (complains about the agency: a delay, no reply, a wrong or missing ticket, a refund; «ما مشكلة» means "no problem" and is not a complaint), HUMAN (asks for a person), GREETING, THANKS, OTHER.
 - origin/destination: airport codes from this list only: ${PLACE_LIST}. A country stands for its main airport here (مصر=CAI, قطر=DOH, تركيا=IST). If the customer names a place not in the list, set it to null and copy the name into unclearPlace.
 - date: the travel date as YYYY-MM-DD, resolved against the "today" given with the message (Sudan time). Day/month order is day first (10/12 = 10 December). A date without a year is the next such date from today. null if no date.
 - travelers: number of people travelling (1-9), or null if not said.
@@ -142,7 +142,9 @@ export async function understand(text, { now = new Date(), previousSlots = {}, c
     if (rules.slots.returnDate) slots.returnDate = rules.slots.returnDate;
     return {
       // A complaint the rules see is never downgraded by the model.
-      intent: rules.intent === "COMPLAINT" ? "COMPLAINT" : extraction.intent === "OTHER" && rules.intent !== "UNKNOWN" ? rules.intent : extraction.intent,
+      // An agency question the rules recognise keeps its topic.
+      intent: ["COMPLAINT", "INFO"].includes(rules.intent) ? rules.intent : extraction.intent === "OTHER" && rules.intent !== "UNKNOWN" ? rules.intent : extraction.intent,
+      ...(rules.infoTopic ? { infoTopic: rules.infoTopic } : {}),
       slots,
       asksPrice: extraction.asksPrice || rules.asksPrice,
       roundTrip: extraction.roundTrip || Boolean(slots.returnDate),
@@ -184,14 +186,29 @@ const Phrased = z.object({ reply: z.string().min(1).max(3000) });
 
 const numbersIn = (text) => (String(text).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]+$/, ""));
 export function lockedLines(draft) {
-  return String(draft).split("\n").map((l) => l.trim()).filter((l) => /\d|⚠️/.test(l));
+  // Prices, dates, warnings and every catalog line («• …»: a service and its
+  // price, or «السعر يحدده الموظف») are kept word for word.
+  return String(draft).split("\n").map((l) => l.trim()).filter((l) => /\d|⚠️|^•/.test(l));
 }
 
 // True when a reworded reply keeps every locked line and adds no number.
+const CONFIRMATIONS = [
+  /تم\s*(ال)?(حجز|تاكيد|اصدار|الدفع|استلام\s*(ال)?(مبلغ|دفع)|قطع)/,
+  /(حجزك|حجزكم|تذكرتك|تذكرتكم|تاشيرتك|فيزتك)\s*(موكد|اتاكد|اتاكدت|جاهز|جاهزه|طلعت|صدرت|اتعمل|اتعملت)/,
+  /(اكدنا|حجزنا|اصدرنا|قطعنا)\s*(لك|ليك|ليكم|لكم)?/,
+  /(مقعدك|مكانك)\s*(محجوز|مضمون)/,
+  /\b(confirmed|booked|issued)\b/,
+];
 export function phrasingIsSafe(draft, reply) {
   const text = String(reply || "");
   if (!text.trim()) return false;
   if (!lockedLines(draft).every((line) => text.includes(line))) return false;
+  // No service line, and no booking, issue or payment confirmation, that the
+  // draft did not already say.
+  const draftLines = new Set(String(draft).split("\n").map((l) => l.trim()));
+  if (text.split("\n").map((l) => l.trim()).some((l) => /^•/.test(l) && !draftLines.has(l))) return false;
+  const normalizedDraft = normalizeArabic(draft);
+  if (CONFIRMATIONS.some((re) => re.test(normalizeArabic(text)) && !re.test(normalizedDraft))) return false;
   const allowed = new Set(numbersIn(draft));
   return numbersIn(text).every((n) => allowed.has(n));
 }
