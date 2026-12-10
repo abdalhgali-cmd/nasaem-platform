@@ -659,3 +659,9 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - NEW dialect evaluation (24 real-style Sudanese sentences: cities, dates, names, intents): 21/24 → 24/24 after fixing «فيزة», «التذكرة ما وصلتني» (complaint), duals «شافعين/رضيعين» = 2, a full route without a date = flight; «عمره 6 شهور» (an age) is no longer Umrah.
 - Tests: bot + admin suites 109/109 locally.
 - NEXT: CI on the new SHA → owner approval to deploy it; owner: admin reset approval after the logged check, rates entry after login, margins, OpenAI/Anthropic keys (paid), real WhatsApp test.
+
+## «معرفة نسيم» + integrated trial readiness — 2026-12-10 (branch `dev/naseem`, commit f2ea8fb)
+- NEW knowledge base (`whatsapp-bot/knowledge.js`): Umrah, Hajj, hotels and tour programmes answered from the service catalog by category (`/admin/services`); visas and the Egypt security approval from `/admin/visas`; flights from supplier fares + rates + margins; the agency's information and policies (about, hours, address, contact, documents, booking/payment, cancellation/refund) from one setting edited in the new «معرفة نسيم» tab (managers edit, all staff read; logged as `WHATSAPP_KNOWLEDGE_UPDATE`). No code change needed to update any of it.
+- «نسيم» quotes an information answer word for word (never reworded by the model); an empty topic → staff (`INFO_MISSING`); an empty Hajj/hotel/tour catalog → staff (`NO_CATALOG_ITEM`).
+- Anti-fabrication: the wording model may not add a booking/issue/payment confirmation («تم الحجز», «حجزك مؤكد», «confirmed»…) or a service line the template did not say; catalog lines are locked like prices. Otherwise the template is sent.
+- Tests: new `whatsappBotKnowledge.test.js` (23); bot + admin suites 132/132 locally; web typecheck + lint clean. CI on f2ea8fb: see GitHub. NOT deployed — needs owner approval (only c80282e was approved).
