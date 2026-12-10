@@ -365,7 +365,12 @@ describe("«نسيم» conversations after the first real chat", () => {
     await ingest([fare(), fare({ destination: "JED", flightNumber: "3T 401", totalAmount: 500, netAmount: 490 })]);
     const umrah = await prisma.service.upsert({ where: { code: "UMRAH-NASEEM-E2E" }, update: { active: true, sortOrder: -1000 }, create: { code: "UMRAH-NASEEM-E2E", name: "عمرة نسيم الاختبارية", category: "UMRAH_PACKAGE", basePrice: 900, currency: "SAR", pricingMode: "FIXED", priceUnit: "PER_TRAVELER", sortOrder: -1000, active: true } });
     const visa = await prisma.visaType.upsert({ where: { code: "VISA-NASEEM-E2E" }, update: { active: true, sortOrder: -1000 }, create: { code: "VISA-NASEEM-E2E", name: "تأشيرة دبي الاختبارية", country: "AE", basePrice: 400, currency: "AED", pricingMode: "FIXED", priceUnit: "PER_REQUEST", sortOrder: -1000, active: true } });
-    const border = await prisma.visaType.upsert({ where: { code: "VISA-EGYPT-CLEARANCE-BORDER" }, update: {}, create: { code: "VISA-EGYPT-CLEARANCE-BORDER", name: "الموافقة الأمنية لمصر — بري", country: "EG", basePrice: 45000, currency: "SDG", pricingMode: "FIXED", priceUnit: "PER_TRAVELER", active: true } });
+    // Own the exact state used by this test, even when the seed deliberately
+    // creates the variant inactive. Restore it afterwards; never depend on a
+    // preceding test having activated a shared catalog row.
+    const borderBefore = await prisma.visaType.findUnique({ where: { code: "VISA-EGYPT-CLEARANCE-BORDER" }, select: { name: true, active: true, basePrice: true, currency: true, pricingMode: true, priceUnit: true } });
+    const borderData = { name: "الموافقة الأمنية لمصر — بري", basePrice: 45000, currency: "SDG", pricingMode: "FIXED", priceUnit: "PER_TRAVELER", active: true };
+    const border = await prisma.visaType.upsert({ where: { code: "VISA-EGYPT-CLEARANCE-BORDER" }, update: borderData, create: { code: "VISA-EGYPT-CLEARANCE-BORDER", country: "EG", ...borderData } });
     try {
       const turns = [];
       const turn = async (text) => { const before = sent.length; await say(text); turns.push({ text, replies: sent.slice(before).map((m) => m.text) }); return sent.slice(before).map((m) => m.text); };
@@ -404,6 +409,8 @@ describe("«نسيم» conversations after the first real chat", () => {
     } finally {
       await prisma.service.delete({ where: { id: umrah.id } }).catch(() => {});
       await prisma.visaType.delete({ where: { id: visa.id } }).catch(() => {});
+      if (borderBefore) await prisma.visaType.update({ where: { id: border.id }, data: borderBefore });
+      else await prisma.visaType.delete({ where: { id: border.id } });
     }
   });
 

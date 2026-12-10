@@ -6,6 +6,7 @@
 - TESTED LOCALLY: Naseem organization fail-closed guard + serialized knowledge version writes; knowledge/RBAC/safety 40/40 on new loopback synthetic PostgreSQL. No live migration.
 - TESTED LOCALLY: offline TXT/JSON learning preview 22/22. Explicit date order, sender pseudonyms, sensitive-pattern/historical-price masking, injection review flags; always requires human privacy review, never eligible for retrieval. API/UI/ZIP/persistence/approval/RAG are NOT IMPLEMENTED in this batch.
 - IMPLEMENTED: release gate now waits for backup_restore and e2e as well as backend/web/bridge/fares-app; CI validation pending on the new SHA.
+- TESTED LOCALLY: full bot + preview first run 207/208 exposed a shared inactive Egypt catalog fixture. Fixed test-owned state and restoration without re-seeding; conversation suite retry 19/19. Fares app 9/9; no local Python runtime for bridge. Final integrated totals remain tied to their exact run/SHA.
 - Existing Railway staging patch has six pending source changes, untouched. No push to deployment branches, no merge, no deployment, no paid provider activation.
 - NEXT: LC-00 conversation takeover/AI budget concurrency, then LC-01 API/UI and LC-02–LC-11. Evidence/risk register: `docs/NASEEM_HANDOVER.md`; acceptance plan: `docs/NASEEM_LEARNING_CENTER.md`.
 
