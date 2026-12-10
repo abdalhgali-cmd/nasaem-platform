@@ -679,7 +679,7 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 ## Staging check + «مركز تعليم نسيم» — 2026-12-10 (branch `dev/naseem`)
 - VERIFIED: CI on dcd6821 is green (14/14 checks, Playwright E2E and the staging release gate included).
 - VERIFIED (finding): staging is NOT on dcd6821. The backend runs 66d605f, deployed 08:38 by an automatic deploy that nobody approved; its Backend tests had failed. The website runs c8dae20, redeployed 08:32 (not a Claude action). Pushes to the Railway trigger branch `dev/naseem` auto-deployed, and pinning commitSha did not stop that.
-- Branch separation: `dev/naseem` (and its mirror `claude/naseem-whatsapp-bot-as5dn5`) is for development only. A new branch `staging/deploy` was created at 66d605f; it moves only on owner approval. The staging Railway source change for both services (→ `staging/deploy`, current commits) is STAGED, NOT committed: it needs owner approval (patch faa86311).
+- Branch separation: `dev/naseem` (and its mirror `claude/naseem-whatsapp-bot-as5dn5`) is for development only. A new branch `staging/deploy` was created at 66d605f; it moves only on owner approval. VERIFIED 10:19Z: the Railway source change was applied outside this session (not by Claude). Both staging services now track `staging/deploy` @ 66d605f and redeployed from it (SUCCESS); nothing is staged. The push of b1b323e to `dev/naseem` created no deployment.
 - VERIFIED locally: the learning centre (`backend/src/modules/whatsapp-bot/learning/`, admin tab «مركز التعليم»):
   - imports TXT, ZIP and JSON (multiple files, up to 100 files of 25 MB each); redacts phones, e-mails, links, passport and ID numbers, accounts, cards, birth dates and names before anything is stored;
   - tells staff from customers; extracts FAQs, examples, procedures, warnings (objected or contradictory answers) and the staff style, by service; keeps historical prices apart, flagged [سعر تاريخي];
@@ -688,6 +688,7 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
   - before/after evaluation on held-out TEST chats, with leak and fabrication counts.
   - Everything runs locally (TF-IDF with Sudanese synonyms); no chat goes to an outside provider.
 - Tests: whatsappBotLearning 15/15; all whatsappBot* tests with rbacMatrix, adminAccountScript and egyptClearanceVariants 218/218; web tsc and eslint clean.
-- NOT TESTED: real exported chats from the agency; staging; CI on the new SHA (pending).
-- BLOCKED on owner approval: migration `20261210120000_bot_learning_center` (new tables only) on staging; any staging deploy; committing the staged Railway source change.
-- NEXT: CI on this commit, then owner decisions above.
+- VERIFIED: CI on b1b323e is green (Backend, Frontend, Playwright E2E, backup drill, fare bridge, fares app, staging release gate).
+- NOT TESTED: real exported chats from the agency; the learning centre on staging.
+- BLOCKED on owner approval: advancing `staging/deploy` to b1b323e, which deploys it and runs migration `20261210120000_bot_learning_center` (new tables only) on staging.
+- NEXT: owner decision on the staging deploy; then import real chats and review the suggestions.
