@@ -103,6 +103,10 @@ export async function getKnowledge(db = prisma) {
 // editing at once never overwrite each other silently).
 export async function saveKnowledge(changes, { expectedVersion = null, userId = null, note = null, db = prisma } = {}) {
   return db.$transaction(async (tx) => {
+    // Serialize the read/version check/write, including creation of the first
+    // setting (there is no row to lock yet). A second writer must read the
+    // committed version after the first finishes, not overwrite it silently.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('nasaem:whatsapp:knowledge'))`;
     const current = await getKnowledge(tx);
     if (expectedVersion !== null && expectedVersion !== current.version) throw new KnowledgeConflict(current.version);
     const merged = {
