@@ -124,6 +124,16 @@ router.get("/fares/ingest/ping", ingestLimiter, requireIngestToken, (req, res) =
 // ------------------------------------------------------------ staff admin
 
 router.use("/admin", requireAuth);
+// These legacy tables and settings belong to the agency's single configured
+// WhatsApp sender and have no organization column. Until a scoped migration
+// and sender-to-organization mapping exist, fail closed for other tenants,
+// including their administrators. Never expose the agency's chats globally.
+router.use("/admin", (req, res, next) => {
+  if (req.user.organizationId !== "org_nasaem_default") {
+    return res.status(403).json({ success: false, code: "WHATSAPP_ORGANIZATION_UNSUPPORTED", message: "خدمة نسيم غير مهيأة لهذه المؤسسة." });
+  }
+  next();
+});
 
 router.get("/admin/status", requireRole(...STAFF), async (req, res, next) => {
   try {

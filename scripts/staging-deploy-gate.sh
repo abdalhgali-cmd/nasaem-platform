@@ -4,7 +4,7 @@
 #   scripts/staging-deploy-gate.sh <full-commit-sha>
 #
 # Passes (exit 0) only when, on exactly that commit, GitHub Actions reports:
-#   - "Staging release gate" (ci.yml: backend + fare bridge + fares app + web) = success
+#   - "Staging release gate" (backend + bridge + fares app + web + restore + E2E) = success
 #   - every other completed check run is success/skipped/neutral (none failed)
 #   - no check run is still queued or in progress
 # Run it before any staging deploy (Railway source change + accept-deploy).

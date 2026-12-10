@@ -1,5 +1,14 @@
 # Nasaem Platform — Release Tasks
 
+## Codex handover — 2026-12-10 (isolated branch; no deployment)
+
+- Base: `dev/naseem` = Claude branch = `dcd68219f4db48468a4f05d256c471e96f31ca3d`. Its CI: 1410/1410 backend, 211/211 Playwright; other CI jobs green. These results do not certify the new branch.
+- TESTED LOCALLY: Naseem organization fail-closed guard + serialized knowledge version writes; knowledge/RBAC/safety 40/40 on new loopback synthetic PostgreSQL. No live migration.
+- TESTED LOCALLY: offline TXT/JSON learning preview 22/22. Explicit date order, sender pseudonyms, sensitive-pattern/historical-price masking, injection review flags; always requires human privacy review, never eligible for retrieval. API/UI/ZIP/persistence/approval/RAG are NOT IMPLEMENTED in this batch.
+- IMPLEMENTED: release gate now waits for backup_restore and e2e as well as backend/web/bridge/fares-app; CI validation pending on the new SHA.
+- Existing Railway staging patch has six pending source changes, untouched. No push to deployment branches, no merge, no deployment, no paid provider activation.
+- NEXT: LC-00 conversation takeover/AI budget concurrency, then LC-01 API/UI and LC-02–LC-11. Evidence/risk register: `docs/NASEEM_HANDOVER.md`; acceptance plan: `docs/NASEEM_LEARNING_CENTER.md`.
+
 ## «نسيم» WhatsApp assistant — 2026-12-07 (branch `claude/naseem-whatsapp-bot-as5dn5`, local test version)
 
 Owner request: Sudanese-dialect WhatsApp bot on the official Cloud API, prices only from existing data (cheapest purchase cost by current FX + margin, sale price only to the customer), flights / Umrah / visas / security approval, admin panel, human handoff, no automatic booking, no duplicate replies, survives connection loss, runs on the cloud server. Local test first; **no official number, no deployment without owner approval.** Design and setup: `docs/whatsapp-bot.md`.
