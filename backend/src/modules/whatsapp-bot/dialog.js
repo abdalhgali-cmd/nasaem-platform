@@ -4,14 +4,14 @@
 // handed to staff with a summary.
 import { pricesAreTestData } from "../../config/deployment.js";
 import { placeName } from "./dialect.js";
-import { catalogFor, quoteFlight, quotePassengerType } from "./pricing.service.js";
-import { infoAnswer } from "./knowledge.js";
+import { catalogFor, ferrySailings, quoteFlight, quotePassengerType } from "./pricing.service.js";
+import { getKnowledge, infoAnswer, matchFaq, offersText, serviceEnabled, validOffers } from "./knowledge.js";
 
-export const SERVICE_INTENTS = ["FLIGHT", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "TOUR"];
+export const SERVICE_INTENTS = ["FLIGHT", "FERRY", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "HONEYMOON", "TOUR"];
 // Services priced from the catalog that staff keep in the admin panel.
-const CATALOG_INTENTS = ["UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "TOUR"];
-const CATALOG_TITLE = { UMRAH: "🕋 باقات العمرة", HAJJ: "🕋 باقات الحج", VISA: "🛂 التأشيرات", SECURITY_APPROVAL: "🇪🇬 الموافقة الأمنية لمصر", HOTEL: "🏨 الفنادق", TOUR: "🗺️ البرامج السياحية" };
-export const SERVICE_LABEL = { FLIGHT: "✈️ تذكرة طيران", UMRAH: "🕋 عمرة", HAJJ: "🕋 حج", VISA: "🛂 تأشيرة", SECURITY_APPROVAL: "🇪🇬 موافقة أمنية لمصر", HOTEL: "🏨 فندق", TOUR: "🗺️ برنامج سياحي" };
+const CATALOG_INTENTS = ["UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "HONEYMOON", "TOUR"];
+const CATALOG_TITLE = { UMRAH: "🕋 باقات العمرة", HAJJ: "🕋 باقات الحج", VISA: "🛂 التأشيرات", SECURITY_APPROVAL: "🇪🇬 الموافقة الأمنية لمصر", HOTEL: "🏨 الفنادق", HONEYMOON: "💍 باقات شهر العسل", TOUR: "🗺️ البرامج السياحية" };
+export const SERVICE_LABEL = { FLIGHT: "✈️ تذكرة طيران", FERRY: "🚢 تذكرة باخرة", UMRAH: "🕋 عمرة", HAJJ: "🕋 حج", VISA: "🛂 تأشيرة", SECURITY_APPROVAL: "🇪🇬 موافقة أمنية لمصر", HOTEL: "🏨 فندق", HONEYMOON: "💍 شهر عسل", TOUR: "🗺️ برنامج سياحي" };
 const TRIP_SLOTS = ["origin", "destination", "date", "returnDate", "travelers", "adults", "children", "infants", "airline", "entryMode", "roundTrip", "asked", "askedTimes"];
 
 const DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -61,6 +61,7 @@ export const TEXT = {
   unsupported: "وصلتني رسالتك 🙏 حالياً بقدر أتعامل مع الرسائل النصية والصوتية. ممكن تكتب طلبك؟",
   notUnderstood: "معليش ما فهمت طلبك تماماً 🙏 ممكن توضح أكتر؟ مثلاً: «سعر تذكرة الخرطوم القاهرة يوم 20/12» أو «سعر العمرة» أو اكتب «موظف».",
   infoMissing: "سؤال مهم 🙏 حوّلته لموظف من فريق الوكالة عشان يرد عليك بالمعلومة الصحيحة هنا في أقرب وقت.",
+  serviceDisabled: (name) => `${name}: الخدمة دي ما متاحة عندنا حالياً 🙏 لو عايز خدمة تانية اكتب اسمها، أو اكتب «موظف».`,
   serviceUnavailable: (name) => `${name}: ما عندي عروض وأسعار محدّثة هسه 🙏 حوّلت طلبك لموظف يرد عليك بالتفاصيل هنا قريباً.`,
   priceUnavailable: "ما عندي سعر محدّث للرحلة دي هسه. حوّلت طلبك لموظف يراجع السعر والتوفر ويرد عليك هنا قريباً 🙏",
   askFlight: {
@@ -120,7 +121,7 @@ function flightSummary(slots) {
   return parts.join("\n");
 }
 
-function catalogReply(intent, items) {
+function catalogReply(intent, items, offers = []) {
   const title = CATALOG_TITLE[intent];
   const lines = items.map((item) => {
     if (item.mode !== "FIXED") return `• ${item.name}: السعر يحدده الموظف بعد مراجعة طلبك.`;
@@ -129,10 +130,31 @@ function catalogReply(intent, items) {
     const main = item.currency === "SDG" ? money(item.unitPrice) : foreign(item.unitPrice, item.currency);
     return `• ${item.name}: ${main}${unit}${sdg}`;
   });
-  return `${title}\n${lines.join("\n")}\n\nلو عايز تقدّم الطلب اكتب «احجز» وحيتواصل معاك موظف لإكمال المستندات والدفع.${testNote()}`;
+  const deals = offersText(offers);
+  return `${title}\n${[...lines, ...(deals ? ["", deals] : [])].join("\n")}\n\nلو عايز تقدّم الطلب اكتب «احجز» وحيتواصل معاك موظف لإكمال المستندات والدفع.${testNote()}`;
 }
 
-const SERVICE_NAME = { UMRAH: "🕋 العمرة", HAJJ: "🕋 الحج", VISA: "🛂 التأشيرة", SECURITY_APPROVAL: "🇪🇬 الموافقة الأمنية لمصر", HOTEL: "🏨 الفنادق", TOUR: "🗺️ البرامج السياحية" };
+const SERVICE_NAME = { FLIGHT: "✈️ تذاكر الطيران", FERRY: "🚢 البواخر", UMRAH: "🕋 العمرة", HAJJ: "🕋 الحج", VISA: "🛂 التأشيرة", SECURITY_APPROVAL: "🇪🇬 الموافقة الأمنية لمصر", HOTEL: "🏨 الفنادق", HONEYMOON: "💍 باقات شهر العسل", TOUR: "🗺️ البرامج السياحية" };
+
+// One catalog-priced service (or the ferry timetable): its items and valid
+// offers, or staff when there is nothing to show.
+async function serviceAnswer(service, { slots, understanding, now }) {
+  if (!(await serviceEnabled(service))) return { reply: TEXT.serviceDisabled(SERVICE_NAME[service]), intent: service, slots };
+  const offers = await validOffers(service, now);
+  if (service === "FERRY") {
+    const sailings = await ferrySailings({ text: understanding.normalized || "", now, from: slots.date || null });
+    if (!sailings.length && !offers.length) return { reply: TEXT.serviceUnavailable(SERVICE_NAME.FERRY), intent: service, slots, handoff: "NO_CATALOG_ITEM" };
+    const lines = sailings.map((r) => `• ${r.operator}: ${r.origin} ← ${r.destination} — ${dayLabel(r.date)}${r.time ? ` ${r.time}` : ""}: ${r.currency === "SDG" ? money(r.price) : foreign(r.price, r.currency)}${r.currency !== "SDG" && r.priceSdg ? ` (حوالي ${money(r.priceSdg)})` : ""}`);
+    const deals = offersText(offers);
+    return {
+      reply: `🚢 رحلات البواخر${lines.length ? " القادمة" : ""}\n${[...lines, ...(deals ? ["", deals] : [])].join("\n")}\n\nالأسعار من جدول الرحلات، والتوفر والمقاعد يؤكدها الموظف. لو عايز تحجز اكتب «احجز» 👍${testNote()}`,
+      intent: service, slots, meta: { ferry: sailings.map(({ id, price, currency }) => ({ id, price, currency })) },
+    };
+  }
+  const items = await catalogFor(service, { entryMode: slots.entryMode || null });
+  if (!items.length && !offers.length) return { reply: ["UMRAH", "VISA", "SECURITY_APPROVAL"].includes(service) ? TEXT.priceUnavailable : TEXT.serviceUnavailable(SERVICE_NAME[service]), intent: service, slots, handoff: "NO_CATALOG_ITEM" };
+  return { reply: catalogReply(service, items, offers), intent: service, slots, meta: { catalog: items.map(({ id, code, mode, unitPrice, currency, unitPriceSdg }) => ({ id, code, mode, unitPrice, currency, unitPriceSdg })) } };
+}
 const PAX_LABEL = { ADULT: "البالغ", CHILD: "الطفل", INFANT: "الرضيع" };
 
 // Prices for every passenger type of one leg. Adults come from quoteFlight
@@ -196,9 +218,11 @@ export async function decide({ understanding, previousSlots = {}, agencyName, no
   const extra = (understanding.alsoAsked || []).filter((s) => s !== result.intent && (s !== "UMRAH" || understanding.explicitUmrah !== false));
   if (extra.length && !result.silent && SERVICE_INTENTS.includes(result.intent)) {
     for (const service of extra) {
-      const items = await catalogFor(service, { entryMode: result.slots?.entryMode || null });
-      result.reply += items.length ? `\n\n${catalogReply(service, items)}` : `\n\n${SERVICE_NAME[service]}: يرد عليك الموظف بالسعر 🙏`;
-      if (!items.length) result.attention = result.attention || "NO_CATALOG_ITEM";
+      const answer = await serviceAnswer(service, { slots: result.slots || {}, understanding, now });
+      if (answer.handoff) {
+        result.reply += `\n\n${SERVICE_NAME[service]}: يرد عليك الموظف بالسعر 🙏`;
+        result.attention = result.attention || "NO_CATALOG_ITEM";
+      } else result.reply += `\n\n${answer.reply}`;
     }
   }
   // «السلام عليكم، عايز تذكرة…»: the greeting is answered first.
@@ -222,8 +246,13 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
   if (intent === "HUMAN") return { reply: TEXT.handoff, intent, slots, handoff: "CUSTOMER_ASKED" };
   // The agency's information: only what staff wrote in «معرفة نسيم»; an
   // empty topic goes to staff.
+  // A question staff answered in the FAQs (their key phrase is in it).
+  if (!["COMPLAINT", "HUMAN", "BOOK"].includes(intent) && !understanding.slots?.date && !(understanding.slots?.origin && understanding.slots?.destination)) {
+    const faq = matchFaq(await getKnowledge(), understanding.normalized || "");
+    if (faq) return { reply: `❓ ${faq.question}\n${faq.answer}`, intent: "FAQ", slots, meta: { faq: faq.id } };
+  }
   if (intent === "INFO") {
-    const answer = understanding.infoTopic ? await infoAnswer(understanding.infoTopic) : null;
+    const answer = understanding.infoTopic ? await infoAnswer(understanding.infoTopic, { now }) : null;
     if (!answer) return { reply: TEXT.infoMissing, intent, slots, handoff: "INFO_MISSING", meta: { info: understanding.infoTopic || null } };
     return { reply: `${answer.title}\n${answer.text}`, intent, slots, meta: { info: understanding.infoTopic } };
   }
@@ -244,6 +273,7 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
     ? intent
     : ["UNKNOWN", "OTHER", "GREETING"].includes(intent) && newDetails ? slots.service || null : null;
 
+  if (service === "FLIGHT" && !(await serviceEnabled("FLIGHT"))) return { reply: TEXT.serviceDisabled(SERVICE_NAME.FLIGHT), intent: service, slots };
   if (service === "FLIGHT") {
     const missing = ["origin", "destination", "date"].filter((key) => !slots[key]);
     if (slots.roundTrip && !missing.length && !slots.returnDate) missing.push("returnDate");
@@ -282,11 +312,7 @@ async function decideTurn({ understanding, previousSlots, agencyName, now, unkno
     return { reply: TEXT.priceUnavailable, intent: "FLIGHT", slots, handoff: `PRICE_${quote.reason}`, meta: { quote: { ok: false, reason: quote.reason, internal: quote.internal } } };
   }
 
-  if (CATALOG_INTENTS.includes(service)) {
-    const items = await catalogFor(service, { entryMode: slots.entryMode || null });
-    if (!items.length) return { reply: ["UMRAH", "VISA", "SECURITY_APPROVAL"].includes(service) ? TEXT.priceUnavailable : TEXT.serviceUnavailable(SERVICE_NAME[service]), intent: service, slots, handoff: "NO_CATALOG_ITEM" };
-    return { reply: catalogReply(service, items), intent: service, slots, meta: { catalog: items.map(({ id, code, mode, unitPrice, currency, unitPriceSdg }) => ({ id, code, mode, unitPrice, currency, unitPriceSdg })) } };
-  }
+  if (CATALOG_INTENTS.includes(service) || service === "FERRY") return serviceAnswer(service, { slots, understanding, now });
 
   if (intent === "GREETING") {
     const back = TEXT.greetBack[understanding.greeting] || "";

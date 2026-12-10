@@ -129,7 +129,9 @@ describe("«نسيم» WhatsApp flow", () => {
     assert.match(text, /406,000 ج\.س للشخص/);
     assert.match(text, /812,000/);
     assert.match(text, /استرشادي/);
-    for (const internal of ["368,500", "OMR", "OMAN", "EGP", "55", "هامش"]) assert.ok(!text.includes(internal), `reply must not reveal ${internal}`);
+    for (const internal of ["368,500", "OMR", "OMAN", "EGP", "هامش"]) assert.ok(!text.includes(internal), `reply must not reveal ${internal}`);
+    // The 55 OMR cost, but not a clock time such as «10:55» in «آخر تحديث».
+    assert.doesNotMatch(text, /(^|[^:\d])55(?!\d)/, "reply must not reveal the 55 OMR cost");
     const [reply] = await botReplies(ALLOWED);
     assert.equal(reply.status, "SENT");
     assert.equal(reply.meta.quote.internal.account, "OMAN");

@@ -18,6 +18,7 @@ import { normalizePhone } from "../../utils/phone.js";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
 import { botConfig, botStatus, mayAnswer, canSend, secretsReport } from "./config.js";
 import { phraseReply, understand } from "./nlu.js";
+import { aiAllowed, recordStt, sttAllowed } from "./ai.js";
 import { normalizeArabic, placeName } from "./dialect.js";
 import { decide, TEXT } from "./dialog.js";
 import { checkSendingAccess, downloadMedia, markRead, sendText, transcribe } from "./transport.js";
@@ -163,7 +164,16 @@ async function textOf(message, config) {
   if (message.transcript) return message.transcript;
   if (!message.mediaId || message.meta?.simulated) return "";
   try {
-    const transcript = await transcribe(await downloadMedia(message.mediaId, config), config);
+    const media = await downloadMedia(message.mediaId, config);
+    // Voice minutes are capped per day (ai.js). Opus voice notes run about
+    // 2 KB a second; counted generously so the cap errs on the safe side.
+    const minutes = Math.max(0.25, media.bytes.length / 1500 / 60);
+    if (!(await sttAllowed(config, { minutes }))) {
+      console.warn("[whatsapp-bot] voice note not transcribed: daily voice cap reached");
+      return "";
+    }
+    const transcript = await transcribe(media, config);
+    if (transcript) await recordStt(config, minutes).catch(() => {});
     if (transcript) await prisma.waMessage.update({ where: { id: message.id }, data: { transcript: transcript.slice(0, 4000) } });
     return transcript || "";
   } catch (error) {
@@ -219,18 +229,29 @@ export async function processConversation(conversationId, { config = botConfig()
             // side), or far too many in a few minutes: stop, a person looks.
             result = { silent: "LOOP_GUARD", intent: "LOOP_GUARD", slots: previousSlots, handoff: "LOOP_GUARD" };
           } else {
-            understanding = await understand(combined, { now, previousSlots: publicSlots(previousSlots), config });
+            // The language model within its caps (ai.js); past a cap the
+            // rules answer alone.
+            const aiDay = new Date(now.getTime() + 2 * 3600 * 1000).toISOString().slice(0, 10);
+            const aiCalls = previousSlots._ai?.day === aiDay ? Number(previousSlots._ai.calls) || 0 : 0;
+            const gate = config.llmEnabled ? await aiAllowed(config, { conversationCalls: aiCalls, now }) : { ok: false, reason: "OFF" };
+            const turnConfig = gate.ok ? config : { ...config, llmEnabled: false };
+            let used = 0;
+            understanding = await understand(combined, { now, previousSlots: publicSlots(previousSlots), config: turnConfig, unknownStreak: previousSlots._unknown || 0 });
             result = await decide({ understanding, previousSlots, agencyName: config.agencyName, now, unknownStreak: previousSlots._unknown || 0, welcomedRecently: loop.welcomedRecently });
             result.slots._unknown = result.intent === "UNKNOWN" ? (previousSlots._unknown || 0) + 1 : 0;
             // A second bare greeting right after ours gets no new answer.
             if (result.intent === "GREETING" && loop.lastWasGreeting && !Object.keys(understanding.slots || {}).length) result.silent = "REPEAT_GREETING";
             // Natural wording by the model; prices, dates and numbers locked.
             // The agency's own information is sent exactly as staff wrote it.
-            if (!result.silent && result.reply && result.intent !== "INFO") {
-              const worded = await phraseReply({ customerText: combined, draft: result.reply, config });
+            if (!result.silent && result.reply && !["INFO", "FAQ"].includes(result.intent)) {
+              const worded = await phraseReply({ customerText: combined, draft: result.reply, config: turnConfig });
               result.reply = worded.reply;
               result.meta = { ...(result.meta || {}), wording: worded.source };
+              if (["model", "template-guard", "template-fallback"].includes(worded.source) && turnConfig.llmEnabled && turnConfig.llmReplies) used += 1;
             }
+            if (["model", "rules-fallback"].includes(understanding.source)) used += 1;
+            if (used) result.slots._ai = { day: aiDay, calls: aiCalls + used };
+            if (!gate.ok && gate.reason !== "OFF") result.meta = { ...(result.meta || {}), ai: gate.reason };
           }
         }
         await commitTurn({ conversation, pending, last, result, understanding, simulated, now });
@@ -301,7 +322,7 @@ async function loopState(conversationId, now) {
 
 // Slots without internal bookkeeping (sent to the language model).
 function publicSlots(slots) {
-  const { _unknown, lastQuote, asked, askedTimes, ...rest } = slots || {};
+  const { _unknown, _ai, lastQuote, asked, askedTimes, ...rest } = slots || {};
   return rest;
 }
 
@@ -383,7 +404,7 @@ const REASONS = {
 
 // One line for staff: what the customer asked so far.
 export function tripSummary(slots = {}) {
-  if (!slots || slots.service !== "FLIGHT") return slots?.service ? { UMRAH: "عمرة", HAJJ: "حج", VISA: "تأشيرة", SECURITY_APPROVAL: "موافقة أمنية لمصر", HOTEL: "فندق", TOUR: "برنامج سياحي" }[slots.service] || "" : "";
+  if (!slots || slots.service !== "FLIGHT") return slots?.service ? { FERRY: "باخرة", UMRAH: "عمرة", HAJJ: "حج", VISA: "تأشيرة", SECURITY_APPROVAL: "موافقة أمنية لمصر", HOTEL: "فندق", HONEYMOON: "شهر عسل", TOUR: "برنامج سياحي" }[slots.service] || "" : "";
   const parts = [];
   if (slots.origin || slots.destination) parts.push(`${slots.origin ? placeName(slots.origin) : "؟"} ← ${slots.destination ? placeName(slots.destination) : "؟"}`);
   if (slots.date) parts.push(slots.date);

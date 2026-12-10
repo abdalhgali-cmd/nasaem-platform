@@ -78,7 +78,7 @@ describe("«نسيم» dialect: routes, dates, travelers, intents", () => {
   });
 
   test("normalization: hamza, taa marbuta, Arabic digits, stretched letters", () => {
-    assert.equal(normalizeArabic("أبها ١٢/٣ جِدّة سلاااام"), "ابها 12/3 جده سلاام");
+    assert.equal(normalizeArabic("أبها ١٢/٣ جِدّة سلاااام"), "ابها 12/3 جده سلام");
   });
 
   test("a date already passed this year means next year; invalid dates are not invented", () => {

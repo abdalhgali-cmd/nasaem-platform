@@ -20,6 +20,7 @@ export function normalizeArabic(text) {
     .replace(/ئ/g, "ي")
     .replace(/[،؛؟]/g, (c) => ({ "،": ",", "؛": ";", "؟": "?" })[c])
     .replace(/(.)\1{2,}/g, "$1$1") // «سلاااام» → «سلاام»
+    .replace(/اا+/g, "ا") // «السلاام» → «السلام» (no Arabic word doubles alif)
     .toLowerCase()
     .replace(/\s+/g, " ")
     .trim();
@@ -111,7 +112,7 @@ export function findPlaces(normalized) {
 }
 
 // Common words that are one letter from a place name.
-const NOT_PLACES = new Set(["السلام", "الكلام", "الدوام", "القادم", "الماضي", "الحرمين", "البحرين"]);
+const NOT_PLACES = new Set(["السلام", "الكلام", "الدوام", "القادم", "الماضي", "الحرمين", "البحرين", "بحريه", "البحريه", "بحري", "البحري", "بحرا", "بالبحر", "بحريا", "عرسان", "العرسان"]);
 const FUZZY_INDEX = PLACE_INDEX.filter(({ name }) => name.length >= 5 && !name.includes(" ") && !/^[a-z]/.test(name));
 
 function editDistance(a, b, limit) {
@@ -317,7 +318,7 @@ function clampTravelers(n) {
 
 // Intent keywords. Order matters: the first matching group wins, so the
 // specific asks (staff, booking confirmation) come before the general ones.
-export const UMRAH_WORDS = /(عمره|العمره|عمرتين|معتمر|اعتمر|umrah)/;
+export const UMRAH_WORDS = /(عمره|العمره|عمرتين|عتمر|umrah)/;
 // The agency's own name, removed before intents are read.
 const AGE = /عمر(ه|ها|و)\s*(\d+|سنه|سنتين|شهر|شهرين)\s*(شهر|شهور|اشهر|سنه|سنين|سنوات)?/g;
 const AGENCY_NAME = /نسايم\s*(ال)?حرمين(\s*للسفر\s*والسياحه)?/g;
@@ -340,13 +341,17 @@ const NOT_A_COMPLAINT = /(ما|مافي|ما\s*في|بدون|مش)\s*مشكله|
 // Questions about the agency itself, answered from what staff wrote in
 // «معرفة نسيم» (knowledge.js). First match wins.
 const INFO_RULES = [
+  // Tabby, Tamara and paying in instalments.
+  ["installments", /(تابي|تمارا|تماره|tabby|tamara|تقسيط|بالتقسيط|اقساط|الاقساط|قسط|اقسط|نقسط|دفع\s*(ال)?اجل|بالاجل)/],
   ["cancellationPolicy", /((سياسه|شروط|نظام)\s*(ال)?(الغاء|استرداد|استرجاع|تعديل|تغيير)|(الغاء|تعديل|تغيير)\s*(ال)?(حجز|تذكره)\s*(كيف|ممكن|بكم|برسوم|رسوم|عليه)|(ممكن|لو)\s*(الغي|الغيت|اعدل|عدلت|اغير|غيرت|ابدل|بدلت)\s*(ال)?(حجز|تذكره|موعد|سفريه))/],
-  ["bookingPolicy", /(كيف\s*(احجز|الحجز|ادفع|الدفع|اقدم)|(احجز|ادفع|اقدم)\s*كيف|طريقه\s*(ال)?(حجز|دفع|تقديم)|طرق\s*(ال)?دفع|(بتقبلو|تقبلو|بتقبلوا|بقبلو)\s*(بنكك|كاش|تحويل|فوري)|خطوات\s*(ال)?(حجز|تقديم))/],
+  ["paymentMethods", /(طرق\s*(ال)?(دفع|سداد)|طريقه\s*(ال)?(دفع|سداد)|كيف\s*(ادفع|الدفع|بدفع|ندفع|اسدد)|(ادفع|بدفع|ندفع)\s*(كيف|بشنو|بي\s*شنو)|(بتقبلو|تقبلو|بتقبلوا|بقبلو|بتاخدو|بتاخدوا)\s*(بنكك|كاش|تحويل|فوري|فيزا\s*كارد|بطاقه|ماستر|دولار|ريال)|الدفع\s*(بي|ب)?\s*(بنكك|كاش|البطاقه|فوري))/],
+  ["bookingPolicy", /(كيف\s*(احجز|الحجز|اقدم|نحجز)|(احجز|اقدم)\s*كيف|طريقه\s*(ال)?(حجز|تقديم)|خطوات\s*(ال)?(حجز|تقديم))/],
   ["documents", /((ال)?مستندات|(ال)?اوراق\s*(ال)?مطلوبه|(ال)?ورق\s*(ال)?مطلوب|(ال)?مطلوبات|(محتاج|محتاجين|اجيب|نجيب)\s*(شنو|شن|ياتو)\s*(اوراق|مستندات|ورق)?)/],
   ["workingHours", /(مواعيد\s*(ال)?(عمل|دوام|شغل|مكتب)|ساعات\s*(ال)?(عمل|دوام)|(بتفتحو|بتقفلو|فاتحين|قافلين|بتفتحوا|بتقفلوا)|(ال)?دوام\s*(متين|من|لحدي|كم)|(شغالين|فاتحين)\s*(متين|لحدي|الجمعه|السبت|يوم))/],
-  ["location", /(وين\s*(مكتبكم|مكانكم|محلكم|انتو|انتم|المكتب|الوكاله|موقعكم|فرعكم)|(مكتبكم|مكانكم|محلكم|فرعكم)\s*(وين|في\s*ياتو)|عنوانكم|عنوان\s*(ال)?(مكتب|وكاله)|موقعكم|لوكيشن|location)/],
-  ["contact", /(رقمكم|ارقامكم|رقم\s*(ال)?(تلفون|تليفون|هاتف|مكتب|وكاله|واتساب)|ايميلكم|(ال)?ايميل|email|كيف\s*(اتواصل|نتواصل))/],
-  ["about", /(خدماتكم|(بتقدمو|بتقدموا|بتعملو|بتعملوا)\s*(شنو|شن|في\s*شنو)|عندكم\s*(شنو|شن)\s*(من\s*)?(خدمات)?\s*\??$|(ال)?خدمات\s*(ال)?(موجوده|متاحه|العندكم)|منو\s*(انتو|انتم)|عن\s*(ال)?وكاله)/],
+  ["location", /(وين\s*(مكتبكم|مكانكم|محلكم|انتو|انتم|المكتب|الوكاله|موقعكم|فرعكم|فروعكم)|(مكتبكم|مكانكم|محلكم|فرعكم|فروعكم)\s*(وين|في\s*ياتو)|عنوانكم|عنوان\s*(ال)?(مكتب|وكاله)|موقعكم|لوكيشن|location|(عندكم|في)\s*فروع|(ال)?فروع)/],
+  ["contact", /(رقمكم|ارقامكم|رقم\s*(ال)?(تلفون|تليفون|هاتف|مكتب|وكاله|واتساب)|ايميلكم|(ال)?ايميل|email|كيف\s*(اتواصل|نتواصل)|صفحتكم|فيسبوك|انستقرام)/],
+  ["offers", /((ال)?عروض|تخفيض|تخفيضات|(ال)?خصم|خصومات|اوفر|offers?|(في|عندكم)\s*عرض)/],
+  ["about", /(خدماتكم|(ال)?خدمات\s*(ال)?(بتقدموها|البتقدموها|التقدموها|العندكم|الموجوده|المتاحه|بتاعتكم)|(ال)?بتقدموها|بتقدمو(ا)?\s*(شنو|شن|في\s*شنو)?\s*\??$|(شنو|شن)\s*(ال)?خدمات|(بتعملو|بتعملوا|بتشتغلو|بتشتغلوا)\s*(في\s*)?(شنو|شن)|عندكم\s*(شنو|شن)\s*(من\s*)?(خدمات)?\s*\??$|منو\s*(انتو|انتم)|عن\s*(ال)?وكاله)/],
 ];
 export function infoTopic(normalized) {
   for (const [topic, pattern] of INFO_RULES) if (pattern.test(normalized)) return topic;
@@ -354,7 +359,10 @@ export function infoTopic(normalized) {
 }
 // The services «نسيم» answers from the catalog (the rest of the intents are
 // conversation moves).
-export const SERVICE_WORDS = ["FLIGHT", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "TOUR"];
+export const SERVICE_WORDS = ["FLIGHT", "FERRY", "UMRAH", "HAJJ", "VISA", "SECURITY_APPROVAL", "HOTEL", "HONEYMOON", "TOUR"];
+// By sea, not by air: «بالباخرة», «العبارة», «بحري».
+export const SEA_WORDS = /(باخره|بواخر|الباخره|البواخر|بالباخره|بابور|البابور|بالبابور|سفينه|السفينه|بالسفينه|عباره|العباره|عبارات|بالعباره|(^|\s)(ال|بال)?بحر(ي)?(\s|$)|ferry|ship)/;
+const AIR_WORDS = /(طياره|بالطياره|الطياره|طيران|(^|\s)(ال|بال)?جو(ي)?(\s|$)|flight)/;
 const FLIGHT_WORDS = /(تذكر|تذاكر|تزكر|تكت|تكيت|تيكت|طياره|طيران|flight|ticket)/;
 const TOURIST_VISA = /(فيزا|فيزه|تاشيره|visa)\s*(ال)?سياحيه/g;
 
@@ -368,8 +376,11 @@ const INTENT_RULES = [
   // name («نسائم الحرمين»), not a request for packages (staging 2026-12-09).
   ["UMRAH", UMRAH_WORDS],
   // «حج», not «حجز».
-  ["HAJJ", /((^|\s)(ال)?(حج|حجاج|حاج)(\s|$)|فريضه\s*(ال)?حج|hajj)/],
+  ["HAJJ", /((^|\s)(ال|بال|لل|و)?(حج|حجه|حجاج|حاج)(\s|$)|(^|\s)(ا|ن|ي|ت)حج(\s|$)|فريضه\s*(ال)?حج|hajj)/],
   ["VISA", /(تاشيره|التاشيره|فيزا|الفيزا|فيزه|الفيزه|visa|زياره\s*عائليه|زياره)/],
+  // A honeymoon is its own package; the sea before the air: «بالباخرة لجدة».
+  ["HONEYMOON", /(شهر\s*(ال)?عسل|honeymoon|(ال)?عرسان|للعرسان)/],
+  ["FERRY", { test: (t) => SEA_WORDS.test(t) && !AIR_WORDS.test(t) }],
   // A tourist visa is a visa, not a tour programme.
   ["TOUR", { test: (t) => /(رحل(ه|ات)\s*سياحيه|برامج?\s*سياحي(ه)?|سياحه|سياحيه|جوله|جولات|tour)/.test(t.replace(TOURIST_VISA, " ")) }],
   ["HOTEL", /(فندق|فنادق|اوتيل|اوتيلات|(^|\s)و?(ال)?سكن(\s|$)|hotel)/],
@@ -403,7 +414,7 @@ export function detectAirline(normalized) {
 }
 
 export function asksPrice(normalized) {
-  return /(سعر|اسعار|(^|\s)(بكم|بكام|كم|بي\s*كم)(\s|\?|$)|تكلفه|تكلف|قروش|فلوس|رسوم|التمن|الثمن)/.test(normalized);
+  return /(سعر|اسعار|ارخص|الارخص|اغلي|(^|\s)(بكم|بكام|كم|بي\s*كم)(\s|\?|$)|تكلفه|تكلف|قروش|فلوس|رسوم|التمن|الثمن)/.test(normalized);
 }
 
 export function wantsReturn(normalized) {
@@ -455,12 +466,18 @@ export function understandWithRules(text, now = new Date()) {
   // question; the other services are answered after it.
   const services = intents.filter((i) => SERVICE_WORDS.includes(i));
   if (services.length > 1 && services.includes("FLIGHT") && (slots.origin || slots.destination) && ["UMRAH", "VISA", "SECURITY_APPROVAL"].includes(intent)) intent = "FLIGHT";
+  // «بالطيارة ولا بالباخرة؟»: both; the flight first, the ferry after it.
+  if (SEA_WORDS.test(forIntent) && AIR_WORDS.test(forIntent)) {
+    if (!intent || intent === "GREETING") intent = "FLIGHT";
+    if (!services.includes("FLIGHT")) services.unshift("FLIGHT");
+    if (!services.includes("FERRY")) services.push("FERRY");
+  }
   // «تذاكر وفنادق»: a ticket word (or a full route) makes the flight the main
   // question; «حجز فندق» alone stays a hotel.
-  if (["HOTEL", "TOUR"].includes(intent) && (FLIGHT_WORDS.test(forIntent) || (slots.origin && slots.destination))) intent = "FLIGHT";
+  if (["HOTEL", "TOUR"].includes(intent) && !SEA_WORDS.test(forIntent) && (FLIGHT_WORDS.test(forIntent) || (slots.origin && slots.destination))) intent = "FLIGHT";
   // A hotel named inside an Umrah or Hajj question is part of the package.
   const alsoAsked = SERVICE_WORDS.includes(intent)
-    ? services.filter((i) => i !== intent && i !== "FLIGHT" && !(i === "HOTEL" && ["UMRAH", "HAJJ"].includes(intent)))
+    ? services.filter((i) => i !== intent && i !== "FLIGHT" && !(i === "HOTEL" && ["UMRAH", "HAJJ", "HONEYMOON"].includes(intent)) && !(i === "TOUR" && intent === "HONEYMOON"))
     : [];
   const topic = intent === "INFO" ? infoTopic(forIntent) : null;
   return {

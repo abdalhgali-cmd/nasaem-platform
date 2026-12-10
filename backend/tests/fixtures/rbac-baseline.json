@@ -289,5 +289,8 @@
   "GET /api/whatsapp-bot/admin/margins": ["ADMIN", "SUPER_ADMIN"],
   "POST /api/whatsapp-bot/admin/margins": ["ADMIN", "SUPER_ADMIN"],
   "PATCH /api/whatsapp-bot/admin/margins/:id": ["ADMIN", "SUPER_ADMIN"],
-  "GET /api/whatsapp-bot/admin/profit-summary": ["ADMIN", "SUPER_ADMIN"]
+  "GET /api/whatsapp-bot/admin/profit-summary": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/knowledge": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "PUT /api/whatsapp-bot/admin/knowledge": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/knowledge/history": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"]
 }

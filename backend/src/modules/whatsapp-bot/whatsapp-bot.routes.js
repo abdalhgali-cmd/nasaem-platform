@@ -21,8 +21,8 @@ import { normalizePhone } from "../../utils/phone.js";
 import { getCurrencyRateStatuses, getCurrencyRates } from "../flights/flights.service.js";
 import { botConfig, botStatus } from "./config.js";
 import { tripSummary, botIdle, ingestWebhook, processConversation, reasonLabel, scheduleConversation, setMode, staffReply } from "./bot.service.js";
-import { catalogFor, quoteFlight } from "./pricing.service.js";
-import { INFO_MAX_LENGTH, INFO_TOPICS, SERVICE_CATEGORIES, getKnowledge, saveKnowledge } from "./knowledge.js";
+import { catalogFor, ferrySailings, quoteFlight } from "./pricing.service.js";
+import { INFO_MAX_LENGTH, INFO_TOPICS, KnowledgeConflict, LIMITS, SERVICES, SERVICE_CATEGORIES, getKnowledge, offerIsValid, saveKnowledge } from "./knowledge.js";
 import { isKnownPlace } from "./dialect.js";
 import { PASSENGER_TYPES, compareFares } from "./fare-quote.js";
 import { INGEST_MAX_AGE_DAYS, ingestFares, reviewOutliers } from "./fare-store.js";
@@ -371,22 +371,23 @@ router.get("/admin/profit-summary", requireRole(...MANAGERS), async (req, res, n
 });
 
 // «معرفة نسيم»: everything «نسيم» may tell a customer, in one place. Prices
-// and services stay in their own admin pages (services, visas, fares, rates,
-// margins); this shows what «نسيم» reads from them and edits the agency's
-// information and policies, which «نسيم» quotes word for word.
+// and services stay in their own admin pages (services, visas, ferries,
+// fares, rates, margins); this shows what «نسيم» reads from them and edits
+// the rest (knowledge.js), which «نسيم» quotes word for word.
 const KNOWLEDGE_SERVICES = [
-  { key: "UMRAH", title: "العمرة", editPath: "/admin/services", source: "SERVICE" },
-  { key: "HAJJ", title: "الحج", editPath: "/admin/services", source: "SERVICE" },
-  { key: "VISA", title: "التأشيرات", editPath: "/admin/visas", source: "VISA_TYPE" },
-  { key: "SECURITY_APPROVAL", title: "الموافقة الأمنية لمصر", editPath: "/admin/visas", source: "VISA_TYPE" },
-  { key: "HOTEL", title: "الفنادق", editPath: "/admin/services", source: "SERVICE" },
-  { key: "TOUR", title: "البرامج السياحية", editPath: "/admin/services", source: "SERVICE" },
+  { key: "UMRAH", title: "العمرة", editPath: "/admin/services" },
+  { key: "HAJJ", title: "الحج", editPath: "/admin/services" },
+  { key: "VISA", title: "التأشيرات", editPath: "/admin/visas" },
+  { key: "SECURITY_APPROVAL", title: "الموافقة الأمنية لمصر", editPath: "/admin/visas" },
+  { key: "HOTEL", title: "الفنادق", editPath: "/admin/services" },
+  { key: "HONEYMOON", title: "شهر العسل", editPath: "/admin/services" },
+  { key: "TOUR", title: "البرامج السياحية", editPath: "/admin/services" },
 ];
 router.get("/admin/knowledge", requireRole(...STAFF), async (req, res, next) => {
   try {
     const now = new Date();
     const freshSince = new Date(now.getTime() - botConfig().fareMaxAgeHours * 3600 * 1000);
-    const [services, knowledge, rates, fares, freshFares, margins] = await Promise.all([
+    const [services, sailings, knowledge, rates, fares, freshFares, margins] = await Promise.all([
       Promise.all(KNOWLEDGE_SERVICES.map(async (service) => {
         const items = await catalogFor(service.key);
         return {
@@ -395,35 +396,77 @@ router.get("/admin/knowledge", requireRole(...STAFF), async (req, res, next) => 
           items: items.map(({ id, code, name, mode, unitPrice, currency, unitPriceSdg, priceUnit }) => ({ id, code, name, mode, unitPrice, currency, unitPriceSdg, priceUnit })),
         };
       })),
+      ferrySailings({ now }),
       getKnowledge(),
       getCurrencyRateStatuses(),
       prisma.supplierFare.aggregate({ _max: { observedAt: true }, _count: { _all: true } }),
       prisma.supplierFare.count({ where: { observedAt: { gte: freshSince }, available: true, reviewStatus: { in: ["ACTIVE", "APPROVED"] } } }),
       prisma.botMarginRule.count({ where: { active: true } }),
     ]);
-    const canEdit = MANAGERS.includes(req.user.role);
     res.json({
       success: true,
       data: {
         services,
+        ferries: { editPath: "/admin-dashboard.html", upcoming: sailings },
         flights: { faresTotal: fares._count._all, freshFares, lastObservedAt: fares._max.observedAt, activeMarginRules: margins, rates },
-        info: { topics: INFO_TOPICS, values: knowledge.info, updatedAt: knowledge.updatedAt, maxLength: INFO_MAX_LENGTH },
-        canEdit,
+        offered: SERVICES.map((s) => ({ ...s, enabled: knowledge.services[s.key] })),
+        info: { topics: INFO_TOPICS, values: knowledge.info, maxLength: INFO_MAX_LENGTH },
+        branches: knowledge.branches,
+        offers: knowledge.offers.map((o) => ({ ...o, validNow: offerIsValid(o, now) })),
+        faqs: knowledge.faqs,
+        limits: LIMITS,
+        version: knowledge.version,
+        updatedAt: knowledge.updatedAt,
+        canEdit: MANAGERS.includes(req.user.role),
       },
     });
   } catch (error) { next(error); }
 });
 
-const KnowledgeBody = z.object(Object.fromEntries(INFO_TOPICS.map((t) => [t.key, z.string().max(INFO_MAX_LENGTH).optional()]))).strict();
-router.put("/admin/knowledge/info", requireRole(...MANAGERS), async (req, res, next) => {
+const shortText = (max) => z.string().trim().max(max);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional();
+const KnowledgeBody = z.object({
+  version: z.number().int().min(0),
+  info: z.object(Object.fromEntries(INFO_TOPICS.map((t) => [t.key, shortText(INFO_MAX_LENGTH).optional()]))).strict().optional(),
+  services: z.object(Object.fromEntries(SERVICES.map((s) => [s.key, z.boolean().optional()]))).strict().optional(),
+  branches: z.array(z.object({
+    id: z.string().max(40).optional(), name: shortText(80).min(1), city: shortText(60).optional(), address: shortText(300).optional(), hours: shortText(200).optional(),
+    phone: shortText(40).optional(), whatsapp: shortText(40).optional(), mapUrl: z.union([z.literal(""), z.string().trim().url().startsWith("https://").max(500)]).optional(), active: z.boolean().optional(),
+  }).strict()).max(LIMITS.branches).optional(),
+  offers: z.array(z.object({
+    id: z.string().max(40).optional(), service: z.enum([...SERVICES.map((s) => s.key), "OTHER"]), title: shortText(120).min(1), details: shortText(600).optional(),
+    price: z.number().min(0).max(1_000_000_000).nullable().optional(), currency: z.enum(["SDG", "SAR", "USD", "AED", "OMR", "EGP"]).optional(),
+    terms: shortText(600).optional(), validFrom: day, validUntil: day, active: z.boolean().optional(),
+  }).strict().refine((o) => !o.validFrom || !o.validUntil || o.validFrom <= o.validUntil, { message: "validUntil before validFrom" })).max(LIMITS.offers).optional(),
+  faqs: z.array(z.object({
+    id: z.string().max(40).optional(), question: shortText(200).min(1), answer: shortText(INFO_MAX_LENGTH).min(1),
+    keywords: z.array(shortText(60).min(3)).min(1).max(10), active: z.boolean().optional(),
+  }).strict()).max(LIMITS.faqs).optional(),
+}).strict();
+
+router.put("/admin/knowledge", requireRole(...MANAGERS), async (req, res, next) => {
   try {
     const parsed = KnowledgeBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صالحة" });
-    const before = await getKnowledge();
-    const saved = await saveKnowledge({ ...before.info, ...parsed.data });
-    const changed = INFO_TOPICS.map((t) => t.key).filter((key) => before.info[key] !== saved.info[key]);
-    await logActivity({ userId: req.user.id, action: "WHATSAPP_KNOWLEDGE_UPDATE", entity: "Setting", entityId: "whatsapp_bot_knowledge", oldValue: { changed }, newValue: { changed }, req });
-    res.json({ success: true, data: { values: saved.info, updatedAt: saved.updatedAt } });
+    if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صالحة", errors: parsed.error.issues.slice(0, 5).map((i) => ({ path: i.path.join("."), message: i.message })) });
+    const { version, ...changes } = parsed.data;
+    let saved;
+    try {
+      saved = await saveKnowledge(changes, { expectedVersion: version });
+    } catch (error) {
+      if (error instanceof KnowledgeConflict) return res.status(409).json({ success: false, message: "عدّل موظف آخر المعرفة قبلك. حدّث الصفحة وأعد التعديل.", version: error.version });
+      throw error;
+    }
+    if (saved.changed.length) await logActivity({ userId: req.user.id, action: "WHATSAPP_KNOWLEDGE_UPDATE", entity: "Setting", entityId: "whatsapp_bot_knowledge", newValue: { changed: saved.changed, version: saved.knowledge.version }, req });
+    res.json({ success: true, data: { version: saved.knowledge.version, changed: saved.changed, updatedAt: saved.knowledge.updatedAt } });
+  } catch (error) { next(error); }
+});
+
+// Who changed what, newest first (the sections, not the text).
+router.get("/admin/knowledge/history", requireRole(...STAFF), async (req, res, next) => {
+  try {
+    const logs = await prisma.activityLog.findMany({ where: { action: "WHATSAPP_KNOWLEDGE_UPDATE" }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, userId: true, createdAt: true, newValue: true } });
+    const names = await staffNames(logs.map((l) => l.userId));
+    res.json({ success: true, data: logs.map((l) => ({ id: l.id, at: l.createdAt, by: names.get(l.userId) || null, changed: l.newValue?.changed || [], version: l.newValue?.version ?? null })) });
   } catch (error) { next(error); }
 });
 

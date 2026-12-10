@@ -3,6 +3,7 @@
 // is ever returned by an API: botStatus() reports only booleans.
 import { isProductionDeployment } from "../../config/deployment.js";
 import { normalizePhone } from "../../utils/phone.js";
+import { DEFAULT_MODELS } from "./ai.js";
 
 const int = (value, fallback, min = 0) => {
   const n = Number(value);
@@ -23,6 +24,37 @@ const secretValue = (...values) => {
   }
   return "";
 };
+
+const num = (value, fallback, min = 0) => {
+  const n = Number(value);
+  return value !== undefined && value !== "" && Number.isFinite(n) && n >= min ? n : fallback;
+};
+
+function aiSettings(env) {
+  const chosen = String(env.WHATSAPP_BOT_AI_PROVIDER || "").toLowerCase();
+  const anthropicKey = secretValue(env.ANTHROPIC_API_KEY, env.ANTHROPIC_AUTH_TOKEN);
+  const openaiKey = secretValue(env.OPENAI_API_KEY);
+  const provider = chosen === "openai" ? "openai" : chosen === "anthropic" || (!chosen && anthropicKey) ? "anthropic" : "";
+  const hasKey = provider === "openai" ? Boolean(openaiKey) : provider === "anthropic" ? Boolean(anthropicKey) : false;
+  const defaults = DEFAULT_MODELS[provider] || DEFAULT_MODELS.anthropic;
+  let prices = {};
+  try { prices = env.WHATSAPP_BOT_AI_PRICES ? JSON.parse(env.WHATSAPP_BOT_AI_PRICES) : {}; } catch { prices = {}; }
+  return {
+    aiProvider: provider || null,
+    llmEnabled: hasKey && String(env.WHATSAPP_BOT_LLM || "true").toLowerCase() !== "false",
+    // Economy model for every message; the strong one only for hard ones.
+    llmModel: env.WHATSAPP_BOT_MODEL || defaults.economy,
+    llmStrongModel: env.WHATSAPP_BOT_MODEL_STRONG || defaults.strong,
+    openaiKey: provider === "openai" ? openaiKey : "",
+    openaiBaseUrl: (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/$/, ""),
+    openaiReasoning: env.WHATSAPP_BOT_OPENAI_REASONING ?? "low",
+    aiPrices: prices && typeof prices === "object" ? prices : {},
+    // Spending caps (USD). Past one, «نسيم» answers with the rules alone.
+    aiDailyBudgetUsd: num(env.WHATSAPP_BOT_AI_DAILY_BUDGET_USD, 2),
+    aiMonthlyBudgetUsd: num(env.WHATSAPP_BOT_AI_MONTHLY_BUDGET_USD, 30),
+    aiMaxCallsPerConversationDay: int(env.WHATSAPP_BOT_AI_MAX_CALLS_PER_CONVERSATION_DAY, 40),
+  };
+}
 
 export function botConfig(env = process.env) {
   const allowList = String(env.WHATSAPP_BOT_ALLOWED_NUMBERS || "")
@@ -45,9 +77,12 @@ export function botConfig(env = process.env) {
     graphVersion: env.WHATSAPP_GRAPH_VERSION || "v21.0",
     graphBaseUrl: (env.WHATSAPP_GRAPH_BASE_URL || "https://graph.facebook.com").replace(/\/$/, ""),
     ingestToken: env.FARE_INGEST_TOKEN || "",
-    // Claude (dialect understanding). Optional: without a key the rules run.
-    llmEnabled: Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) && String(env.WHATSAPP_BOT_LLM || "true").toLowerCase() !== "false",
-    llmModel: env.WHATSAPP_BOT_MODEL || "claude-opus-5-5",
+    // Language model (dialect understanding and reply wording), see ai.js.
+    // Anthropic when its key is set, OpenAI only when chosen explicitly
+    // (WHATSAPP_BOT_AI_PROVIDER=openai + OPENAI_API_KEY): an OpenAI key set for
+    // voice alone never turns on a second paid service. Optional: without a
+    // provider the rules run.
+    ...aiSettings(env),
     // The model also words the replies (facts locked, see nlu.js phraseReply).
     llmReplies: String(env.WHATSAPP_BOT_LLM_REPLIES || "true").toLowerCase() !== "false",
     llmTimeoutMs: int(env.WHATSAPP_BOT_LLM_TIMEOUT_MS, 20000, 1000),
@@ -63,6 +98,8 @@ export function botConfig(env = process.env) {
     sttKey: secretValue(env.WHATSAPP_BOT_STT_KEY, String(env.WHATSAPP_BOT_STT || "").toLowerCase() === "openai" ? env.OPENAI_API_KEY : ""),
     sttModel: env.WHATSAPP_BOT_STT_MODEL || "gpt-transcribe",
     sttPrompt: env.WHATSAPP_BOT_STT_PROMPT || "",
+    // Daily cap on transcribed voice minutes (cost ≈ minutes × $0.0045).
+    sttDailyMinutes: num(env.WHATSAPP_BOT_STT_DAILY_MINUTES, 60),
     // Fares older than this are never quoted (the monitors run on the office
     // computer; when it is off, prices go stale and staff answer instead).
     fareMaxAgeHours: int(env.WHATSAPP_BOT_FARE_MAX_AGE_HOURS, 24, 1),
@@ -102,7 +139,10 @@ export function botStatus(config = botConfig()) {
     sendingConfigured: canSend(config),
     webhookVerifyConfigured: Boolean(config.verifyToken),
     signatureCheckConfigured: Boolean(config.appSecret),
-    languageModel: config.llmEnabled ? config.llmModel : null,
+    languageModel: config.llmEnabled ? `${config.aiProvider}: ${config.llmModel} / ${config.llmStrongModel}` : null,
+    aiDailyBudgetUsd: config.aiDailyBudgetUsd,
+    aiMonthlyBudgetUsd: config.aiMonthlyBudgetUsd,
+    sttDailyMinutes: config.sttDailyMinutes,
     voiceTranscription: Boolean(config.sttUrl),
     fareIngestConfigured: Boolean(config.ingestToken),
     fareMaxAgeHours: config.fareMaxAgeHours,

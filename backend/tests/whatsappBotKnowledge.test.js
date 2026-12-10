@@ -58,7 +58,8 @@ describe("«نسيم» understands the agency's other services and information q
     ["وين مكتبكم", "INFO", "location"],
     ["رقمكم كم", "INFO", "contact"],
     ["الأوراق المطلوبة للعمرة شنو", "INFO", "documents"],
-    ["كيف أدفع", "INFO", "bookingPolicy"],
+    ["كيف أدفع", "INFO", "paymentMethods"],
+    ["كيف احجز", "INFO", "bookingPolicy"],
     ["سياسة الاسترداد شنو", "INFO", "cancellationPolicy"],
     ["لو غيرت الحجز في رسوم؟", "INFO", "cancellationPolicy"],
     ["عندكم شنو؟", "INFO", "about"],
@@ -127,16 +128,21 @@ describe("«معرفة نسيم» in conversations and in the admin panel", () =
     assert.equal(c.needsAttention, true);
   });
 
+  const put = async (client, body) => {
+    const version = (await admin.get("/api/whatsapp-bot/admin/knowledge").expect(200)).body.data.version;
+    return client.put("/api/whatsapp-bot/admin/knowledge").send({ version, ...body });
+  };
+
   test("a manager writes the working hours; «نسيم» answers with exactly that text; an employee may read but not edit", async () => {
     const hours = "السبت إلى الخميس: 9 صباحاً حتى 9 مساءً\nالجمعة: بعد الصلاة حتى 9 مساءً";
-    await employee.put("/api/whatsapp-bot/admin/knowledge/info").send({ workingHours: "x" }).expect(403);
-    await admin.put("/api/whatsapp-bot/admin/knowledge/info").send({ unknownTopic: "x" }).expect(400);
-    await admin.put("/api/whatsapp-bot/admin/knowledge/info").send({ workingHours: "x".repeat(1501) }).expect(400);
-    const put = await admin.put("/api/whatsapp-bot/admin/knowledge/info").send({ workingHours: `  ${hours}  ` }).expect(200);
-    assert.equal(put.body.data.values.workingHours, hours);
-    assert.equal(put.body.data.values.location, "", "topics not sent stay as they were");
+    (await put(employee, { info: { workingHours: "x" } })).status === 403 || assert.fail("employee may not edit");
+    assert.equal((await put(admin, { info: { unknownTopic: "x" } })).status, 400);
+    assert.equal((await put(admin, { info: { workingHours: "x".repeat(1501) } })).status, 400);
+    const saved = await put(admin, { info: { workingHours: `  ${hours}  ` } });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(saved.body.data.changed, ["workingHours"]);
     const log = await prisma.activityLog.findFirst({ where: { action: "WHATSAPP_KNOWLEDGE_UPDATE" }, orderBy: { createdAt: "desc" } });
-    assert.ok(log, "the change is in the activity log");
+    assert.deepEqual(log.newValue.changed, ["workingHours"], "the change is in the activity log");
 
     const reply = await say("متين فاتحين؟");
     assert.equal(reply, `🕘 مواعيد العمل\n${hours}`);
@@ -145,7 +151,90 @@ describe("«معرفة نسيم» in conversations and in the admin panel", () =
     const view = await employee.get("/api/whatsapp-bot/admin/knowledge").expect(200);
     assert.equal(view.body.data.canEdit, false);
     assert.equal(view.body.data.info.values.workingHours, hours);
+    assert.equal(view.body.data.info.values.location, "", "topics not sent stay as they were");
     assert.equal((await admin.get("/api/whatsapp-bot/admin/knowledge").expect(200)).body.data.canEdit, true);
+    const history = await employee.get("/api/whatsapp-bot/admin/knowledge/history").expect(200);
+    assert.deepEqual(history.body.data[0].changed, ["workingHours"]);
+    assert.ok(history.body.data[0].by, "who changed it");
+  });
+
+  test("two staff editing at once: the second save, made on an older copy, is refused", async () => {
+    const { version } = (await admin.get("/api/whatsapp-bot/admin/knowledge").expect(200)).body.data;
+    await admin.put("/api/whatsapp-bot/admin/knowledge").send({ version, info: { about: "أ" } }).expect(200);
+    const late = await admin.put("/api/whatsapp-bot/admin/knowledge").send({ version, info: { about: "ب" } });
+    assert.equal(late.status, 409);
+    assert.equal((await admin.get("/api/whatsapp-bot/admin/knowledge")).body.data.info.values.about, "أ");
+  });
+
+  test("«شنو الخدمات البتقدموها»: the services staff left on, with their own words", async () => {
+    await put(admin, { info: { about: "وكالة سفر وسياحة في بورتسودان منذ 2010." }, services: { HAJJ: false } }).then((r) => assert.equal(r.status, 200));
+    const reply = await say("شنو الخدمات البتقدموها");
+    assert.match(reply, /وكالة سفر وسياحة في بورتسودان منذ 2010\./);
+    for (const s of ["تذاكر الطيران", "تذاكر البواخر", "العمرة", "التأشيرات", "الموافقة الأمنية لمصر", "حجز الفنادق", "شهر العسل", "البرامج السياحية"]) assert.match(reply, new RegExp(s));
+    assert.doesNotMatch(reply, /الحج\n|🕋 الحج/, "a service switched off is not offered");
+    assert.equal(await say("عايز اعرف عن الحج"), TEXT.serviceDisabled("🕋 الحج"));
+    assert.equal((await conversation()).mode, "BOT");
+  });
+
+  test("branches, payment methods and Tabby/Tamara from the knowledge base; nothing written → staff", async () => {
+    assert.equal(await say("في تابي ولا تمارا؟"), TEXT.infoMissing);
+    await prisma.waConversation.deleteMany({});
+    await put(admin, {
+      info: { paymentMethods: "تحويل بنكك أو كاش في المكتب.", installments: "التقسيط عبر تابي وتمارا لحجوزات العمرة فوق 1,000 ريال، 4 دفعات بدون فوائد." },
+      branches: [
+        { name: "فرع بورتسودان", city: "بورتسودان", address: "السوق الكبير، جوار البنك الأهلي", hours: "9 ص – 9 م", phone: "0912000000", mapUrl: "https://maps.example.com/ps" },
+        { name: "فرع مغلق", address: "قديم", active: false },
+      ],
+    }).then((r) => assert.equal(r.status, 200));
+    assert.equal(await say("في تابي ولا تمارا؟"), "🧾 التقسيط (تابي وتمارا)\nالتقسيط عبر تابي وتمارا لحجوزات العمرة فوق 1,000 ريال، 4 دفعات بدون فوائد.");
+    assert.equal(await say("كيف ادفع؟ بتقبلو بنكك؟"), "💳 طرق الدفع\nتحويل بنكك أو كاش في المكتب.");
+    const where = await say("وين فروعكم");
+    assert.match(where, /📍 فرع بورتسودان \(بورتسودان\): السوق الكبير، جوار البنك الأهلي\nhttps:\/\/maps\.example\.com\/ps/);
+    assert.doesNotMatch(where, /فرع مغلق/, "an inactive branch is not shown");
+    assert.match(await say("رقمكم كم"), /☎️ فرع بورتسودان: 0912000000/);
+    assert.match(await say("مواعيد الدوام"), /🕘 فرع بورتسودان: 9 ص – 9 م/);
+  });
+
+  test("offers: shown only inside their validity, with the service and on «في عروض؟»", async () => {
+    const day = (offset) => new Date(Date.now() + 2 * 3600_000 + offset * 86400_000).toISOString().slice(0, 10);
+    await prisma.service.create({ data: { code: "HOTEL-NASEEM-E2E", name: "فندق مكة الاختباري", category: "hotel", basePrice: 300, currency: "SAR", pricingMode: "FIXED", priceUnit: "PER_REQUEST", sortOrder: -1000, active: true } });
+    await put(admin, { offers: [
+      { service: "HOTEL", title: "عرض الفنادق الشتوي", price: 250, currency: "SAR", terms: "لليلتين أو أكثر", validFrom: day(-1), validUntil: day(10) },
+      { service: "HOTEL", title: "عرض انتهى", price: 100, currency: "SAR", validUntil: day(-1) },
+      { service: "UMRAH", title: "عرض لم يبدأ", validFrom: day(5) },
+      { service: "TOUR", title: "عرض موقوف", active: false },
+    ] }).then((r) => assert.equal(r.status, 200));
+    const hotel = await say("عايز فندق في مكة");
+    assert.match(hotel, /• فندق مكة الاختباري: 300 SAR[\s\S]*🎁 عروض سارية:\n• عرض الفنادق الشتوي: 250 SAR \(حتى \d{4}-\d{2}-\d{2}\)\n  الشروط: لليلتين أو أكثر/);
+    assert.doesNotMatch(hotel, /عرض انتهى/);
+    const all = await say("في عروض الايام دي؟");
+    assert.match(all, /عرض الفنادق الشتوي/);
+    for (const hidden of ["عرض انتهى", "عرض لم يبدأ", "عرض موقوف"]) assert.doesNotMatch(all, new RegExp(hidden));
+    const bad = await put(admin, { offers: [{ service: "HOTEL", title: "خطأ", validFrom: day(5), validUntil: day(1) }] });
+    assert.equal(bad.status, 400, "an offer ending before it starts is refused");
+  });
+
+  test("FAQ: staff's answer for their key phrase, word for word", async () => {
+    await put(admin, { faqs: [{ question: "هل العمرة تشمل السكن؟", answer: "نعم، كل باقات العمرة تشمل السكن والمواصلات.", keywords: ["تشمل السكن", "فيها سكن"] }] }).then((r) => assert.equal(r.status, 200));
+    assert.equal(await say("العمرة دي فيها سكن ولا لا؟"), "❓ هل العمرة تشمل السكن؟\nنعم، كل باقات العمرة تشمل السكن والمواصلات.");
+    assert.equal((await put(admin, { faqs: [{ question: "س", answer: "ج", keywords: ["ك"] }] })).status, 400, "a key phrase needs 3 letters");
+  });
+
+  test("ferries: sea, not air; sailings from the timetable; a honeymoon package found by its name", async () => {
+    const operator = await prisma.ferryOperator.create({ data: { name: "باخرة نسيم الاختبارية", active: true } });
+    const when = new Date(Date.now() + 5 * 86400_000);
+    await prisma.ferrySchedule.create({ data: { operatorId: operator.id, origin: "سواكن", destination: "جدة", travelDate: new Date(`${when.toISOString().slice(0, 10)}T00:00:00Z`), departureTime: "18:00", basePrice: 450, currency: "SAR", active: true } });
+    const honey = await prisma.service.upsert({ where: { code: "HONEY-NASEEM-E2E" }, update: { active: true }, create: { code: "HONEY-NASEEM-E2E", name: "باقة شهر العسل في ماليزيا", category: "package", basePrice: 0, currency: "SDG", pricingMode: "MANUAL", priceUnit: "PER_REQUEST", sortOrder: -1000, active: true } });
+    try {
+      const sea = await say("عايز اسافر من سواكن لجدة بالباخرة");
+      assert.match(sea, /🚢 رحلات البواخر القادمة\n• باخرة نسيم الاختبارية: سواكن ← جدة — .* 18:00: 450 SAR/);
+      assert.match(sea, /التوفر والمقاعد يؤكدها الموظف/);
+      assert.doesNotMatch(sea, /تاركو|بدر|✈️/, "not a flight answer");
+      assert.match(await say("عايز باقة شهر العسل"), /💍 باقات شهر العسل\n• باقة شهر العسل في ماليزيا: السعر يحدده الموظف/);
+    } finally {
+      await prisma.ferryOperator.delete({ where: { id: operator.id } });
+      await prisma.service.delete({ where: { id: honey.id } });
+    }
   });
 
   test("Hajj, hotels and tours come from the service catalog by category; an empty one goes to staff", async () => {

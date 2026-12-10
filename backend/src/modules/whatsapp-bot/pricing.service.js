@@ -10,7 +10,8 @@ import prisma from "../../config/database.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 import { computeSdgSnapshot } from "../finance/fx-snapshot.js";
-import { SERVICE_CATEGORIES } from "./knowledge.js";
+import { SERVICE_CATEGORIES, SERVICE_NAME_MATCH } from "./knowledge.js";
+import { normalizeArabic } from "./dialect.js";
 import { EGYPT_CLEARANCE_CODE } from "../egypt-clearance/egypt-clearance-variants.js";
 import { quoteFare } from "./fare-quote.js";
 import { botConfig } from "./config.js";
@@ -130,7 +131,8 @@ export async function catalogFor(intent, { entryMode = null } = {}) {
   // Umrah, Hajj, hotels and tour programmes: the service catalog, by the
   // categories staff give them (knowledge.js).
   if (SERVICE_CATEGORIES[intent]) {
-    const items = await prisma.service.findMany({ where: { active: true, category: { in: [...SERVICE_CATEGORIES[intent]] } }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: SELECT, take: 10 });
+    const byName = (SERVICE_NAME_MATCH[intent] || []).map((text) => ({ name: { contains: text, mode: "insensitive" } }));
+    const items = await prisma.service.findMany({ where: { active: true, OR: [{ category: { in: [...SERVICE_CATEGORIES[intent]] } }, ...byName] }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], select: SELECT, take: 10 });
     return items.map((item) => priced(item, rates));
   }
   if (intent === "SECURITY_APPROVAL") {
@@ -148,4 +150,35 @@ export async function catalogFor(intent, { entryMode = null } = {}) {
     return items.map((item) => priced(item, rates));
   }
   return [];
+}
+
+// Upcoming ferry sailings (admin «البواخر»), the ones whose ports the
+// customer named first. Prices are the schedule's own, with the SDG
+// equivalent at today's rate; nothing is inferred.
+export async function ferrySailings({ text = "", now = new Date(), days = 60, from = null } = {}) {
+  const todayIso = new Date(now.getTime() + 2 * 3600 * 1000).toISOString().slice(0, 10);
+  const today = new Date(`${from && from > todayIso ? from : todayIso}T00:00:00Z`);
+  const until = new Date(today); until.setUTCDate(until.getUTCDate() + days);
+  const [rows, rates] = await Promise.all([
+    prisma.ferrySchedule.findMany({
+      where: { active: true, travelDate: { gte: today, lte: until }, operator: { active: true } },
+      orderBy: [{ travelDate: "asc" }, { sortOrder: "asc" }], take: 40,
+      select: { id: true, origin: true, destination: true, travelDate: true, departureTime: true, basePrice: true, currency: true, operator: { select: { name: true } } },
+    }),
+    getCurrencyRates(),
+  ]);
+  const said = normalizeArabic(text);
+  const named = (port) => {
+    const p = normalizeArabic(port).replace(/^ال/, "");
+    return p.length >= 3 && said.includes(p);
+  };
+  const matching = rows.filter((r) => named(r.origin) || named(r.destination));
+  const both = matching.filter((r) => named(r.origin) && named(r.destination));
+  const list = (both.length ? both : matching.length ? matching : rows).slice(0, 5);
+  return list.map((r) => ({
+    id: r.id, operator: r.operator.name, origin: r.origin, destination: r.destination,
+    date: r.travelDate.toISOString().slice(0, 10), time: r.departureTime || null,
+    price: Number(r.basePrice), currency: r.currency,
+    priceSdg: r.currency === "SDG" ? Number(r.basePrice) : computeSdgSnapshot(r.currency, Number(r.basePrice), rates).amountSdg,
+  }));
 }
