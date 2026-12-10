@@ -65,6 +65,21 @@ export async function inspectAdmin(db = prisma, env = process.env) {
   return { user, report };
 }
 
+// Read-only, logged once when a non-production server starts, so the
+// account's state can be read from the deploy logs without a shell on the
+// service. Yes/no and role/status only: no password, hash or token.
+export async function logAdminCheck({ db = prisma, env = process.env, log = console.log } = {}) {
+  if (isProductionDeployment(env)) return null;
+  try {
+    const { report } = await inspectAdmin(db, env);
+    log(`[admin-account] check ${JSON.stringify(report)}`);
+    return report;
+  } catch (error) {
+    log(`[admin-account] check failed: ${error?.constructor?.name || "Error"}`);
+    return null;
+  }
+}
+
 export async function applyAdmin(db = prisma, env = process.env) {
   const seed = String(env.SEED_ADMIN_PASSWORD || "");
   if (seed.length < MIN_PASSWORD_LENGTH) return { error: "SEED_PASSWORD_MISSING_OR_SHORT" };

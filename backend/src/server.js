@@ -8,6 +8,7 @@ import { startTravelReminderWorker } from "./modules/egypt-clearance/travel-remi
 import prisma from "./config/database.js";
 import { startServer } from "./startup.js";
 import { startBotWorkers } from "./modules/whatsapp-bot/bot.service.js";
+import { logAdminCheck } from "./scripts/admin-account.js";
 
 const port = Number(process.env.PORT) || 5000;
 const positive = (value, fallback) => (Number.isInteger(Number(value)) && Number(value) > 0 ? Number(value) : fallback);
@@ -36,6 +37,8 @@ try {
     },
   });
   console.log(`Nasaem Platform API running on port ${port}`);
+  // Staging/development only: is the seeded super admin there and usable?
+  if (process.env.NODE_ENV !== "test") void logAdminCheck();
 } catch (error) {
   console.error(`[startup] ${error.message}`);
   await prisma.$disconnect().catch(() => {});

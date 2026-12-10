@@ -17,7 +17,7 @@ import { createNotification } from "../../utils/notifications.js";
 import { normalizePhone } from "../../utils/phone.js";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
 import { botConfig, botStatus, mayAnswer, canSend, secretsReport } from "./config.js";
-import { understand } from "./nlu.js";
+import { phraseReply, understand } from "./nlu.js";
 import { normalizeArabic, placeName } from "./dialect.js";
 import { decide, TEXT } from "./dialog.js";
 import { checkSendingAccess, downloadMedia, markRead, sendText, transcribe } from "./transport.js";
@@ -214,8 +214,9 @@ export async function processConversation(conversationId, { config = botConfig()
           if (automatic) {
             // Stored for staff, never answered.
             result = { silent: automatic, intent: "AUTO_REPLY", slots: previousSlots };
-          } else if (loop.burst >= LOOP_MAX_REPLIES) {
-            // Too many bot replies in a few minutes: stop and let a person look.
+          } else if (loop.looping) {
+            // Repeated replies back and forth (an auto-responder on the other
+            // side), or far too many in a few minutes: stop, a person looks.
             result = { silent: "LOOP_GUARD", intent: "LOOP_GUARD", slots: previousSlots, handoff: "LOOP_GUARD" };
           } else {
             understanding = await understand(combined, { now, previousSlots: publicSlots(previousSlots), config });
@@ -223,6 +224,12 @@ export async function processConversation(conversationId, { config = botConfig()
             result.slots._unknown = result.intent === "UNKNOWN" ? (previousSlots._unknown || 0) + 1 : 0;
             // A second bare greeting right after ours gets no new answer.
             if (result.intent === "GREETING" && loop.lastWasGreeting && !Object.keys(understanding.slots || {}).length) result.silent = "REPEAT_GREETING";
+            // Natural wording by the model; prices, dates and numbers locked.
+            if (!result.silent && result.reply) {
+              const worded = await phraseReply({ customerText: combined, draft: result.reply, config });
+              result.reply = worded.reply;
+              result.meta = { ...(result.meta || {}), wording: worded.source };
+            }
           }
         }
         await commitTurn({ conversation, pending, last, result, understanding, simulated, now });
@@ -243,7 +250,11 @@ export async function processConversation(conversationId, { config = botConfig()
 // away message, or our reply echoed back, must not start a reply loop.
 const AUTO_REPLY = /(رساله\s*تلقائيه|رد\s*تلقائي|رد\s*الي|automatic\s*reply|auto[\s-]?reply|out\s*of\s*office|away\s*message|شكرا\s*(لتواصلك|علي\s*تواصلك|لتواصلكم|لرسالتك)|thank\s*you\s*for\s*(contacting|your\s*message|reaching)|we\s*will\s*(get\s*back|reply|respond)|سنرد\s*عليك|سيتم\s*الرد|سنقوم\s*بالرد|سوف\s*نرد|خارج\s*اوقات\s*العمل|نحن\s*غير\s*متاحين)/;
 const LOOP_WINDOW_MS = 10 * 60 * 1000;
-const LOOP_MAX_REPLIES = 6;
+// A loop repeats itself: 6+ bot replies in the window with only one or two
+// different texts on either side. A real customer asking new things in a
+// long chat is never stopped for the count alone, up to a hard ceiling.
+const LOOP_MIN_REPLIES = 6;
+const LOOP_HARD_CEILING = 20;
 const WELCOME_MEMORY_MS = 6 * 3600 * 1000;
 
 export function looksAutomatic(text, recentBotBodies = []) {
@@ -268,9 +279,20 @@ async function loopState(conversationId, now) {
     orderBy: { createdAt: "desc" }, take: 30, select: { body: true, intent: true, createdAt: true },
   });
   const inWindow = recent.filter((m) => now.getTime() - m.createdAt.getTime() < LOOP_WINDOW_MS);
+  let looping = inWindow.length >= LOOP_HARD_CEILING;
+  if (!looping && inWindow.length >= LOOP_MIN_REPLIES) {
+    const inbound = await prisma.waMessage.findMany({
+      where: { conversationId, direction: "INBOUND", createdAt: { gte: new Date(now.getTime() - LOOP_WINDOW_MS) } },
+      orderBy: { createdAt: "desc" }, take: LOOP_MIN_REPLIES, select: { body: true, transcript: true },
+    });
+    const distinct = (texts) => new Set(texts.map((t) => normalizeArabic(t || ""))).size;
+    looping = distinct(inWindow.slice(0, LOOP_MIN_REPLIES).map((m) => m.body)) <= 2
+      || (inbound.length >= LOOP_MIN_REPLIES && distinct(inbound.map((m) => m.body || m.transcript)) <= 2);
+  }
   return {
     bodies: recent.slice(0, 5).map((m) => m.body || ""),
     burst: inWindow.length,
+    looping,
     welcomedRecently: recent.some((m) => m.intent === "GREETING"),
     lastWasGreeting: Boolean(inWindow[0] && inWindow[0].intent === "GREETING"),
   };

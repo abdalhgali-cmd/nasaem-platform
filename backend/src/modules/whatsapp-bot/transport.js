@@ -88,16 +88,26 @@ export async function downloadMedia(mediaId, config = botConfig()) {
 // The audio is sent only to that configured provider and is not stored.
 export const STT_PROMPT = "محادثة بالعامية السودانية مع وكالة سفر: عايز تذكرة، داير أسافر، بكرة، بعد بكرة، نفرين، شافع، رضيع، ذهاب وعودة، تاركو، بدر، الخرطوم، بورتسودان، كسلا، دنقلا، عطبرة، الأبيض، جدة، الرياض، المدينة، الدمام، القاهرة، أسوان، دبي، الشارقة، مسقط، الدوحة، عمرة، تأشيرة، موافقة أمنية، بكم السعر.";
 
+// Names a customer says that a general model often mishears.
+export const STT_KEYWORDS = ["تاركو", "بدر", "بورتسودان", "البورت", "الخرطوم", "كسلا", "دنقلا", "عطبرة", "الأبيض", "مروي", "جدة", "الرياض", "الدمام", "المدينة المنورة", "القاهرة", "أسوان", "دبي", "مسقط", "عمرة", "تأشيرة", "موافقة أمنية", "نفرين", "شافع", "رضيع"];
+
 export async function transcribe({ bytes, mimeType }, config = botConfig()) {
   if (!config.sttUrl) return null;
   const form = new FormData();
   const ext = mimeType.includes("mpeg") ? "mp3" : mimeType.includes("mp4") ? "m4a" : "ogg";
   form.append("file", new Blob([bytes], { type: mimeType.split(";")[0] }), `voice.${ext}`);
   form.append("model", config.sttModel);
-  form.append("language", "ar");
   // Vocabulary hint (OpenAI-compatible «prompt»): Sudanese dialect and the
   // places «نسيم» sells, so names like «البورت» or «دنقلا» come out right.
   form.append("prompt", config.sttPrompt || STT_PROMPT);
+  if (/^gpt-transcribe/.test(config.sttModel)) {
+    // gpt-transcribe takes language hints and literal keywords (OpenAI
+    // speech-to-text guide); Whisper-compatible servers take «language».
+    form.append("languages[]", "ar");
+    for (const word of STT_KEYWORDS) form.append("keywords[]", word);
+  } else {
+    form.append("language", "ar");
+  }
   const response = await fetchImpl(config.sttUrl, {
     method: "POST",
     headers: config.sttKey ? { Authorization: `Bearer ${config.sttKey}` } : {},

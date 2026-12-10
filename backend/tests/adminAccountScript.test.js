@@ -10,7 +10,7 @@ import request from "supertest";
 
 import app from "../src/app.js";
 import prisma from "../src/config/database.js";
-import { ADMIN_EMAIL, databaseLabel, main } from "../src/scripts/admin-account.js";
+import { ADMIN_EMAIL, databaseLabel, logAdminCheck, main } from "../src/scripts/admin-account.js";
 
 const SEED = "Seed-Admin-Test-Password-42";
 const env = (extra = {}) => ({ DATABASE_URL: process.env.DATABASE_URL, NODE_ENV: "test", SEED_ADMIN_PASSWORD: SEED, ...extra });
@@ -50,6 +50,20 @@ describe("admin-account script", () => {
     assert.equal((await run(["--apply", "--confirm-database=other/db"])).code, 2);
     assert.equal((await run(["--apply", `--confirm-database=${databaseLabel(env())}`], env({ SEED_ADMIN_PASSWORD: "short" }))).code, 2);
     assert.equal((await prisma.user.findUnique({ where: { id: original.id } })).passwordHash, original.passwordHash);
+  });
+
+  test("startup check: logged read-only outside production, nothing secret, silent in production", async () => {
+    const lines = [];
+    const before = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
+    const report = await logAdminCheck({ env: env(), log: (l) => lines.push(l) });
+    assert.equal(report.exists, true);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^\[admin-account\] check \{/);
+    for (const secret of [SEED, before.passwordHash]) assert.ok(!lines[0].includes(secret));
+    assert.deepEqual(await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } }), before, "nothing changed");
+    const prod = [];
+    assert.equal(await logAdminCheck({ env: env({ NODE_ENV: "production", DEPLOYMENT_ENV: "production", RAILWAY_ENVIRONMENT_NAME: "production" }), log: (l) => prod.push(l) }), null);
+    assert.equal(prod.length, 0);
   });
 
   test("reset: sign-in works with the seed password, old sessions end", async () => {

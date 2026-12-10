@@ -48,14 +48,20 @@ export function botConfig(env = process.env) {
     // Claude (dialect understanding). Optional: without a key the rules run.
     llmEnabled: Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) && String(env.WHATSAPP_BOT_LLM || "true").toLowerCase() !== "false",
     llmModel: env.WHATSAPP_BOT_MODEL || "claude-opus-5-5",
+    // The model also words the replies (facts locked, see nlu.js phraseReply).
+    llmReplies: String(env.WHATSAPP_BOT_LLM_REPLIES || "true").toLowerCase() !== "false",
     llmTimeoutMs: int(env.WHATSAPP_BOT_LLM_TIMEOUT_MS, 20000, 1000),
     // Speech to text for voice notes: any OpenAI-compatible
     // /audio/transcriptions endpoint (hosted Whisper, Groq, a local
     // faster-whisper server). Optional: without it the customer is asked to
     // type, and staff see the voice note flagged.
-    sttUrl: env.WHATSAPP_BOT_STT_URL || "",
-    sttKey: env.WHATSAPP_BOT_STT_KEY || "",
-    sttModel: env.WHATSAPP_BOT_STT_MODEL || "whisper-1",
+    // WHATSAPP_BOT_STT=openai uses OpenAI's endpoint and OPENAI_API_KEY; it
+    // is off unless set (a paid service is never turned on by default).
+    // Default model gpt-transcribe ($0.0045/min, OpenAI pricing 2026-12):
+    // whisper-1 and gpt-4o-transcribe are deprecated, removed 2027-02-26.
+    sttUrl: env.WHATSAPP_BOT_STT_URL || (String(env.WHATSAPP_BOT_STT || "").toLowerCase() === "openai" ? "https://api.openai.com/v1/audio/transcriptions" : ""),
+    sttKey: secretValue(env.WHATSAPP_BOT_STT_KEY, String(env.WHATSAPP_BOT_STT || "").toLowerCase() === "openai" ? env.OPENAI_API_KEY : ""),
+    sttModel: env.WHATSAPP_BOT_STT_MODEL || "gpt-transcribe",
     sttPrompt: env.WHATSAPP_BOT_STT_PROMPT || "",
     // Fares older than this are never quoted (the monitors run on the office
     // computer; when it is off, prices go stale and staff answer instead).

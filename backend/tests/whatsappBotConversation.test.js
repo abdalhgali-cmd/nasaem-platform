@@ -191,9 +191,10 @@ describe("«نسيم» conversations after the first real chat", () => {
     await say("السلام عليكم");
     assert.equal(sent.length, 0, "a second bare greeting right after ours is not answered again");
 
-    // Six bot replies in ten minutes: the next message stops «نسيم» and alerts staff.
+    // Six identical bot replies in ten minutes (an auto-responder answering
+    // each of ours): the next message stops «نسيم» and alerts staff.
     for (let i = 0; i < 6; i += 1) {
-      await prisma.waMessage.create({ data: { conversationId: c.id, direction: "OUTBOUND", author: "BOT", kind: "TEXT", body: `رد ${i}`, status: "SENT", intent: "UNKNOWN" } });
+      await prisma.waMessage.create({ data: { conversationId: c.id, direction: "OUTBOUND", author: "BOT", kind: "TEXT", body: TEXT.notUnderstood, status: "SENT", intent: "UNKNOWN" } });
     }
     sent.length = 0;
     await say("مرحبا");
@@ -357,5 +358,64 @@ describe("«نسيم» conversations after the first real chat", () => {
       assert.notEqual(c.handoffReason, "BOT_ERROR", `«${text}» must not fail: ${reply}`);
       assert.ok(c.messages.every((m) => m.status !== "FAILED"), `«${text}» stored without error`);
     }
+  });
+
+  test("one long real conversation: flight, change, auto-reply, booking, staff, Umrah, visa, Egypt approval, complaint — each answered once, nothing stopped for length", async () => {
+    await admin.post("/api/whatsapp-bot/admin/margins").send({ marginPercent: 10, roundToSdg: 1000 }).expect(201);
+    await ingest([fare(), fare({ destination: "JED", flightNumber: "3T 401", totalAmount: 500, netAmount: 490 })]);
+    const umrah = await prisma.service.upsert({ where: { code: "UMRAH-NASEEM-E2E" }, update: { active: true, sortOrder: -1000 }, create: { code: "UMRAH-NASEEM-E2E", name: "عمرة نسيم الاختبارية", category: "UMRAH_PACKAGE", basePrice: 900, currency: "SAR", pricingMode: "FIXED", priceUnit: "PER_TRAVELER", sortOrder: -1000, active: true } });
+    const visa = await prisma.visaType.upsert({ where: { code: "VISA-NASEEM-E2E" }, update: { active: true, sortOrder: -1000 }, create: { code: "VISA-NASEEM-E2E", name: "تأشيرة دبي الاختبارية", country: "AE", basePrice: 400, currency: "AED", pricingMode: "FIXED", priceUnit: "PER_REQUEST", sortOrder: -1000, active: true } });
+    const border = await prisma.visaType.upsert({ where: { code: "VISA-EGYPT-CLEARANCE-BORDER" }, update: {}, create: { code: "VISA-EGYPT-CLEARANCE-BORDER", name: "الموافقة الأمنية لمصر — بري", country: "EG", basePrice: 45000, currency: "SDG", pricingMode: "FIXED", priceUnit: "PER_TRAVELER", active: true } });
+    try {
+      const turns = [];
+      const turn = async (text) => { const before = sent.length; await say(text); turns.push({ text, replies: sent.slice(before).map((m) => m.text) }); return sent.slice(before).map((m) => m.text); };
+
+      assert.match((await turn("السلام عليكم"))[0], /^وعليكم السلام/);
+      assert.equal((await turn("داير تكت من الخرطوم للقاهرة"))[0], TEXT.askFlight.date);
+      assert.match((await turn(dm(day(14))))[0], /2,045,000 ج\.س للشخص/);
+      assert.match((await turn("لا خليها جدة"))[0], /الخرطوم ← جدة[\s\S]*1,698,000 ج\.س/);
+      assert.deepEqual(await turn("شكراً لتواصلك معنا، سنرد عليك في أقرب وقت"), [], "an auto-reply mid-chat is not answered");
+      assert.match((await turn("تمام احجز لي"))[0], /سجّلت طلبك[\s\S]*جدة/);
+      let c = await conversation();
+      assert.equal(c.mode, "HUMAN");
+      assert.equal(c.handoffReason, "BOOKING_REQUEST");
+      assert.deepEqual(await turn("متين حتردوا علي؟"), [], "silent while staff hold the chat");
+      await employee.post(`/api/whatsapp-bot/admin/conversations/${c.id}/reply`).send({ text: "أهلاً، الحجز قيد المراجعة" }).expect(200);
+      await employee.post(`/api/whatsapp-bot/admin/conversations/${c.id}/mode`).send({ mode: "BOT" }).expect(200);
+
+      const u = (await turn("طيب كم سعر العمرة لي نفرين"))[0];
+      assert.match(u, /🕋/);
+      assert.ok(u.includes(umrah.name), u);
+      const v = (await turn("وفيزا دبي كم؟"))[0];
+      assert.match(v, /🛂/);
+      assert.ok(v.includes(visa.name), v);
+      const e = (await turn("والموافقة الامنية لمصر بري بكم"))[0];
+      assert.match(e, /🇪🇬/);
+      assert.ok(e.includes(border.name), e);
+      assert.ok((await turn("عندي شكوى، اتأخرتو علي في الرد"))[0].includes(TEXT.complaint));
+
+      c = await conversation();
+      assert.equal(c.handoffReason, "COMPLAINT");
+      assert.ok(!c.messages.some((m) => m.status === "FAILED"), "no message failed");
+      assert.ok(!turns.some((t) => t.replies.length > 1), "never two replies to one message");
+      const answered = turns.filter((t) => t.replies.length === 1).length;
+      assert.equal(answered, 9, "9 bot answers in a few minutes (11 messages, 2 rightly unanswered): not taken for a loop");
+      assert.notEqual(c.handoffReason, "LOOP_GUARD");
+    } finally {
+      await prisma.service.delete({ where: { id: umrah.id } }).catch(() => {});
+      await prisma.visaType.delete({ where: { id: visa.id } }).catch(() => {});
+    }
+  });
+
+  test("the loop ceiling: 20 bot replies in ten minutes stop «نسيم» even when every message differs", async () => {
+    await say("السلام عليكم");
+    const c = await conversation();
+    for (let i = 0; i < 20; i += 1) {
+      await prisma.waMessage.create({ data: { conversationId: c.id, direction: "OUTBOUND", author: "BOT", kind: "TEXT", body: `رد مختلف رقم ${i}`, status: "SENT", intent: "UNKNOWN" } });
+    }
+    sent.length = 0;
+    await say("سؤال جديد");
+    assert.equal(sent.length, 0);
+    assert.equal((await conversation()).handoffReason, "LOOP_GUARD");
   });
 });
