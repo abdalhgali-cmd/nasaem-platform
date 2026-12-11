@@ -136,6 +136,10 @@ export async function storeSelfOrder(req, res, next) {
     }
     const result = await createSelfOrder(req.customer.id, parsed.data);
     if (result.error === "FEATURE_DISABLED") return res.status(403).json({ success: false, code: "FEATURE_DISABLED", message: "هذه الخدمة غير متاحة للطلب حاليًا." });
+    if (result.error === "SERVICE_REQUIRES_INTAKE") return res.status(409).json({
+      success: false, code: result.error, errors: { code: result.error }, details: result.details,
+      message: "هذه الخدمة تتطلب التقديم عبر نموذجها ومراجعة السعر من الوكالة قبل تأكيد الطلب.",
+    });
     if (result.error === "SERVICE_NOT_FOUND") return res.status(404).json({ success: false, message: "الخدمة غير متاحة" });
     if (result.error === "VISA_TYPE_NOT_FOUND") return res.status(404).json({ success: false, message: "نوع التأشيرة غير متاح لهذه الخدمة" });
     if (result.error === "COUPON_ERROR") return res.status(400).json({ success: false, message: result.message });

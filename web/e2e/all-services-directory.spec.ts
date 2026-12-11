@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 const API = process.env.E2E_API_URL || "http://localhost:5000/api";
 const APP = process.env.E2E_APP_URL || "http://localhost:8081";
@@ -140,4 +140,125 @@ test("the app directory uses the VisaType once and opens its passport checklist 
   await page.getByRole("button", { name: "راجع المتطلبات وابدأ الطلب", exact: true }).click();
   await expect(page.locator('[name="t_name_0"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
+});
+
+type AccountService = {
+  id: string; code: string; name: string; category: string; basePrice: string;
+  currency: string; pricingMode: "QUOTE" | "FIXED";
+};
+
+const ACCOUNT_HONEYMOON: AccountService = {
+  id: "account-honeymoon", code: "SVC-PKG-HONEYMOON", name: "باقة شهر العسل للاختبار",
+  category: "package", basePrice: "0", currency: "SAR", pricingMode: "QUOTE",
+};
+const INTAKE_REQUIRED_MESSAGE = "هذه الخدمة تتطلب التقديم عبر نموذجها ومراجعة السعر من الوكالة قبل تأكيد الطلب.";
+
+// These account cases isolate the catalog/order contract. They never create a
+// customer, consume a real coupon or write an order in the shared E2E database.
+async function mockAccountNewOrder(page: Page, services: AccountService[], rejectQuote = false) {
+  const submitted: { serviceId: string; couponCode?: string }[] = [];
+  const coupons: { serviceId: string; code: string; orderAmount: number }[] = [];
+  await page.route("**/api/customer-auth/me", route => route.fulfill({
+    contentType: "application/json", body: JSON.stringify({ success: true, data: {
+      id: "account-test", customerNo: "CUS-TEST", fullName: "عميل اختبار النماذج", phone: "+249900000001",
+      email: null, passportNo: null, nationality: null, country: null, city: null, address: null,
+    } }),
+  }));
+  await page.route("**/api/customer/overview", route => route.fulfill({
+    contentType: "application/json", body: JSON.stringify({ success: true, data: {
+      activeRequestsCount: 0, activeOrdersCount: 0, recentOrders: [], documentsCount: 0,
+      ordersNeedingAttention: 0, availableCouponsCount: 0, latestUpdateAt: null,
+    } }),
+  }));
+  await page.route("**/api/services/public", route => route.fulfill({
+    contentType: "application/json", body: JSON.stringify({ success: true, data: { services, visaTypes: [] } }),
+  }));
+  await page.route("**/api/coupons/validate", route => {
+    coupons.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true, data: {
+      discountType: "FIXED", discountValue: 20, discountAmount: 20, finalAmount: 180,
+    } }) });
+  });
+  await page.route("**/api/customer/orders", route => {
+    submitted.push(route.request().postDataJSON());
+    return route.fulfill({
+      status: rejectQuote ? 409 : 201, contentType: "application/json",
+      body: JSON.stringify(rejectQuote
+        ? { success: false, code: "SERVICE_REQUIRES_INTAKE", errors: { code: "SERVICE_REQUIRES_INTAKE" }, message: INTAKE_REQUIRED_MESSAGE }
+        : { success: true, data: { orderNumber: "ORD-ACCOUNT-FIXED" } }),
+    });
+  });
+  await page.goto("/account");
+  const panel = page.getByTestId("new-order-panel");
+  await expect(panel).toBeVisible({ timeout: 15_000 });
+  return { panel, submitted, coupons };
+}
+
+test("the account sends quote services to their own form, keeping the selected travel package", async ({ page }) => {
+  const routes = [
+    { service: ACCOUNT_HONEYMOON, href: "/packages?package=SVC-PKG-HONEYMOON#book" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-family", code: "SVC-PKG-FAMILY", name: "باقة العائلة للاختبار", basePrice: "99999" }, href: "/packages?package=SVC-PKG-FAMILY#book" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-business", code: "SVC-PKG-BUSINESS", name: "باقة العمل للاختبار" }, href: "/packages?package=SVC-PKG-BUSINESS#book" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-hotel", code: "SVC-HOTEL", category: "hotel", name: "فنادق الاختبار" }, href: "/hotels" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-flight", code: "SVC-FLIGHT", category: "flight", name: "طيران الاختبار" }, href: "/flights" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-tasheel", code: "SVC-TASHEEL", category: "tasheel", name: "تساهيل الاختبار" }, href: "/services/tasheel" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-umrah", code: "SVC-UMRAH", category: "umrah", name: "عمرة الاختبار" }, href: "/umrah" },
+    { service: { ...ACCOUNT_HONEYMOON, id: "account-visit", code: "SVC-FAMILY-VISIT", category: "family_visit", name: "زيارة الاختبار" }, href: "/visas/saudi-family-visit" },
+  ];
+  const { panel, submitted, coupons } = await mockAccountNewOrder(page, routes.map(item => item.service));
+  for (const { service, href } of routes) {
+    await panel.getByLabel("الخدمة", { exact: true }).selectOption(service.id);
+    await expect(panel.locator(`option[value="${service.id}"]`)).toHaveText(`${service.name} — السعر بعد مراجعة الطلب`);
+    await expect(panel.getByRole("link", { name: "متابعة إلى نموذج الخدمة", exact: true })).toHaveAttribute("href", href);
+    await expect(panel.getByRole("button", { name: "إرسال الطلب", exact: true })).toHaveCount(0);
+    await expect(panel.getByPlaceholder("أدخل الكود")).toHaveCount(0);
+  }
+  await page.route("**/api/services/public/packages", route => route.fulfill({
+    contentType: "application/json", body: JSON.stringify({ success: true, data: [ACCOUNT_HONEYMOON] }),
+  }));
+  await page.route(`**/api/services/${ACCOUNT_HONEYMOON.id}/requirements/public`, route => route.fulfill({
+    contentType: "application/json", body: JSON.stringify({ success: true, data: [] }),
+  }));
+  await panel.getByLabel("الخدمة", { exact: true }).selectOption(ACCOUNT_HONEYMOON.id);
+  // A stale/scripted form submit must not create a financial order either.
+  await panel.locator("form").evaluate(form => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  const checklist = page.waitForResponse(response => response.url().includes(`/services/${ACCOUNT_HONEYMOON.id}/requirements/public`));
+  await panel.getByRole("link", { name: "متابعة إلى نموذج الخدمة", exact: true }).click();
+  await expect(page).toHaveURL(/\/packages\?package=SVC-PKG-HONEYMOON#book$/);
+  expect((await checklist).ok()).toBeTruthy();
+  await expect(page.locator("#book").getByTestId("intake-option-name")).toHaveText(ACCOUNT_HONEYMOON.name);
+  expect(submitted).toEqual([]);
+  expect(coupons).toEqual([]);
+});
+
+test("a service changed to quote after loading clears the account price preview and offers its form", async ({ page }) => {
+  const { panel, submitted, coupons } = await mockAccountNewOrder(page, [{ ...ACCOUNT_HONEYMOON, pricingMode: "FIXED", basePrice: "200" }], true);
+  await panel.getByLabel("الخدمة", { exact: true }).selectOption(ACCOUNT_HONEYMOON.id);
+  await panel.getByPlaceholder("أدخل الكود").fill("TEST20");
+  await panel.getByRole("button", { name: "تطبيق", exact: true }).click();
+  await expect(panel).toContainText("تم تطبيق الكوبون بنجاح");
+  await panel.getByRole("button", { name: "إرسال الطلب", exact: true }).click();
+  await expect(panel.getByRole("alert")).toHaveText(INTAKE_REQUIRED_MESSAGE);
+  await expect(panel.getByRole("link", { name: "متابعة إلى نموذج الخدمة", exact: true })).toHaveAttribute("href", "/packages?package=SVC-PKG-HONEYMOON#book");
+  await expect(panel.getByRole("button", { name: "إرسال الطلب", exact: true })).toHaveCount(0);
+  await expect(panel.getByPlaceholder("أدخل الكود")).toHaveCount(0);
+  await expect(panel).not.toContainText("تم تطبيق الكوبون بنجاح");
+  await expect(panel.locator(`option[value="${ACCOUNT_HONEYMOON.id}"]`)).toHaveText(`${ACCOUNT_HONEYMOON.name} — السعر بعد مراجعة الطلب`);
+  await panel.locator("form").evaluate(form => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(submitted).toEqual([{ serviceId: ACCOUNT_HONEYMOON.id, couponCode: "TEST20" }]);
+  expect(coupons).toEqual([{ code: "TEST20", serviceId: ACCOUNT_HONEYMOON.id, orderAmount: 200 }]);
+});
+
+test("a fixed-price account service keeps its coupon and order flow", async ({ page }) => {
+  const { panel, submitted, coupons } = await mockAccountNewOrder(page, [{ ...ACCOUNT_HONEYMOON, pricingMode: "FIXED", basePrice: "200" }]);
+  await panel.getByLabel("الخدمة", { exact: true }).selectOption(ACCOUNT_HONEYMOON.id);
+  await expect(panel.getByRole("link", { name: "متابعة إلى نموذج الخدمة", exact: true })).toHaveCount(0);
+  await panel.getByPlaceholder("أدخل الكود").fill("TEST20");
+  await panel.getByRole("button", { name: "تطبيق", exact: true }).click();
+  await expect(panel).toContainText("تم تطبيق الكوبون بنجاح");
+  await panel.getByRole("button", { name: "إرسال الطلب", exact: true }).click();
+  await expect(panel).toContainText("تم إنشاء طلبك رقم ORD-ACCOUNT-FIXED بنجاح");
+  await expect(panel.getByLabel("الخدمة", { exact: true })).toHaveValue("");
+  expect(submitted).toEqual([{ serviceId: ACCOUNT_HONEYMOON.id, couponCode: "TEST20" }]);
+  expect(coupons).toEqual([{ code: "TEST20", serviceId: ACCOUNT_HONEYMOON.id, orderAmount: 200 }]);
 });

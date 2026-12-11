@@ -29,6 +29,7 @@ The owner requested all remaining agency services. This extends the integrated c
 - An additive migration creates only missing CASE questions on the three existing travel-package codes. Existing administrator customizations, prices and submitted snapshots are preserved.
 - The return date must follow the start date. Dates and destination remain part of the request available to staff.
 - Disabled hotel intake is checked before draft conversion or customer-order creation as well as direct contact requests; refusal must preserve drafts for resumption.
+- The customer account's new-order entry directs quote-priced services to their service intake. The self-order API also rejects quote-priced selections before creating an order or consuming a coupon, including when a previously fixed selection has changed to quote pricing. An unknown package price must not become a zero-value financial order.
 
 ## QA release preparation
 
@@ -53,6 +54,8 @@ The added migration only inserts missing requirement rows into existing tables. 
 Local checks: 181/181 mobile tests, syntax for 62 mobile JavaScript files, web TypeScript, changed web ESLint checks and 2/2 route checks passed. Backend targeted groups passed 37/37, 7/7, 22/22 and 13/13; these groups overlap and are not a unique total. All 77 migrations applied on a fresh synthetic PostgreSQL database. The draft, customer-order and late-navigation regressions were demonstrated failing before their fixes.
 
 The QA package setup passed 5/5 targeted tests: the default CLI dry-run, creation of only missing quote packages with five correctly scoped requirements, idempotence, preservation of every existing service field and customized/disabled requirements, and refusal of production or unproved environments without exposing credentials. This setup has not been run against QA or any live database.
+
+The quote self-order regressions were demonstrated failing before the guard: the API returned 201 for quote-priced services or visas. After the fix, 19/19 targeted backend tests passed across quote/fixed selection, coupon accounting, customer isolation, feature flags and public scope. Existing financial fixtures now explicitly use FIXED pricing; their assertions were retained. The account-panel changes also passed TypeScript, changed-file ESLint and the 2/2 route checks. Three browser scenarios cover quote navigation, a fixed-to-quote change after loading and a normal fixed-price coupon order; these require the final CI run.
 
 Final workflow results must be read against this branch's exact commit; the passing results of PR #214 do not approve this later extension.
 

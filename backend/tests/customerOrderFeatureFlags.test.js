@@ -5,10 +5,16 @@ import prisma from "../src/config/database.js";
 import { registerCustomer, uniqueSuffix } from "./helpers/api.js";
 
 test("customer hotel orders honor HOTEL_SEARCH as well as active records and explicit intake scope", async () => {
-  const hotel = await prisma.service.findUnique({ where: { code: "SVC-HOTEL" } });
-  const ferry = await prisma.service.findUnique({ where: { code: "SVC-FERRY" } });
+  // This file exercises fixed-price self-checkout. Quoted catalog services
+  // use the service intake form, independently of the category feature gate.
+  const hotel = await prisma.service.create({ data: {
+    code: `TEST-FIXED-HOTEL-${uniqueSuffix()}`, name: "TEST حجز فندق", category: "hotel", basePrice: 150, currency: "SAR", pricingMode: "FIXED",
+  } });
+  const ferry = await prisma.service.create({ data: {
+    code: `TEST-FIXED-FERRY-${uniqueSuffix()}`, name: "TEST حجز عبّارة", category: "ferry", basePrice: 70, currency: "SAR", pricingMode: "FIXED",
+  } });
   const original = await prisma.featureFlag.findUnique({ where: { key: "HOTEL_SEARCH" } });
-  assert.ok(hotel?.active && ferry?.active && original, "the published test catalog and flag are seeded");
+  assert.ok(hotel.active && ferry.active && original, "published fixed-price fixtures and the seeded feature flag exist");
   const { agent, customer } = await registerCustomer();
   const originalScope = process.env.PUBLIC_INTAKE_SCOPE;
 
@@ -32,7 +38,7 @@ test("customer hotel orders honor HOTEL_SEARCH as well as active records and exp
 
     delete process.env.PUBLIC_INTAKE_SCOPE;
     const inactive = await prisma.service.create({ data: {
-      code: `TEST-INACTIVE-HOTEL-${uniqueSuffix()}`, name: "TEST فندق غير منشور", category: "hotel", basePrice: 100, active: false,
+      code: `TEST-INACTIVE-HOTEL-${uniqueSuffix()}`, name: "TEST فندق غير منشور", category: "hotel", basePrice: 100, pricingMode: "FIXED", active: false,
     } });
     const unpublished = await agent.post("/api/customer/orders").send({ serviceId: inactive.id });
     assert.equal(unpublished.status, 403, JSON.stringify(unpublished.body));
