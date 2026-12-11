@@ -6,7 +6,14 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   CheckCircle2,
+  CalendarCheck,
+  FileCheck2,
+  Hotel,
+  LayoutGrid,
   LoaderCircle,
+  PackageOpen,
+  Plane,
+  Ship,
   Sparkles,
   Stamp,
   type LucideIcon,
@@ -14,24 +21,31 @@ import {
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { formatPrice, hasPublishedPrice } from "@/lib/price";
-import { resolveServiceHref } from "@/lib/service-routes";
+import { isTravelPackage, isUmrahService, resolveServiceHref } from "@/lib/service-routes";
 import type { PublicCatalog, PublicService, PublicVisaType } from "@/lib/services";
 import { cn } from "@/lib/utils";
 
-type PathKey = "umrah" | "security";
+type PathKey = "umrah" | "security" | "visas" | "flights" | "ferries" | "hotels" | "packages" | "tasheel" | "other";
 type CatalogItem = (PublicService | PublicVisaType) & { kind: "service" | "visaType" };
 type PublicRequirement = { id: string; name: string; required: boolean; type?: string };
 
 const paths: { key: PathKey; label: string; icon: LucideIcon }[] = [
   { key: "umrah", label: "العمرة", icon: Sparkles },
   { key: "security", label: "الموافقة الأمنية", icon: Stamp },
+  { key: "visas", label: "التأشيرات", icon: FileCheck2 },
+  { key: "flights", label: "الطيران", icon: Plane },
+  { key: "ferries", label: "العبارات", icon: Ship },
+  { key: "hotels", label: "الفنادق", icon: Hotel },
+  { key: "packages", label: "باقات السفر", icon: PackageOpen },
+  { key: "tasheel", label: "تساهيل", icon: CalendarCheck },
+  { key: "other", label: "خدمات أخرى", icon: LayoutGrid },
 ];
 
 function withKinds(catalog: PublicCatalog) {
   return {
-    services: catalog.services.map((item) => ({ ...item, kind: "service" as const })),
-    visaTypes: catalog.visaTypes.map((item) => ({ ...item, kind: "visaType" as const })),
-    packages: catalog.packages.map((item) => ({ ...item, kind: "service" as const })),
+    services: catalog.services.filter(item => item.active !== false).map((item) => ({ ...item, kind: "service" as const })),
+    visaTypes: catalog.visaTypes.filter(item => item.active !== false).map((item) => ({ ...item, kind: "visaType" as const })),
+    packages: catalog.packages.filter(item => item.active !== false).map((item) => ({ ...item, kind: "service" as const })),
   };
 }
 
@@ -45,7 +59,20 @@ function itemsForPath(path: PathKey, catalog: PublicCatalog): CatalogItem[] {
     const variants = visaTypes.filter((item) => item.code.startsWith("VISA-EGYPT-CLEARANCE-"));
     return variants.length ? variants : visaTypes.filter((item) => item.code === "VISA-EGYPT-CLEARANCE");
   }
-  return [];
+  if (path === "packages") {
+    return Array.from(new Map([...packages, ...services].filter(isTravelPackage).map(item => [item.id, item])).values());
+  }
+  if (path === "visas") {
+    const visaOptions = visaTypes.filter(item => !isUmrahService(item) && !item.code.startsWith("VISA-EGYPT-CLEARANCE"));
+    return [...visaOptions, ...services.filter(item => /visa|family_visit/.test(item.category.toLowerCase()) && !visaTypes.some(visa => visa.serviceId === item.id))];
+  }
+  if (path === "tasheel") return services.filter(item => item.category.toLowerCase() === "tasheel" || item.code === "SVC-TASHEEL");
+  if (["flights", "ferries", "hotels"].includes(path)) return services.filter(item => resolveServiceHref(item) === `/${path}`);
+  return services.filter(item =>
+    !isUmrahService(item) && !isTravelPackage(item) &&
+    !["/flights", "/ferries", "/hotels", "/visas/egypt-security-approval", "/services/tasheel", "/visas/saudi-family-visit"].includes(resolveServiceHref(item)) &&
+    !/visa|family_visit/.test(item.category.toLowerCase()) && !visaTypes.some(visa => visa.serviceId === item.id)
+  );
 }
 
 function itemHref(item: CatalogItem) {
@@ -75,7 +102,9 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
     return () => { active = false; };
   }, []);
 
-  const choices = React.useMemo(() => itemsForPath(path, catalog), [catalog, path]);
+  const availablePaths = React.useMemo(() => paths.filter(item => itemsForPath(item.key, catalog).length > 0), [catalog]);
+  const currentPath = availablePaths.find(item => item.key === path)?.key ?? availablePaths[0]?.key ?? path;
+  const choices = React.useMemo(() => itemsForPath(currentPath, catalog), [catalog, currentPath]);
   // Opens on a fixed-price option only once prices are approved and that
   // option's price is published; otherwise on the catalog's first option.
   const preferred = pricesApproved ? choices.find((item) => item.pricingMode === "FIXED" && hasPublishedPrice(item.basePrice)) : undefined;
@@ -117,18 +146,18 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
         <p className="mt-1 text-sm text-muted-foreground">الأسعار والمستندات تأتي من كتالوج نسائم الحرمين مباشرة.</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="اختيار مسار الخدمة">
-        {paths.map(({ key, label, icon: Icon }) => (
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="اختيار مسار الخدمة">
+        {availablePaths.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
             role="tab"
-            aria-selected={path === key}
+            aria-selected={currentPath === key}
             aria-controls="service-selection-panel"
             onClick={() => { setPath(key); setSelectedCode(""); }}
             className={cn(
               "flex min-h-14 items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-sm font-bold transition",
-              path === key
+              currentPath === key
                 ? "border-primary bg-primary text-primary-foreground shadow-md dark:bg-button"
                 : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-primary/5"
             )}
@@ -142,7 +171,7 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
       <motion.div
         id="service-selection-panel"
         role="tabpanel"
-        key={path}
+        key={currentPath}
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: reduceMotion ? 0 : 0.2 }}

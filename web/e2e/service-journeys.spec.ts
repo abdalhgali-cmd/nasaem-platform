@@ -38,9 +38,8 @@ type Journey = {
 
 const visaName = `تأشيرة سياحية تركيا ${unique()}`;
 
-// Flights, ferries and family visit are hidden from customers (approved
-// scope: Umrah + Egypt only) but kept; their journeys open the service through
-// the app's own dispatcher, then «ابدأ الطلب الآن» (helpers.ts openKeptAppService).
+// These execution journeys open the published service through the app's
+// dispatcher; mobile-app.spec.ts also covers discovery from the customer UI.
 async function shortcut(app: Page, code: string) {
   await openKeptAppService(app, { code });
   await app.locator("#startRequestBtn").click();
@@ -79,8 +78,7 @@ const JOURNEYS: Journey[] = [
       await app.locator("#ferrySubmitBtn").click();
     },
   },
-  // Hotels: discovery is postponed by agency decision — the app offers no
-  // hotel journey (mobile-app.spec.ts asserts it is not listed anywhere).
+  // Hotel discovery and its stay form are covered in mobile-app.spec.ts.
   {
     name: "Umrah",
     execution: "جارٍ إصدار التأشيرة",

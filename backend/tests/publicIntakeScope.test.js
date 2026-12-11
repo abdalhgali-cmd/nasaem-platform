@@ -6,10 +6,10 @@ import { normalizePhone } from "../src/utils/phone.js";
 import { app, request, loginAsSuperAdmin, registerCustomer, uniqueSuffix } from "./helpers/api.js";
 import { intakeScope, kindOpenForIntake, APPROVED_INTAKE_SCOPE } from "../src/modules/service-scope/intake-scope.js";
 
-// Owner decision (PR #151): only Umrah and Egypt security approval accept NEW
-// customer applications. The suite runs with PUBLIC_INTAKE_SCOPE=ALL (env.js)
-// so the kept services stay covered; this file switches the production default
-// back on and checks every public entry point, and that nothing else changed.
+// The default covers all published agency services. An explicit environment
+// scope can still limit a rollout to Umrah and Egypt security approval. This
+// file verifies that restriction at every public entry point without changing
+// the catalog or blocking access to existing requests.
 // The public submission limiter (5 per client per 15 min, counted before the
 // scope check) applies to this file too, so it makes exactly 5 calls to
 // POST /contact-requests; the other refused kinds go through drafts and orders.
@@ -18,7 +18,7 @@ let saved;
 const phone = () => `0912${uniqueSuffix().slice(-6)}`;
 const byCode = async (model, code) => prisma[model].findFirst({ where: { code }, select: { id: true } });
 
-describe("public intake scope (approved: Umrah + Egypt security approval)", () => {
+describe("public intake scope (explicit rollout restricted to Umrah + Egypt)", () => {
   before(() => {
     saved = process.env.PUBLIC_INTAKE_SCOPE;
     process.env.PUBLIC_INTAKE_SCOPE = "UMRAH,EGYPT_CLEARANCE"; // explicit restricted rollout remains enforceable
@@ -33,7 +33,9 @@ describe("public intake scope (approved: Umrah + Egypt security approval)", () =
     assert.equal(intakeScope({ PUBLIC_INTAKE_SCOPE: "all" }), null);
     assert.deepEqual(intakeScope({ PUBLIC_INTAKE_SCOPE: "umrah, egypt_clearance ,FLIGHT" }), ["UMRAH", "EGYPT_CLEARANCE", "FLIGHT"]);
     assert.equal(kindOpenForIntake("FLIGHT", {}), true);
+    assert.equal(kindOpenForIntake("HOTEL", {}), true);
     assert.equal(kindOpenForIntake("FLIGHT", { PUBLIC_INTAKE_SCOPE: "UMRAH,EGYPT_CLEARANCE" }), false);
+    assert.equal(kindOpenForIntake("HOTEL", { PUBLIC_INTAKE_SCOPE: "UMRAH,EGYPT_CLEARANCE" }), false);
     assert.equal(kindOpenForIntake("UNKNOWN_KIND", {}), false);
     assert.equal(kindOpenForIntake("FLIGHT", { PUBLIC_INTAKE_SCOPE: "ALL" }), true);
   });

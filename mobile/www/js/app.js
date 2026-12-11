@@ -6,7 +6,7 @@ import * as auth from "./auth.js";
 import { renderWelcomeScreen, renderLoginScreen, renderRegisterScreen, renderForgotPasswordScreen, renderResetPasswordScreen, setOnAuthenticated } from "./screens/auth-screens.js";
 import { renderHomeScreen } from "./screens/home.js";
 import { renderSmartGuideScreen } from "./screens/smart-guide.js";
-import { renderServicesScreen, renderVisasHubScreen, renderServiceDetailScreen } from "./screens/services.js";
+import { renderServicesScreen, renderVisasHubScreen, renderPackagesHubScreen, renderServiceDetailScreen } from "./screens/services.js";
 import { renderUmrahScreen } from "./screens/umrah.js";
 import { renderFlightsScreen } from "./screens/flights.js";
 import { renderFerriesScreen } from "./screens/ferries.js";
@@ -54,6 +54,7 @@ function registerAllScreens() {
   registerScreen("smartGuide", renderSmartGuideScreen);
   registerScreen("services", renderServicesScreen);
   registerScreen("visasHub", renderVisasHubScreen);
+  registerScreen("packagesHub", renderPackagesHubScreen);
   registerScreen("serviceInfo", renderServiceInfoScreen);
   registerScreen("serviceDetail", renderServiceDetailScreen);
   registerScreen("umrah", renderUmrahScreen);

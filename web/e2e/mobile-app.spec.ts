@@ -93,9 +93,8 @@ async function submitFromReview(page: Page): Promise<string> {
   return (await reference.innerText()).trim();
 }
 
-// Family visit is hidden from customers (approved scope: Umrah + Egypt) but
-// kept: it opens through the app's own dispatcher (helpers.ts
-// openKeptAppService), then «ابدأ الطلب الآن» on its details page.
+// A journey can also be opened through the app dispatcher (helpers.ts
+// openKeptAppService), followed by the request button on its details page.
 async function startKeptService(page: Page, code: string) {
   await openKeptAppService(page, { code });
   await page.locator("#startRequestBtn").click();
@@ -130,6 +129,158 @@ async function openTracking(page: Page, phone: string) {
   await expect(list).toBeVisible({ timeout: 15_000 });
 }
 
+test("smart guide offers travel packages and returns to the hotel request without opening Umrah", async ({ page }) => {
+  await skipOnboarding(page);
+  await page.locator("#homeSmartGuideBtn").click();
+  await page.locator('[data-guide="packages"]').click();
+  await expect(page.locator("[data-guide-option]", { hasText: "باقة شهر العسل" })).toBeVisible();
+  await page.locator("#smartGuideBack").click();
+  await page.locator('[data-guide="hotels"]').click();
+  await expect(page.locator("#screen")).toHaveAttribute("data-screen", "serviceInfo");
+  await page.locator("#startRequestBtn").click();
+  await expect(page.locator("#hotelForm")).toBeVisible();
+  await expect(page.locator("#screen")).toHaveAttribute("data-screen", "hotels");
+});
+
+test("hotel stay edits keep guests and files, and cannot restart intake while loading or sending", async ({ page }) => {
+  const hotel = { id: "hotel-stay-regression", code: "SVC-HOTEL", category: "hotel", name: "TEST حجز الفنادق", pricingMode: "QUOTE", basePrice: "0", currency: "SAR", active: true };
+  await page.route("**/api/services/public", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true, data: { services: [hotel], visaTypes: [] } }) }));
+  let holdRequirements = false;
+  let requirementsCalls = 0;
+  let submissions = 0;
+  let submissionBody = "";
+  let releaseRequirements!: () => void;
+  let releaseSubmission!: () => void;
+  const requirementsGate = new Promise<void>(resolve => { releaseRequirements = resolve; });
+  const submissionGate = new Promise<void>(resolve => { releaseSubmission = resolve; });
+  await page.route(`**/api/services/${hotel.id}/requirements/public`, async route => {
+    requirementsCalls += 1;
+    if (holdRequirements) await requirementsGate;
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true, data: [{ id: "hotel-document", name: "TEST مستند إقامة", type: "DOCUMENT", scope: "TRAVELER", required: true, active: true }] }) });
+  });
+  await page.route("**/api/contact-requests", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    submissions += 1;
+    submissionBody = route.request().postData() || "";
+    await submissionGate;
+    // A refused attempt keeps the same form available for retry; no request
+    // or document is written to the shared E2E database by this regression.
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ success: false, message: "TEST أعد المحاولة" }) });
+  });
+
+  try {
+    await skipOnboarding(page);
+    await page.locator('#homeBento [data-key="hotels"]').click();
+    await expect(page.locator("#needsMount")).toContainText("TEST مستند إقامة");
+    await page.locator("#startRequestBtn").click();
+    const form = page.locator("#hotelForm");
+    const edit = page.locator("#hotelEditStayBtn");
+    const city = form.locator('[name="city"]');
+    const checkout = form.locator('[name="checkout"]');
+    await city.fill("مكة المكرمة");
+    await form.locator('[name="checkin"]').fill("2030-01-15");
+    await checkout.fill("2030-01-20");
+    await form.locator('[name="rooms"]').fill("2");
+    await form.locator('[name="preferences"]').fill("TEST غرفة هادئة");
+    holdRequirements = true;
+    const requirementsStarted = page.waitForRequest(request => request.url().endsWith(`/services/${hotel.id}/requirements/public`));
+    await page.locator("#hotelSubmitBtn").click();
+    await requirementsStarted;
+    await expect(city).toBeDisabled();
+    await expect(edit).toBeDisabled();
+    // Dispatch also exercises the handler guard behind the disabled button.
+    await form.dispatchEvent("submit");
+    expect(requirementsCalls).toBe(2); // service information + one intake
+    releaseRequirements();
+    await expect(edit).toBeEnabled();
+    await fillData(page, { name: "TEST عميل الفندق", phone: "0912345678", travelers: ["TEST ضيف محفوظ"] });
+    await uploadAllSlots(page);
+    await form.dispatchEvent("submit");
+    await expect(page.locator(".slot.slot-ok")).toHaveCount(1);
+    expect(requirementsCalls).toBe(2);
+
+    await edit.click();
+    await expect(page.locator('#hotelIntakeMount [name="t_name_0"]')).toBeHidden();
+    await city.fill("جدة");
+    await checkout.fill("2030-01-22");
+    await page.locator("#hotelCancelEditBtn").click();
+    await expect(city).toHaveValue("مكة المكرمة");
+    await expect(checkout).toHaveValue("2030-01-20");
+    await expect(page.locator('[name="t_name_0"]')).toHaveValue("TEST ضيف محفوظ");
+    await expect(page.locator(".slot.slot-ok")).toHaveCount(1);
+
+    await edit.click();
+    await city.fill("جدة");
+    await checkout.fill("2030-01-22");
+    await page.locator("#hotelSubmitBtn").click();
+    await expect(page.locator("#hotelIntakeMount .selection-card")).toContainText("فندق في جدة");
+    await expect(page.locator("#hotelIntakeMount .selection-card")).toContainText("2030-01-22");
+    await expect(page.locator('[name="t_name_0"]')).toHaveValue("TEST ضيف محفوظ");
+    await expect(page.locator(".slot.slot-ok")).toHaveCount(1);
+    await expect(form.locator('[name="rooms"]')).toHaveValue("2");
+    await expect(form.locator('[name="preferences"]')).toHaveValue("TEST غرفة هادئة");
+    expect(requirementsCalls).toBe(2);
+
+    const submissionStarted = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/api/contact-requests"));
+    await page.locator("#nextStepBtn").click();
+    await submissionStarted;
+    await expect(edit).toBeDisabled();
+    await edit.dispatchEvent("click");
+    await form.dispatchEvent("submit");
+    await expect(city).toBeDisabled();
+    await expect(page.locator('[name="t_name_0"]')).toBeVisible();
+    expect(requirementsCalls).toBe(2);
+    expect(submissions).toBe(1);
+    expect(submissionBody).toContain('"city":"جدة"');
+    expect(submissionBody).toContain('"checkout":"2030-01-22"');
+    releaseSubmission();
+    await expect(edit).toBeEnabled();
+    await expect(page.locator(".slot.slot-ok")).toHaveCount(1);
+    await expect(city).toHaveValue("جدة");
+  } finally {
+    releaseRequirements();
+    releaseSubmission();
+  }
+});
+
+test("travel package: public hub submits the selected package, itinerary and traveler documents", async ({ page }) => {
+  const publicCatalog = await page.request.get(`${BACKEND}/api/services/public`);
+  expect(publicCatalog.ok()).toBeTruthy();
+  const services = (await publicCatalog.json()).data.services as Array<{ id: string; code: string }>;
+  const pkg = services.find(item => item.code === "SVC-PKG-HONEYMOON");
+  expect(pkg).toBeTruthy();
+  const requirementsResponse = await page.request.get(`${BACKEND}/api/services/${pkg!.id}/requirements/public`);
+  expect(requirementsResponse.ok()).toBeTruthy();
+  const requirements = (await requirementsResponse.json()).data as Array<{ id: string; attachmentType?: string }>;
+  const itinerary = {
+    package_destination: "بالي",
+    package_start_date: "2030-01-15",
+    package_return_date: "2030-01-20",
+  };
+  const answers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(itinerary)) {
+    const requirement = requirements.find(item => item.attachmentType === key);
+    expect(requirement, `${key} exists on the real selected package`).toBeTruthy();
+    answers[requirement!.id] = value;
+  }
+
+  await skipOnboarding(page);
+  await page.locator('#homeBento [data-key="packages"]').click();
+  await expect(page.locator("#travelPackagesList")).toBeVisible();
+  await page.locator(`#travelPackagesList [data-id="${pkg!.id}"]`).click();
+  await page.locator("#startRequestBtn").click();
+  await fillData(page, { name: "TEST باقة سفر", phone: localPhone(), travelers: ["TEST مسافر باقة"] });
+  for (const [id, value] of Object.entries(answers)) await page.locator(`#answersSection [data-req="${id}"] input`).fill(value);
+  await uploadAllSlots(page);
+  const reference = await submitFromReview(page);
+  const api = await staff(page);
+  const saved = await staffRequest(api, reference);
+  expect(saved.serviceId).toBe(pkg!.id);
+  expect(saved.intakeData.answers).toMatchObject(answers);
+  expect(saved.travelers).toHaveLength(1);
+  expect(saved.documents.length).toBeGreaterThan(0);
+});
+
 test.describe.serial("customer app: requests, documents, price and payment", () => {
   const family = { phone: localPhone(), id: "", travelers: ["عبدالله محمد", "فاطمة علي"] };
 
@@ -139,14 +290,21 @@ test.describe.serial("customer app: requests, documents, price and payment", () 
     await expect(page.locator("#continueAsGuest")).toHaveText("المتابعة كزائر");
     await skipOnboarding(page);
     await expect(page.locator("#homeBento .hc-tile").first()).toBeVisible();
-    await expect(page.locator("#homeBento")).not.toContainText("فنادق");
+    await expect(page.locator('#homeBento [data-key="hotels"]')).toBeVisible();
+    await expect(page.locator('#homeBento [data-key="packages"]')).toBeVisible();
+    await expect(page.locator('#homeBento [data-key="tasheel"]')).toBeVisible();
     const text = await page.locator("body").innerText();
     expect(text).not.toMatch(/lorem|placeholder|undefined|NaN|\[object/i);
-    // Hotels are postponed (owner decision, confirmed 2026-11-11 after the
-    // directory was widened): not on home, not in the services list.
+    // The hotel tile opens its real stay form, then the directory includes
+    // the same published service and the agency's travel packages.
+    await page.locator('#homeBento [data-key="hotels"]').click();
+    await page.locator("#startRequestBtn").click();
+    await expect(page.locator("#hotelForm")).toBeVisible();
+    await expect(page.locator('#hotelForm [name="checkout"]')).toBeVisible();
     await page.locator('#bottomNav [data-tab="services"]').click();
     await expect(page.locator(".svc-card").first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator(".svc-card", { hasText: "الفنادق" })).toHaveCount(0);
+    await expect(page.locator(".svc-card", { hasText: "الفنادق" })).toHaveCount(1);
+    await expect(page.locator('.svc-group[aria-label="باقات السفر"] .svc-card')).toHaveCount(3);
     // The guest choice is remembered: a restart opens home directly.
     await page.reload();
     await expect(page.locator(".hc-top")).toBeVisible({ timeout: 15_000 });
@@ -154,8 +312,7 @@ test.describe.serial("customer app: requests, documents, price and payment", () 
   });
 
   test("exchange rate: with no active SAR rate only the original price and an Arabic notice show; with one, the equivalent", async ({ page }) => {
-    // The app offers only Umrah and Egypt (approved scope), so the SAR → SDG
-    // equivalent is checked where customers see SAR prices: the Umrah package
+    // Check SAR → SDG where customers see fixed SAR prices: the Umrah package
     // chooser. Its own fixed-price package is a test fixture, deactivated after.
     const api = await staff(page);
     const headers = { Origin: "http://localhost:3000" };

@@ -3,15 +3,17 @@ import { fixedPricing } from "./pricing-view.js";
 // Presentation rules for services (home shortcuts, services list, service
 // details). Pure functions, no DOM: unit-tested in tests/service-view.test.mjs.
 // Everything shown comes from the catalog the agency publishes (prices, text,
-// durations). The owner expanded the directory on 2026-11-10: published
-// services have their own routes and linked visa checklists.
+// durations). The owner opened all published agency services on 2026-12-11;
+// inactive catalog records remain hidden.
 
 export const SHORTCUTS = Object.freeze([
   { key: "umrah", label: "عمرة", icon: "umrah", codes: ["VISA-UMRAH", "SVC-UMRAH"] },
   { key: "egypt", label: "موافقة أمنية لمصر", icon: "shield-check", codes: ["VISA-EGYPT-CLEARANCE", "SVC-EGYPT-CLEARANCE"] },
   { key: "flights", label: "تذاكر الطيران", icon: "plane", codes: ["SVC-FLIGHT"] },
+  { key: "hotels", label: "حجز الفنادق", icon: "hotel", codes: ["SVC-HOTEL"] },
   { key: "ferries", label: "حجز العبارات", icon: "ship", codes: ["SVC-FERRY"] },
-  { key: "visas", label: "التأشيرات", icon: "visa", hub: true },
+  { key: "visas", label: "التأشيرات", icon: "visa", hub: true, hubId: "HUB-VISAS" },
+  { key: "packages", label: "باقات السفر", icon: "package", hub: true, hubId: "HUB-PACKAGES" },
   { key: "tasheel", label: "مواعيد تساهيل", icon: "calendar", codes: ["SVC-TASHEEL"] },
 ]);
 
@@ -27,6 +29,14 @@ export const VISAS_HUB_ITEM = Object.freeze({
   description: "اختر نوع التأشيرة واطّلع على متطلباتها قبل بدء الطلب.",
 });
 
+export const PACKAGES_HUB_ITEM = Object.freeze({
+  id: "HUB-PACKAGES",
+  code: "HUB-PACKAGES",
+  name: "باقات السفر",
+  category: "package",
+  description: "برامج العائلات وشهر العسل ورحلات العمل حسب الباقات المنشورة من الوكالة.",
+});
+
 // The public API intentionally returns Service and VisaType as separate
 // resources. Several visa types point back to an already-visible Service,
 // so concatenating both arrays makes Umrah, family visit and Egypt clearance
@@ -38,10 +48,16 @@ export function hubVisaTypes(catalog) {
   return (catalog?.visaTypes || []).filter(visaType => visaType.active !== false && !isUmrahReleaseItem(visaType) && !isEgyptReleaseItem(visaType) && String(visaType.category || "").toUpperCase() !== "UMRAH");
 }
 
-// Hotel discovery is postponed by agency decision; existing cases and
-// backend routes remain readable and untouched.
-// (Owner decision 2026-11-11: still postponed after the directory was widened.)
-export const isPostponedHotel = (item) => String(item?.code || "").toUpperCase() === "SVC-HOTEL";
+function isTravelPackageItem(item) {
+  const code = String(item?.code || "").toUpperCase();
+  const category = String(item?.category || "").toUpperCase();
+  return !["UMRAH", "UMRAH_PACKAGE"].includes(category) && !/^(SVC|VISA)-UMRAH(?:-|$)/.test(code)
+    && (category === "PACKAGE" || code.startsWith("SVC-PKG-"));
+}
+
+export function travelPackageItems(catalog) {
+  return (catalog?.services || []).filter(item => item.active !== false && isTravelPackageItem(item));
+}
 
 const isUmrahReleaseItem = (item) => {
   const code = String(item?.code || "").toUpperCase();
@@ -56,7 +72,7 @@ const isEgyptReleaseItem = (item) => {
 // One published customer journey per service. A VisaType supplies its own
 // requirements rather than incorrectly fetching the parent Service checklist.
 function publishedEntries(catalog) {
-  const services = (catalog?.services || []).filter(item => item.active !== false && !isPostponedHotel(item) && !["PACKAGE", "UMRAH_PACKAGE"].includes(String(item.category || "").toUpperCase()) && !String(item.code || "").startsWith("SVC-UMRAH-"));
+  const services = (catalog?.services || []).filter(item => item.active !== false && String(item.category || "").toUpperCase() !== "UMRAH_PACKAGE" && !String(item.code || "").startsWith("SVC-UMRAH-"));
   const visas = (catalog?.visaTypes || []).filter(item => item.active !== false && !/^VISA-EGYPT-CLEARANCE-(AIR|BORDER)$/.test(item.code || ""));
   const out = services.map(service => {
     if (isUmrahReleaseItem(service)) return service;
@@ -76,12 +92,13 @@ export function groupServiceDirectory(catalog) {
     { key: "umrah", title: "العمرة", items: [] },
     { key: "egypt", title: "الموافقة الأمنية لمصر", items: [] },
     { key: "travel", title: "السفر والإقامة", items: [] },
+    { key: "packages", title: "باقات السفر", items: [] },
     { key: "visas", title: "التأشيرات والمواعيد", items: [] },
     { key: "other", title: "خدمات أخرى", items: [] },
   ];
   for (const item of publishedEntries(catalog)) {
     const code = String(item.code || "").toUpperCase();
-    const at = isUmrahReleaseItem(item) ? 0 : isEgyptReleaseItem(item) ? 1 : /FLIGHT|FERRY|HOTEL/.test(code) ? 2 : /VISA|TASHEEL/.test(code) ? 3 : 4;
+    const at = isUmrahReleaseItem(item) ? 0 : isEgyptReleaseItem(item) ? 1 : /FLIGHT|FERRY|HOTEL/.test(code) ? 2 : isTravelPackageItem(item) ? 3 : /VISA|TASHEEL/.test(code) ? 4 : 5;
     groups[at].items.push(item);
   }
   return groups.filter(group => group.items.length > 0);
@@ -90,11 +107,12 @@ export function groupServiceDirectory(catalog) {
 // Only shortcuts whose service is actually published are returned: a shortcut
 // never leads to a service the agency has switched off.
 export function resolveShortcuts(catalog) {
-  const items = allItems(catalog);
+  const items = allItems(catalog).filter(item => item.active !== false);
   const out = [];
   for (const shortcut of SHORTCUTS) {
     if (shortcut.hub) {
-      if (hubVisaTypes(catalog).length) out.push({ ...shortcut });
+      const count = shortcut.key === "packages" ? travelPackageItems(catalog).length : hubVisaTypes(catalog).length;
+      if (count) out.push({ ...shortcut, count });
       continue;
     }
     const item = shortcut.codes.map((code) => items.find((candidate) => (candidate.code || "").toUpperCase() === code)).find(Boolean)
@@ -105,7 +123,7 @@ export function resolveShortcuts(catalog) {
 }
 
 // Distinct services a customer can request, for «كل الخدمات (N)»: every
-// published Service (postponed hotels excluded) plus any visa type that has no
+// published Service plus any visa type that has no
 // Service of its own. A visa type linked to a listed Service (serviceId) is the
 // same journey and is not counted twice. Umrah visa types belong to Umrah:
 // they add one journey only when no Umrah Service is published.
@@ -123,8 +141,8 @@ export function serviceCountText(count) {
 }
 
 // Home bento, in priority order after the Umrah feature tile. Only published
-// services appear (resolveShortcuts); hotels are not offered.
-export const HOME_BENTO_KEYS = Object.freeze(["egypt", "flights", "ferries", "visas"]);
+// services appear (resolveShortcuts), including hotels and travel packages.
+export const HOME_BENTO_KEYS = Object.freeze(["egypt", "flights", "hotels", "ferries", "visas", "packages", "tasheel"]);
 
 export function homeBentoTiles(catalog) {
   const shortcuts = resolveShortcuts(catalog);
@@ -132,6 +150,7 @@ export function homeBentoTiles(catalog) {
 }
 
 export function startingPrice(item) {
+  if (item?.pricingMode === "QUOTE") return null;
   const amount = Number(item?.basePrice);
   if (!(amount > 0)) return null;
   const currency = item.currency || "SAR";
@@ -206,7 +225,7 @@ export const REQUEST_STEPS = Object.freeze([
 ]);
 
 export const FINAL_PRICE_NOTE =
-  "السعر المعروض هو السعر المبدئي المعلن. السعر النهائي وتعليمات الدفع تظهر لك بعد أن تراجع الوكالة طلبك.";
+  "السعر النهائي وتعليمات الدفع تظهر لك بعد أن تراجع الوكالة طلبك، ولا تدفع قبل الموافقة على المبلغ.";
 
 // A fixed-price service (pricingMode FIXED with a positive price, set by the
 // agency): the price is final, so there is no quote and no approval step.

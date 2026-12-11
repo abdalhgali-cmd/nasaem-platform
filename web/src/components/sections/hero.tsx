@@ -53,7 +53,7 @@ export async function Hero() {
               <span className="text-gold-shimmer">العمرة وخدمات السفر</span>
             </>
           }
-          defaultDescription={`${siteConfig.name}: العمرة، الموافقة الأمنية لمصر، التأشيرات، وتذاكر الطيران والعبّارات — بمتطلبات واضحة ومتابعة للطلب خطوة بخطوة.`}
+          defaultDescription={`${siteConfig.name}: العمرة، التأشيرات والموافقة الأمنية، الطيران والعبّارات، الفنادق وباقات السفر وتساهيل — بمتطلبات واضحة ومتابعة للطلب خطوة بخطوة.`}
         />
       </Container>
     </section>

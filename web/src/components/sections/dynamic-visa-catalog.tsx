@@ -24,6 +24,8 @@ type PublicVisaType = {
   validity: string | null;
   entryType: string | null;
   category: string;
+  pricingMode?: "FIXED" | "QUOTE";
+  active?: boolean;
 };
 
 const categoryPresentation: Record<string, { label: string; icon: typeof Stamp; tone: string }> = {
@@ -46,7 +48,7 @@ export function DynamicVisaCatalog({ selectedVisaCode, selectedCategory }: { sel
       const payload = (await response.json()) as { success?: boolean; data?: { visaTypes?: PublicVisaType[] }; message?: string };
       if (!response.ok || !payload.success) throw new Error(payload.message || "تعذر تحميل أنواع التأشيرات");
       // Umrah is its own section (/umrah), never a card in the visa list.
-      setVisas((payload.data?.visaTypes ?? []).filter((item) => item.category !== "UMRAH_PACKAGE" && item.category !== "UMRAH"));
+      setVisas((payload.data?.visaTypes ?? []).filter((item) => item.active !== false && item.category !== "UMRAH_PACKAGE" && item.category !== "UMRAH"));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر تحميل أنواع التأشيرات، حاول تحديث الصفحة");
     } finally {
@@ -71,7 +73,7 @@ export function DynamicVisaCatalog({ selectedVisaCode, selectedCategory }: { sel
       const highlighted = visa.code === selectedVisaCode;
       const details = [visa.processingTime && `المعالجة: ${visa.processingTime}`, visa.validity && `الصلاحية: ${visa.validity}`, visa.stayDuration && `مدة الإقامة: ${visa.stayDuration}`, visa.entryType && `الدخول: ${visa.entryType}`].filter(Boolean) as string[];
       const numericPrice = Number(visa.basePrice);
-      const hasPublishedPrice = Number.isFinite(numericPrice) && numericPrice > 0;
+      const hasPublishedPrice = visa.pricingMode === "FIXED" && Number.isFinite(numericPrice) && numericPrice > 0;
       return <article key={visa.id} className={cn("flex h-full flex-col rounded-3xl border p-7 shadow-sm transition-shadow hover:shadow-lg", highlighted ? "border-accent ring-2 ring-accent/30" : "border-border bg-card")}>
         <div className="flex items-start justify-between gap-3"><span className={cn("flex size-12 items-center justify-center rounded-2xl", presentation.tone)}><Icon className="size-6" /></span><span className="rounded-full bg-accent/10 px-3 py-1 text-[11px] font-bold text-accent-foreground/80 dark:text-accent">{presentation.label}</span></div>
         <div className="mt-4 flex items-start justify-between gap-4"><div><h3 className="text-lg font-bold text-foreground">{visa.name}</h3>{visa.nameEn ? <p className="mt-1 text-xs text-muted-foreground" dir="ltr">{visa.nameEn}</p> : null}<p className="mt-1 text-xs font-medium text-muted-foreground">{visa.country}</p></div><div className="shrink-0 text-end">{hasPublishedPrice ? <><p className="text-xl font-extrabold text-primary dark:text-secondary">{numericPrice.toLocaleString("en-US")}</p><p className="text-xs text-muted-foreground">{visa.currency}</p></> : <p className="max-w-28 text-xs font-semibold leading-5 text-muted-foreground">التكلفة تحدد بعد مراجعة الطلب</p>}</div></div>

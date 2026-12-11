@@ -1,0 +1,55 @@
+import "./env.js";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import prisma from "../src/config/database.js";
+import { registerCustomer, uniqueSuffix } from "./helpers/api.js";
+
+test("customer hotel orders honor HOTEL_SEARCH as well as active records and explicit intake scope", async () => {
+  const hotel = await prisma.service.findUnique({ where: { code: "SVC-HOTEL" } });
+  const ferry = await prisma.service.findUnique({ where: { code: "SVC-FERRY" } });
+  const original = await prisma.featureFlag.findUnique({ where: { key: "HOTEL_SEARCH" } });
+  assert.ok(hotel?.active && ferry?.active && original, "the published test catalog and flag are seeded");
+  const { agent, customer } = await registerCustomer();
+  const originalScope = process.env.PUBLIC_INTAKE_SCOPE;
+
+  try {
+    delete process.env.PUBLIC_INTAKE_SCOPE;
+    await prisma.featureFlag.update({ where: { key: "HOTEL_SEARCH" }, data: { enabled: false } });
+    const blocked = await agent.post("/api/customer/orders").send({ serviceId: hotel.id, quantity: 2 });
+    assert.equal(blocked.status, 403, JSON.stringify(blocked.body));
+    assert.equal(blocked.body.code, "FEATURE_DISABLED");
+    assert.equal(await prisma.order.count({ where: { customerId: customer.id } }), 0);
+
+    const unrelated = await agent.post("/api/customer/orders").send({ serviceId: ferry.id });
+    assert.equal(unrelated.status, 201, JSON.stringify(unrelated.body));
+    assert.equal(unrelated.body.data.items[0].serviceId, ferry.id);
+
+    await prisma.featureFlag.update({ where: { key: "HOTEL_SEARCH" }, data: { enabled: true } });
+    process.env.PUBLIC_INTAKE_SCOPE = "UMRAH,EGYPT_CLEARANCE";
+    const restricted = await agent.post("/api/customer/orders").send({ serviceId: hotel.id });
+    assert.equal(restricted.status, 403, JSON.stringify(restricted.body));
+    assert.equal(restricted.body.code, "SERVICE_NOT_OFFERED", "a feature flag does not override an explicit rollout restriction");
+
+    delete process.env.PUBLIC_INTAKE_SCOPE;
+    const inactive = await prisma.service.create({ data: {
+      code: `TEST-INACTIVE-HOTEL-${uniqueSuffix()}`, name: "TEST فندق غير منشور", category: "hotel", basePrice: 100, active: false,
+    } });
+    const unpublished = await agent.post("/api/customer/orders").send({ serviceId: inactive.id });
+    assert.equal(unpublished.status, 403, JSON.stringify(unpublished.body));
+    assert.equal(unpublished.body.code, "SERVICE_NOT_OFFERED");
+    assert.equal(await prisma.order.count({ where: { customerId: customer.id } }), 1, "refusals did not create orders");
+
+    const accepted = await agent.post("/api/customer/orders").send({ serviceId: hotel.id, quantity: 2 });
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+    assert.equal(accepted.body.data.customerId, customer.id);
+    assert.equal(accepted.body.data.items[0].serviceId, hotel.id);
+    assert.equal(accepted.body.data.items[0].quantity, 2);
+    assert.equal(Number(accepted.body.data.totalAmount), Number(hotel.basePrice) * 2, "the published catalog price is unchanged");
+    assert.equal(accepted.body.data.currency, hotel.currency);
+    assert.equal(await prisma.order.count({ where: { customerId: customer.id } }), 2);
+  } finally {
+    await prisma.featureFlag.update({ where: { key: "HOTEL_SEARCH" }, data: { enabled: original.enabled } });
+    if (originalScope === undefined) delete process.env.PUBLIC_INTAKE_SCOPE;
+    else process.env.PUBLIC_INTAKE_SCOPE = originalScope;
+  }
+});

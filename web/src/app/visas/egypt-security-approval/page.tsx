@@ -258,7 +258,7 @@ export default async function EgyptSecurityApprovalPage() {
       </section>
 
       <Faq items={faqItems} />
-      {/* No «related services»: the approved customer scope is Umrah and Egypt only. */}
+      {/* This page stays focused on the approval and its booking follow-up. */}
 
       <section className="py-16">
         <Container>

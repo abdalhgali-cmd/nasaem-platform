@@ -4,7 +4,7 @@ import { umrahKindOffers, UMRAH_UNAVAILABLE } from "../umrah-view.js";
 import { loadAgency, whatsappLink } from "../agency.js";
 import { esc } from "../ui.js";
 import { icon } from "../icons.js";
-import { goToTab } from "../router.js";
+import { goToTab, replace } from "../router.js";
 import { openServiceItem } from "./services.js";
 import { GUIDE_CHOICES, guideOutcome } from "../smart-guide-core.js";
 
@@ -20,7 +20,7 @@ export async function renderSmartGuideScreen({ bodyEl }) {
       <div class="package-list" id="smartGuideChoices">
         ${GUIDE_CHOICES.map((choice) => `
           <button type="button" class="package-card" data-guide="${esc(choice.key)}">
-            <span class="service-card-icon">${icon(choice.key === "umrah" ? "umrah" : choice.key === "egypt" ? "shield-check" : "requests", { size: 22 })}</span>
+            <span class="service-card-icon">${icon(choice.icon, { size: 22 })}</span>
             <span><b>${esc(choice.label)}</b><small>${esc(choice.help)}</small></span>
             <span class="chevron">${icon("chevron-start", { size: 16 })}</span>
           </button>`).join("")}
@@ -57,7 +57,7 @@ export async function renderSmartGuideScreen({ bodyEl }) {
     });
     choicesMount.querySelector("#smartGuideBack")?.addEventListener("click", () => {
       // Back to the original choices without preserving any personal data.
-      renderSmartGuideScreen({ bodyEl });
+      replace("smartGuide", {}, { title: "مساعد نسائم" });
     });
   }
 
@@ -87,9 +87,24 @@ export async function renderSmartGuideScreen({ bodyEl }) {
         showOptions(options, (option) => openServiceItem(option.item.item, { variantCode: option.item.code }));
         return;
       }
-      const outcome = guideOutcome("umrah", catalog);
+      const key = button.dataset.guide;
+      const outcome = guideOutcome(key, catalog);
+      if (outcome.action === "choose") {
+        status.textContent = "اختر الخدمة للاطلاع على تفاصيلها ومتطلباتها قبل بدء الطلب.";
+        showOptions(outcome.services.map((item) => ({
+          label: item.name,
+          description: item.country || (key === "packages" ? "حدد الوجهة والتواريخ والمسافرين في الطلب" : "اطّلع على المستندات المطلوبة قبل التقديم"),
+          enabled: true,
+          item,
+        })), (option) => openServiceItem(option.item));
+        return;
+      }
       if (outcome.action !== "service") {
-        status.textContent = "العمرة غير منشورة حالياً. تواصل مع موظف الوكالة للتأكد من التوفر.";
+        status.textContent = "هذه الخدمة غير منشورة حالياً. تواصل مع موظف الوكالة للتأكد من التوفر.";
+        return;
+      }
+      if (key !== "umrah") {
+        openServiceItem(outcome.service);
         return;
       }
       const packages = await loadPackages();
