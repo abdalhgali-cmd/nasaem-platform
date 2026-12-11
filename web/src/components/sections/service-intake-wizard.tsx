@@ -20,6 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { siteConfig } from "@/lib/site-config";
+import { isTravelPackage } from "@/lib/service-routes";
 import { UMRAH_KIND_LABELS, isValidContactPhone, umrahPackageDetails } from "@/lib/umrah-package";
 import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
@@ -58,6 +59,7 @@ type PublicService = {
   priceUnit?: "PER_REQUEST" | "PER_TRAVELER" | null;
   paymentAfterDocumentReview?: boolean | null;
   features?: string[] | null;
+  active?: boolean;
 };
 
 type PublicVisaType = {
@@ -75,6 +77,7 @@ type PublicVisaType = {
   paymentAfterDocumentReview?: boolean | null;
   serviceId: string | null;
   category: string;
+  active?: boolean;
 };
 
 type Traveler = {
@@ -285,13 +288,16 @@ export function ServiceIntakeWizard({
   initialServiceCode,
   serviceCatalog = "packages",
   visaCategory,
+  visaServiceId,
   umrahFlow = false,
 }: {
   service: IntakeServiceKind;
   /** Deep-link into a specific package/visa type by its Service/VisaType code (e.g. from a package card's CTA). */
   initialServiceCode?: string;
-  /** A dedicated non-visa service uses the Service catalog, not Umrah packages. */
-  serviceCatalog?: "packages" | "services";
+  /** Keep ordinary travel packages separate from the Umrah package journey. */
+  serviceCatalog?: "packages" | "travel-packages" | "services";
+  /** Narrow a service with several linked visa types to its own options. */
+  visaServiceId?: string;
   /**
    * Restricts the "اختر نوع التأشيرة" step to one VisaType.category
    * (INTERNATIONAL/UMRAH/FAMILY_VISIT/OTHER — see backend/src/utils/enums.js).
@@ -410,8 +416,8 @@ export function ServiceIntakeWizard({
   // documents after resuming rather than the wizard silently pretending
   // they're still there.
   const draftKey = React.useMemo(
-    () => `nasaem-intake-draft:${service}:${initialServiceCode || "default"}`,
-    [service, initialServiceCode]
+    () => `nasaem-intake-draft:${service}:${initialServiceCode || (serviceCatalog === "travel-packages" ? "travel-packages" : "default")}`,
+    [service, initialServiceCode, serviceCatalog]
   );
   const [draftAvailable, setDraftAvailable] = React.useState(false);
   const [draftRestored, setDraftRestored] = React.useState(false);
@@ -793,7 +799,7 @@ export function ServiceIntakeWizard({
     let ignore = false;
 
     const query = visaCategory ? `?visaCategory=${encodeURIComponent(visaCategory)}` : "";
-    const catalogUrl = service === "package" && serviceCatalog === "packages"
+    const catalogUrl = service === "package" && serviceCatalog !== "services"
       ? `${API_URL}/services/public/packages`
       : `${API_URL}/services/public${query}`;
 
@@ -807,14 +813,15 @@ export function ServiceIntakeWizard({
       .then((payload) => {
         if (ignore) return;
         if (service === "package") {
-          setServices(Array.isArray(payload?.data) ? payload.data : payload?.data?.services ?? []);
+          const allServices: PublicService[] = Array.isArray(payload?.data) ? payload.data : payload?.data?.services ?? [];
+          setServices(allServices.filter(item => item.active !== false));
           setVisaTypes([]);
         } else {
-          setServices(payload?.data?.services ?? []);
+          setServices((payload?.data?.services ?? []).filter((item: PublicService) => item.active !== false));
           // Umrah has its own section: never offered as a visa type here
           // (an explicit ?visaCategory=UMRAH request still gets it).
           const allVisaTypes: PublicVisaType[] = payload?.data?.visaTypes ?? [];
-          setVisaTypes(visaCategory ? allVisaTypes : allVisaTypes.filter((visa) => visa.category !== "UMRAH"));
+          setVisaTypes(allVisaTypes.filter(visa => visa.active !== false && (visaCategory || visa.category !== "UMRAH") && (!visaServiceId || visa.serviceId === visaServiceId)));
         }
       })
       .catch(() => {
@@ -827,11 +834,13 @@ export function ServiceIntakeWizard({
     return () => {
       ignore = true;
     };
-  }, [service, visaCategory, serviceCatalog, catalogAttempt]);
+  }, [service, visaCategory, visaServiceId, serviceCatalog, catalogAttempt]);
 
   const packageServices = React.useMemo(
     () => serviceCatalog === "services"
       ? services.filter(s => s.code === initialServiceCode)
+      : serviceCatalog === "travel-packages"
+      ? services.filter(isTravelPackage)
       : services.filter(s => s.category === "UMRAH_PACKAGE" && (!umrahFlow || Boolean(umrahPackageDetails(s.features).kind))),
     [services, serviceCatalog, initialServiceCode, umrahFlow]
   );
@@ -860,6 +869,7 @@ export function ServiceIntakeWizard({
       : "");
 
   const selectedPackage = packageServices.find((p) => p.id === effectiveServiceId);
+  const generalTravelPackage = Boolean(selectedPackage && isTravelPackage(selectedPackage));
   const isAppointment = selectedPackage?.category === "tasheel";
   const selectedVisaType = visaTypes.find((v) => v.id === effectiveVisaTypeId);
   // Same rule as the server: an Umrah service or package request (an Umrah
@@ -1937,6 +1947,9 @@ export function ServiceIntakeWizard({
         <StepShell
           title={service === "package" ? serviceCatalog === "services" ? "الخدمة المختارة" : "اختر الباقة" : "اختر نوع التأشيرة"}
         >
+          {(service === "package" ? packageServices : visaTypes).length === 0 ? (
+            <p className="rounded-2xl border border-border p-5 text-sm text-muted-foreground" role="status">لا توجد خيارات منشورة لهذه الخدمة حاليًا.</p>
+          ) : null}
           <div className="grid gap-3">
             {(service === "package" ? packageServices : visaTypes).map((item) => {
               const isSelected =
@@ -1962,12 +1975,12 @@ export function ServiceIntakeWizard({
                     <PackageOptionDetails item={item as PublicService} />
                   ) : (
                     <>
-                      {Number(item.basePrice) > 0 ? (
+                      {item.pricingMode === "FIXED" && Number(item.basePrice) > 0 ? (
                         <span className="mt-1 block text-xs text-muted-foreground" dir="ltr">
                           يبدأ من {Number(item.basePrice).toLocaleString("en-US")} {item.currency}
                         </span>
-                      ) : null}
-                      {Number(item.basePrice) > 0 && item.currency !== "SDG" && item.priceSdg != null ? (
+                      ) : <span className="mt-1 block text-xs text-muted-foreground">{item.pricingMode === "FIXED" ? "السعر غير متاح حاليًا" : "السعر بعد مراجعة الطلب"}</span>}
+                      {item.pricingMode === "FIXED" && Number(item.basePrice) > 0 && item.currency !== "SDG" && item.priceSdg != null ? (
                         <span className="mt-1 block text-xs font-bold text-primary">
                           يعادل {Math.round(item.priceSdg).toLocaleString("en-US")} جنيه سوداني
                         </span>
@@ -1995,11 +2008,12 @@ export function ServiceIntakeWizard({
           description={
             needsGuarantor
               ? "حدد عدد المعتمرين وتاريخ السفر المفضل. التاريخ مبدئي وليس حجزًا مؤكدًا؛ تؤكد الوكالة الموعد لاحقًا."
+              : generalTravelPackage ? "حدد عدد المسافرين. الوجهة والتواريخ المطلوبة تظهر ضمن متطلبات الباقة، ويؤكد الفريق تفاصيل الرحلة بعد المراجعة."
               : "حدد عدد المسافرين، ويمكنك إضافة تاريخ السفر المتوقع الآن أو تركه لوقت لاحق."
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+            {!generalTravelPackage ? <div className="flex flex-col gap-1.5">
               <label className={labelClass} htmlFor="wizard-travel-date">
                 {needsGuarantor ? "تاريخ السفر المفضل" : "تاريخ السفر المتوقع"}
                 {travelDateRequired ? " *" : " (اختياري)"}
@@ -2019,7 +2033,7 @@ export function ServiceIntakeWizard({
                   تاريخ مبدئي وليس حجزًا مؤكدًا.
                 </p>
               ) : null}
-            </div>
+            </div> : null}
             <div className="flex flex-col gap-1.5">
               <label className={labelClass}>عدد المسافرين</label>
               <input
@@ -2637,13 +2651,13 @@ function PackageOptionDetails({ item }: { item: PublicService }) {
           السعر: <span dir="ltr">{price.toLocaleString("en-US")} {item.currency}</span>
           {perTraveler ? umrah ? " للمعتمر" : " للمسافر" : " للطلب"}
         </span>
-      ) : price > 0 ? (
+      ) : umrah && price > 0 && item.pricingMode !== "FIXED" ? (
         <span className="text-muted-foreground">
           {/* The phrase stays right-to-left; only the amount is isolated as LTR. */}
           يبدأ من <span dir="ltr">{price.toLocaleString("en-US")} {item.currency}</span>
         </span>
-      ) : null}
-      {price > 0 && item.currency !== "SDG" ? (
+      ) : <span className="text-muted-foreground">{item.pricingMode === "FIXED" ? "السعر غير متاح حاليًا" : "السعر بعد مراجعة الطلب"}</span>}
+      {price > 0 && (fixed || umrah) && item.currency !== "SDG" ? (
         item.priceSdg != null ? (
           <span className="font-bold text-primary dark:text-secondary" data-testid="package-price-sdg">
             يعادل {Math.round(item.priceSdg).toLocaleString("en-US")} جنيه سوداني

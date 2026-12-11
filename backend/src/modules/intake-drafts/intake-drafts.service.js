@@ -17,6 +17,8 @@ import { announceNewContactRequest } from "../contact-requests/contact-requests.
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
 import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
+import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
+import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 
 // Smart Case Operations — Release B (server-side intake drafts). The
 // authoritative pre-submission state for an in-progress intake, so a weak
@@ -343,6 +345,13 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   });
 
   if (!draft.name || !draft.phone) return { error: "INCOMPLETE_DRAFT" };
+  // A draft can outlive a service toggle. Apply the same published-category
+  // gate as direct intake before converting it, keeping its data resumable.
+  if (draft.serviceId) {
+    const service = await prisma.service.findUnique({ where: { id: draft.serviceId }, select: { category: true } });
+    const flagKey = service ? SERVICE_CATEGORY_FEATURE_FLAGS[service.category] : null;
+    if (flagKey && !(await isFeatureEnabled(flagKey))) return { error: "FEATURE_DISABLED" };
+  }
   const egyptValidation = await validateEgyptClearanceDraft(draft);
   if (egyptValidation) return egyptValidation;
 

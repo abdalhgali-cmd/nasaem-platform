@@ -4,31 +4,26 @@ import { Container } from "@/components/container";
 import { SectionHeading } from "@/components/section-heading";
 import { FadeIn, Stagger } from "@/components/motion/fade-in";
 import { getSiteAssetUrls } from "@/lib/site-assets";
-import { getPublicServices, type PublicService } from "@/lib/services";
+import { getPublicCatalog, type PublicService } from "@/lib/services";
 import { resolveHomepageIcon } from "@/lib/homepage-icons";
-import { resolveServiceHref } from "@/lib/service-routes";
+import { isTravelPackage, resolveServiceHref } from "@/lib/service-routes";
 import { isActiveServiceRoute } from "@/lib/active-services";
 import { formatPrice, formatSdgEquivalent, hasPublishedPrice } from "@/lib/price";
 
 type DisplayService = PublicService & { icon: LucideIcon; href: string; imageUrl?: string };
 
 export async function Services({ limit, showAllLink = false }: { limit?: number; showAllLink?: boolean } = {}) {
-  const [allServices, assetUrls] = await Promise.all([getPublicServices(), getSiteAssetUrls()]);
-  // The homepage's primary services grid is meant to be the small set of
-  // top-level entry points (عمرة، فنادق، تأشيرة عمل، ...) a first-time
-  // customer scans in seconds — not every priced package/tier underneath
-  // one of them (e.g. Umrah's 3 SVC-UMRAH-* sub-packages, seeded under
-  // category "package"). Those already get their own presentation via
-  // FeaturedUmrah and each package's own page; listing them again here
-  // turned this into an 11+ card wall duplicating what's below it.
-  const services = allServices.filter(
-    (service) =>
-      service.category !== "package" &&
-      service.category !== "UMRAH_PACKAGE" &&
-      !service.code.startsWith("SVC-UMRAH-") &&
-      // Only the approved customer services (Umrah, Egypt security approval).
-      isActiveServiceRoute(resolveServiceHref(service))
-  );
+  const [catalog, assetUrls] = await Promise.all([getPublicCatalog(), getSiteAssetUrls()]);
+  // A linked visa is already reachable through its service's page. Include
+  // independent visa types and every published travel package as well, without
+  // repeating items returned by both public catalog endpoints.
+  // Umrah's package variants stay inside its dedicated package chooser.
+  const serviceIds = new Set(catalog.services.map(item => item.id));
+  const services = [
+    ...catalog.services,
+    ...catalog.visaTypes.filter(item => !item.serviceId || !serviceIds.has(item.serviceId)),
+    ...catalog.packages.filter(isTravelPackage),
+  ].filter(service => service.category.toLowerCase() !== "umrah_package" && !service.code.startsWith("SVC-UMRAH-") && isActiveServiceRoute(resolveServiceHref(service)));
   const uniqueServices = Array.from(
     new Map(services.map((service) => [resolveServiceHref(service), service])).values()
   );

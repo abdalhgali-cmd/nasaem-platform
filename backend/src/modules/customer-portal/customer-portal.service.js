@@ -14,6 +14,9 @@ import { createNotification } from "../../utils/notifications.js";
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
+import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
+import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
+import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 
 const ACTIVE_ORDER_STATUSES = ["NEW", "UNDER_REVIEW", "WAITING_DOCUMENTS", "PAYMENT_PENDING", "PROCESSING", "APPROVED"];
 
@@ -153,9 +156,14 @@ export async function listMyCoupons(customerId) {
 export async function createSelfOrder(customerId, { serviceId, visaTypeId, quantity, couponCode }) {
   const service = await prisma.service.findUnique({ where: { id: serviceId } });
   if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
+  // Self-checkout uses the same category gate as contact-request intake.
+  // Refuse before creating an order or consuming a coupon.
+  const flagKey = SERVICE_CATEGORY_FEATURE_FLAGS[service.category];
+  if (flagKey && !(await isFeatureEnabled(flagKey))) return { error: "FEATURE_DISABLED" };
 
   let unitPrice = service.basePrice;
   let currency = service.currency;
+  let priceItem = service;
 
   if (visaTypeId) {
     const visaType = await prisma.visaType.findUnique({ where: { id: visaTypeId } });
@@ -164,6 +172,18 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
     }
     unitPrice = visaType.basePrice;
     currency = visaType.currency;
+    priceItem = visaType;
+  }
+
+  // A quoted service must collect its checklist through ContactRequest intake
+  // and receive the agency's quote. Its catalog amount is not a checkout price
+  // (including 0, which means no announced price, not a free confirmed order).
+  // Resolve the selected visa only after checking it belongs to this service.
+  if (catalogPricing(priceItem).mode !== "FIXED") {
+    return { error: "SERVICE_REQUIRES_INTAKE", details: {
+      serviceId: service.id, code: service.code, category: service.category, pricingMode: "QUOTE",
+      ...(visaTypeId ? { visaTypeId } : {}),
+    } };
   }
 
   const actorUserId = await getSystemActorId();

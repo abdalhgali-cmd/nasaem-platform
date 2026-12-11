@@ -13,6 +13,7 @@ export type PublicService = {
   priceSdg: number | null;
   pricingMode: "FIXED" | "QUOTE";
   priceUnit: "PER_REQUEST" | "PER_TRAVELER";
+  active?: boolean;
 };
 
 export type PublicVisaType = PublicService & {
@@ -40,9 +41,9 @@ export async function getPublicCatalog(): Promise<PublicCatalog> {
       : {};
 
     return {
-      services: Array.isArray(catalogPayload.data?.services) ? catalogPayload.data.services : [],
-      visaTypes: Array.isArray(catalogPayload.data?.visaTypes) ? catalogPayload.data.visaTypes : [],
-      packages: Array.isArray(packagesPayload.data) ? packagesPayload.data : [],
+      services: Array.isArray(catalogPayload.data?.services) ? catalogPayload.data.services.filter(item => item.active !== false) : [],
+      visaTypes: Array.isArray(catalogPayload.data?.visaTypes) ? catalogPayload.data.visaTypes.filter(item => item.active !== false) : [],
+      packages: Array.isArray(packagesPayload.data) ? packagesPayload.data.filter(item => item.active !== false) : [],
     };
   } catch {
     return { services: [], visaTypes: [], packages: [] };

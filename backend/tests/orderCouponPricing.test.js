@@ -11,6 +11,7 @@ async function createTestService(agent, basePrice = 100) {
     category: "qa-order-coupon-test",
     basePrice,
     currency: "SAR",
+    pricingMode: "FIXED",
   });
   assert.equal(res.status, 201);
   return res.body.data;

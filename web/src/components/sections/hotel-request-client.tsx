@@ -23,10 +23,11 @@ export function HotelRequestClient() {
 
   React.useEffect(() => {
     fetch(`${API_URL}/services/public`)
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error("catalog unavailable"); return r.json(); })
       .then((payload) => {
-        const hotel = (payload?.data?.services ?? []).find((item: { code?: string }) => item.code === "SVC-HOTEL");
+        const hotel = (payload?.data?.services ?? []).find((item: { code?: string; active?: boolean }) => item.code === "SVC-HOTEL" && item.active !== false);
         setServiceId(hotel?.id ?? "");
+        if (!hotel) setError("خدمة الفنادق غير متاحة للطلب حاليًا.");
       })
       .catch(() => setError("تعذر تحميل خدمة الفنادق، حاول تحديث الصفحة."))
       .finally(() => setLoading(false));

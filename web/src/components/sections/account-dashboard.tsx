@@ -2,6 +2,7 @@
 
 /* eslint-disable react-hooks/set-state-in-effect -- these effects synchronize remote customer data into local UI state. */
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BadgePercent,
@@ -25,6 +26,7 @@ import { API_URL } from "@/lib/api-url";
 import { clearCustomerToken } from "@/lib/customer-session";
 import { siteConfig } from "@/lib/site-config";
 import { LegalDisclosure } from "@/components/legal-disclosure";
+import { resolveServiceHref } from "@/lib/service-routes";
 
 type CustomerProfile = {
   id: string;
@@ -135,7 +137,7 @@ type CouponSummary = {
 
 type CouponLists = { available: CouponSummary[]; used: CouponSummary[]; expired: CouponSummary[] };
 
-type PublicService = { id: string; name: string; category: string; basePrice: string; currency: string };
+type PublicService = { id: string; code: string; name: string; category: string; basePrice: string; currency: string; pricingMode: "FIXED" | "QUOTE" };
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
   NEW: "طلب جديد",
@@ -437,12 +439,13 @@ function OrderCard({ order }: { order: OrderSummary }) {
   );
 }
 
-// The "هل لديك كوبون خصم؟" flow: pick a service, optionally apply a
+// Fixed-price services can optionally apply a
 // coupon code (validated + priced server-side via /coupons/validate before
 // the order is even created), then submit. The order itself is created via
 // POST /customer/orders, which re-validates and re-applies the coupon
 // server-side from scratch — this panel's preview is a convenience, never
-// the source of truth for the final price.
+// the source of truth for the final price. Quote services start through their
+// own intake flow so customer details and documents reach the agency first.
 function NewOrderPanel() {
   const [services, setServices] = React.useState<PublicService[]>([]);
   const [serviceId, setServiceId] = React.useState("");
@@ -466,8 +469,11 @@ function NewOrderPanel() {
   }, []);
 
   const selectedService = services.find((s) => s.id === serviceId) || null;
+  const needsIntake = selectedService !== null && selectedService.pricingMode !== "FIXED";
+  const busy = validating || submitting;
 
   async function handleApplyCoupon() {
+    if (busy || needsIntake) return;
     setCouponError(null);
     setPreview(null);
     if (!selectedService) {
@@ -496,6 +502,7 @@ function NewOrderPanel() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy || needsIntake) return;
     setError(null);
     setResult(null);
     if (!selectedService) {
@@ -513,6 +520,19 @@ function NewOrderPanel() {
       setPreview(null);
       setServiceId("");
     } catch (err) {
+      if (err instanceof CustomerApiError && err.status === 409 &&
+          typeof err.errors === "object" && err.errors !== null &&
+          "code" in err.errors && err.errors.code === "SERVICE_REQUIRES_INTAKE") {
+        // The catalog may have changed since it was loaded. Keep the same
+        // service id/code, remove the financial preview and offer its intake
+        // route; never retry the rejected order automatically.
+        setServices((current) => current.map((service) => service.id === selectedService.id
+          ? { ...service, pricingMode: "QUOTE" }
+          : service));
+        setCouponCode("");
+        setPreview(null);
+        setCouponError(null);
+      }
       setError(err instanceof CustomerApiError ? err.message : "تعذر إنشاء الطلب");
     } finally {
       setSubmitting(false);
@@ -520,10 +540,10 @@ function NewOrderPanel() {
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm" data-testid="new-order-panel">
       <h3 className="mb-1 text-sm font-bold text-foreground">طلب خدمة جديدة</h3>
       <p className="mb-3 text-xs text-muted-foreground">
-        هذا المسار ينشئ طلبًا داخل حسابك لمتابعته من لوحة العميل. إذا بدأت من نموذج الخدمة العام، فستتابع طلبك من صفحة التتبع.
+        اختر الخدمة المناسبة لبدء طلبك. الخدمات التي تحتاج عرض سعر تبدأ من نموذجها لإكمال البيانات والمستندات المطلوبة.
       </p>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
@@ -534,33 +554,41 @@ function NewOrderPanel() {
             id="new-order-service"
             required
             value={serviceId}
+            disabled={busy}
             onChange={(e) => {
               setServiceId(e.target.value);
               setPreview(null);
               setCouponError(null);
+              setError(null);
+              setResult(null);
             }}
             className="h-11 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
           >
             <option value="">اختر الخدمة</option>
             {services.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} — {formatMoney(s.basePrice, s.currency)}
+                {s.name} — {s.pricingMode === "FIXED" ? formatMoney(s.basePrice, s.currency) : "السعر بعد مراجعة الطلب"}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="rounded-xl border border-dashed border-border bg-background p-4">
+        {needsIntake ? (
+          <p className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground">
+            أكمل بياناتك ومستنداتك في نموذج الخدمة. تراجع الوكالة الطلب وتحدد السعر قبل التأكيد.
+          </p>
+        ) : <div className="rounded-xl border border-dashed border-border bg-background p-4">
           <p className="mb-2 text-sm font-semibold text-foreground">هل لديك كوبون خصم؟</p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
               value={couponCode}
               onChange={(e) => setCouponCode(e.target.value)}
+              disabled={busy}
               dir="ltr"
               placeholder="أدخل الكود"
               className="h-11 flex-1 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary"
             />
-            <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={validating || !couponCode.trim()}>
+            <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={busy || !couponCode.trim()}>
               {validating ? <Loader2 className="size-4 animate-spin" /> : <BadgePercent className="size-4" />}
               تطبيق
             </Button>
@@ -575,9 +603,9 @@ function NewOrderPanel() {
               </span>
             </div>
           ) : null}
-        </div>
+        </div>}
 
-        {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
         {result ? (
           <p className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
             <CheckCircle2 className="size-4" />
@@ -585,10 +613,14 @@ function NewOrderPanel() {
           </p>
         ) : null}
 
-        <Button type="submit" variant="gold" disabled={submitting || !serviceId} className="self-start">
+        {needsIntake && selectedService ? (
+          <Button asChild variant="gold" className="self-start">
+            <Link href={resolveServiceHref(selectedService)}>متابعة إلى نموذج الخدمة</Link>
+          </Button>
+        ) : <Button type="submit" variant="gold" disabled={busy || !serviceId} className="self-start">
           {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
           {submitting ? "جارٍ الإرسال..." : "إرسال الطلب"}
-        </Button>
+        </Button>}
       </form>
     </div>
   );

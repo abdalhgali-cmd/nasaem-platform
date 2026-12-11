@@ -32,7 +32,7 @@ const JOURNEYS = [
 function answerFor(requirement) {
   if (requirement.type === "NUMBER") return 1;
   if (requirement.type === "YES_NO") return false;
-  if (requirement.type === "DATE") return "2026-12-01";
+  if (requirement.type === "DATE") return new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
   if (requirement.type === "SELECT") {
     const first = (requirement.options || [])[0];
     return typeof first === "string" ? first : first?.value ?? first?.label;
