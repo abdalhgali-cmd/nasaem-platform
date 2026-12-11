@@ -45,7 +45,7 @@ test.describe("Homepage — primary service entry", () => {
     await entry.getByRole("tab", { name: "الفنادق", exact: true }).click();
     await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/hotels");
     await entry.getByRole("tab", { name: "باقات السفر", exact: true }).click();
-    await entry.getByLabel("النوع", { exact: true }).selectOption("SVC-PKG-HONEYMOON");
+    await entry.getByRole("combobox", { name: "النوع", exact: true }).selectOption("SVC-PKG-HONEYMOON");
     await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/packages?package=SVC-PKG-HONEYMOON#book");
     await entry.getByRole("tab", { name: "تساهيل", exact: true }).click();
     await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/services/tasheel");
