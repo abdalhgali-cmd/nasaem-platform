@@ -19,3 +19,27 @@ test("notification time is stable for invalid or future dates", () => {
   assert.equal(notificationTimeAgo("2026-11-27T08:45:00Z", now), "منذ 15 د");
   assert.equal(notificationTimeAgo("2026-11-26T09:00:00Z", now), "منذ 1 يوم");
 });
+
+test("document corrections open the exact requirement and traveler", () => {
+  for (const type of ["CONTACT_REQUEST_DOCUMENT_REJECTED", "CONTACT_REQUEST_DOCUMENT_REQUESTED"]) {
+    assert.deepEqual(notificationTarget({
+      contactRequestId: "case-1", orderId: "order-2", type,
+      requirementId: "passport", travelerId: "pilgrim-2",
+    }), {
+      screen: "requestDetail",
+      params: { requestId: "case-1", focus: "rejectedDocument", focusRow: "passport::pilgrim-2" },
+    });
+  }
+  assert.deepEqual(notificationTarget({
+    contactRequestId: "case-1", type: "CONTACT_REQUEST_DOCUMENT_REQUESTED", requirementId: "guarantor",
+  }).params, { requestId: "case-1", focus: "rejectedDocument", focusRow: "guarantor::" });
+});
+
+test("legacy correction notifications retain the checklist fallback without guessing a target", () => {
+  assert.deepEqual(notificationTarget({
+    contactRequestId: "case-1", type: "CONTACT_REQUEST_DOCUMENT_REJECTED", requirementId: null, travelerId: "pilgrim-2",
+  }).params, { requestId: "case-1", focus: "rejectedDocument", focusRow: null });
+  assert.deepEqual(notificationTarget({
+    contactRequestId: "case-1", type: "CONTACT_REQUEST_STATUS", requirementId: "passport", travelerId: "pilgrim-2",
+  }).params, { requestId: "case-1" });
+});

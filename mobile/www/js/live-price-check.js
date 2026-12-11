@@ -18,11 +18,14 @@ export function assessLiveFixedPrice(previous, latest) {
   const current = fixedPricing(previous);
   const fresh = fixedPricing(latest);
   if (!fresh || !latest || latest.active === false) return { status: "UNAVAILABLE" };
+  // The review also shows an SDG equivalent for foreign-currency prices.
+  // Refresh it and reset acceptance when its rate changes or becomes unavailable.
   if (!current ||
       fresh.unitPrice !== current.unitPrice ||
       fresh.currency !== current.currency ||
       fresh.priceUnit !== current.priceUnit ||
-      fresh.paymentAfterDocumentReview !== current.paymentAfterDocumentReview) {
+      fresh.paymentAfterDocumentReview !== current.paymentAfterDocumentReview ||
+      (fresh.currency !== "SDG" && fresh.fxRateToSdg !== current.fxRateToSdg)) {
     return { status: "CHANGED", item: latest };
   }
   return { status: "CURRENT", item: latest };

@@ -1,6 +1,6 @@
 import { icon } from "./icons.js";
 import { offlineBanner, confirmDialog, toast } from "./ui.js";
-import { registerScreen, initRouter, go, goToTab, back, stackDepth, currentTab } from "./router.js";
+import { registerScreen, initRouter, go, goToTab, back, stackDepth, currentTab, currentEntry, interceptBack } from "./router.js";
 import * as auth from "./auth.js";
 
 import { renderWelcomeScreen, renderLoginScreen, renderRegisterScreen, renderForgotPasswordScreen, renderResetPasswordScreen, setOnAuthenticated } from "./screens/auth-screens.js";
@@ -24,7 +24,7 @@ import { renderAboutScreen } from "./screens/about.js";
 import { renderLegalScreen } from "./screens/legal.js";
 import { renderServiceInfoScreen } from "./screens/service-info.js";
 import { launchRoute } from "./experience-core.js";
-import { inactivityExpired } from "./session-core.js";
+import { inactivityExpired, resumeTarget } from "./session-core.js";
 import { tapFeedback } from "./motion.js";
 import { CONFIG } from "./config.js";
 import { showEnvironmentBadge } from "./environment.js";
@@ -84,7 +84,7 @@ function registerAllScreens() {
 // The app is usable without an account: every launch ends on the public
 // shell (Home, Services, Requests, Account). An account session, if one is
 // stored, is checked in the background and only unlocks account content.
-const TAB_TITLES = { home: "", services: "ابدأ طلب", requests: "متابعة الطلبات", account: "المزيد" };
+const TAB_TITLES = { home: "", services: "الخدمات", requests: "طلباتي", account: "حسابي" };
 const ACCOUNT_DEPENDENT_TABS = new Set(["home", "requests", "account"]);
 const SESSION_ENDED_NOTICE = "انتهت جلسة حسابك. يمكنك متابعة التصفح، وسجّل الدخول متى شئت لعرض حسابك.";
 
@@ -123,8 +123,20 @@ async function startFromStoredSession() {
 
 // Account state changed (verified, locked, expired, signed out): re-draw the
 // account-dependent tab the customer is looking at, if they are on its root.
+// The request to reopen once the account is unlocked (set by the inactivity lock).
+let resumeAfterUnlock = null;
+
 function wireAccountStateRefresh() {
   auth.onAccountStateChange(() => {
+    if (resumeAfterUnlock && auth.isAccountUnlocked()) {
+      const { requestId } = resumeAfterUnlock;
+      resumeAfterUnlock = null;
+      goToTab("requests", "requests", { title: TAB_TITLES.requests ?? "" })
+        .then(() => go("requestDetail", { requestId }, { title: "تفاصيل الطلب", tab: "requests" }));
+      return;
+    }
+    // Signed out or expired: nothing to resume into.
+    if (resumeAfterUnlock && [auth.SessionState.EXPIRED, auth.SessionState.NO_SESSION].includes(auth.getSessionState())) resumeAfterUnlock = null;
     const tab = currentTab();
     if (navEl.hidden || stackDepth() !== 1 || !ACCOUNT_DEPENDENT_TABS.has(tab)) return;
     goToTab(tab, tab, { title: TAB_TITLES[tab] ?? "" });
@@ -155,6 +167,9 @@ function wireBackButton() {
   const AppPlugin = window.Capacitor?.Plugins?.App;
   if (!AppPlugin) return;
   AppPlugin.addListener("backButton", () => {
+    // A screen with its own steps goes back one step first (nothing typed or
+    // picked is lost).
+    if (interceptBack()) return;
     if (stackDepth() > 1) {
       back();
       return;
@@ -181,7 +196,9 @@ function wireInactivityLock() {
   refreshLockable();
   auth.onAccountStateChange(refreshLockable);
   const lock = async () => {
+    const target = resumeTarget(currentEntry());
     if (!(await auth.lockAfterInactivity())) return;
+    resumeAfterUnlock = target;
     const tab = currentTab();
     if (!navEl.hidden && (tab === "account" || tab === "requests")) goToTab(tab, tab, { title: TAB_TITLES[tab] ?? "" });
   };

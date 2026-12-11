@@ -2,7 +2,23 @@
 // Never derive URLs from message text: use only server-provided owned resource IDs.
 export function notificationTarget(notification) {
   const requestId = String(notification?.contactRequestId || "").trim();
-  if (requestId) return { screen: "requestDetail", params: { requestId } };
+  if (requestId) {
+    const correction = ["CONTACT_REQUEST_DOCUMENT_REJECTED", "CONTACT_REQUEST_DOCUMENT_REQUESTED"].includes(notification.type);
+    const requirementId = String(notification.requirementId || "").trim();
+    const travelerId = String(notification.travelerId || "").trim();
+    return {
+      screen: "requestDetail",
+      params: {
+        requestId,
+        ...(correction ? {
+          focus: "rejectedDocument",
+          // A legacy notification without target fields lets the request
+          // resolve a rejected or required missing document from its checklist.
+          focusRow: requirementId ? `${requirementId}::${travelerId}` : null,
+        } : {}),
+      },
+    };
+  }
   const orderId = String(notification?.orderId || "").trim();
   if (orderId) return { screen: "orderDetail", params: { orderId } };
   return null;

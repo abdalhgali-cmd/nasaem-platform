@@ -18,7 +18,7 @@ export async function renderNotificationsScreen({ bodyEl }) {
         return;
       }
       listEl.innerHTML = items.map((notification) => `
-        <button class="list-item notification-row ${notification.readAt ? "" : "unread"}" data-id="${esc(notification.id)}" data-order-id="${esc(notification.orderId || "")}" data-request-id="${esc(notification.contactRequestId || "")}">
+        <button class="list-item notification-row ${notification.readAt ? "" : "unread"}" data-id="${esc(notification.id)}" data-order-id="${esc(notification.orderId || "")}" data-request-id="${esc(notification.contactRequestId || "")}" data-type="${esc(notification.type || "")}" data-target-row="${esc(notification.requirementId ? `${notification.requirementId}::${notification.travelerId || ""}` : "")}">
           <div class="list-item-icon">${icon("bell", { size: 18 })}</div>
           <div class="list-item-body">
             <strong>${esc(notification.title)}</strong>
