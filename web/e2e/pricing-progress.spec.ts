@@ -1,4 +1,4 @@
-import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { devices, expect, test, type BrowserContext, type Page, type Request, type Route } from "@playwright/test";
 import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
 
 // Fixed-price versus quote-required services, and the interactive request
@@ -87,6 +87,15 @@ test.describe.serial("pricing modes and interactive progress", () => {
     const button = app.locator("#nextStepBtn:not([disabled])");
     await button.waitFor();
     await button.dispatchEvent("click");
+  }
+
+  function watchRequestCreations() {
+    const requests: Request[] = [];
+    const track = (request: Request) => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/contact-requests") requests.push(request);
+    };
+    app.on("request", track);
+    return { requests, stop: () => app.off("request", track) };
   }
 
   // The one requirements screen, filled up to the send button: travellers
@@ -321,22 +330,131 @@ test.describe.serial("pricing modes and interactive progress", () => {
     await configureFixedInBackOffice(visaId, visaName, { perTraveler: false, afterDocuments: false });
     await fillRequest(visaName, [`مسافر ${unique()}`]);
     await expect(app.locator("#fixedTotalAmount")).toContainText("100");
-    const changed = await office.request.patch(`${BACKEND}/api/visa-types/${visaId}`, { data: { basePrice: 130 } });
-    expect(changed.ok()).toBeTruthy();
-    await app.locator("#confirmTotal").check();
-    await nextStep();
-    await expect(app.locator("#stepErrors")).toContainText("تغيّر سعر الخدمة");
-    await expect(app.locator("#fixedTotalAmount")).toContainText("130");
-    await expect(app.locator("#confirmTotal")).not.toBeChecked();
-    await app.locator("#confirmTotal").check();
-    const id = await sendAndGetReference();
-    const stored = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
-    expect(Number(stored.invoice.amount)).toBe(130);
+    await expect(app.locator("#nextStepBtn")).toBeEnabled();
+    const submissions = watchRequestCreations();
+    try {
+      const changed = await office.request.patch(`${BACKEND}/api/visa-types/${visaId}`, { data: { basePrice: 130 } });
+      expect(changed.ok()).toBeTruthy();
+      await app.locator("#confirmTotal").check();
+      await nextStep();
+      // The fresh-price guard catches this before any request reaches the API.
+      await expect(app.locator("#stepErrors")).toContainText("تغيّر السعر أو شروط الدفع");
+      await expect(app.locator("#fixedTotalAmount")).toContainText("130");
+      await expect(app.locator("#confirmTotal")).not.toBeChecked();
+      expect(submissions.requests).toHaveLength(0);
+      await nextStep();
+      await expect(app.locator("#stepErrors")).toContainText("أكّد الإجمالي النهائي");
+      expect(submissions.requests).toHaveLength(0);
+      await app.locator("#confirmTotal").check();
+      const id = await sendAndGetReference();
+      expect(submissions.requests).toHaveLength(1);
+      const stored = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
+      expect(stored.pricingMode).toBe("FIXED");
+      expect(Number(stored.invoice.amount)).toBe(130);
+      expect(stored.invoice.currency).toBe("USD");
 
-    // payment is open right away (no document review configured)
-    await openCustomerRequest(id);
-    await expect(circle("QUOTE")).toHaveCount(0);
-    await expect(app.locator("#uploadReceiptBtn")).toBeVisible();
+      // payment is open right away (no document review configured)
+      await openCustomerRequest(id);
+      await expect(circle("QUOTE")).toHaveCount(0);
+      await expect(app.locator("#uploadReceiptBtn")).toBeVisible();
+    } finally {
+      submissions.stop();
+    }
+  });
+
+  test("failed price verification blocks submission and retry preserves the completed form", async () => {
+    test.setTimeout(180_000);
+    const visaName = `تأشيرة إعادة التحقق ${unique()}`;
+    const visaId = await createVisa(visaName, 100, true);
+    await configureFixedInBackOffice(visaId, visaName, { perTraveler: false, afterDocuments: true });
+    const traveler = `مسافر إعادة المحاولة ${unique()}`;
+    await fillRequest(visaName, [traveler]);
+    await expect(app.locator("#nextStepBtn")).toBeEnabled();
+    const slots = await app.locator(".slot.slot-ok").count();
+    expect(slots).toBeGreaterThan(0);
+    const submissions = watchRequestCreations();
+    const catalogUrl = `${BACKEND}/api/services/public`;
+    const unavailable = async (route: Route) => route.abort("failed");
+    await app.route(catalogUrl, unavailable);
+    try {
+      await app.locator("#confirmTotal").check();
+      await nextStep();
+      await expect(app.locator("#stepErrors")).toContainText("تعذر تحديث السعر من الخادم");
+      await expect(app.locator("#nextStepBtn")).toBeDisabled();
+      await expect(app.locator("#retryPriceBtn")).toBeVisible();
+      expect(submissions.requests).toHaveLength(0);
+      await expect(app.locator('[name="t_name_0"]')).toHaveValue(traveler);
+      await expect(app.locator('[name="phone"]')).toHaveValue(phone);
+      await expect(app.locator(".slot.slot-ok")).toHaveCount(slots);
+
+      // Retry still needs a fresh server answer; saved prices cannot unlock it.
+      const retryFailed = app.waitForEvent("requestfailed", { predicate: request => request.url() === catalogUrl });
+      await app.locator("#retryPriceBtn").click();
+      await retryFailed;
+      await expect(app.locator("#retryPriceBtn")).toBeVisible();
+      await expect(app.locator("#nextStepBtn")).toBeDisabled();
+      expect(submissions.requests).toHaveLength(0);
+
+      await app.unroute(catalogUrl, unavailable);
+      await app.locator("#retryPriceBtn").click();
+      await expect(app.locator("#nextStepBtn")).toBeEnabled();
+      await expect(app.locator("#retryPriceBtn")).toHaveCount(0);
+      await expect(app.locator("#stepErrors")).toBeHidden();
+      await expect(app.locator('[name="t_name_0"]')).toHaveValue(traveler);
+      await expect(app.locator(".slot.slot-ok")).toHaveCount(slots);
+      const id = await sendAndGetReference();
+      expect(submissions.requests).toHaveLength(1);
+      const stored = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
+      expect(stored.pricingMode).toBe("FIXED");
+      expect(Number(stored.invoice.amount)).toBe(100);
+      expect(stored.travelers[0].fullName).toBe(traveler);
+      expect(stored.documents.filter((document: { supersededAt: string | null }) => !document.supersededAt)).toHaveLength(slots);
+    } finally {
+      await app.unroute(catalogUrl, unavailable);
+      submissions.stop();
+    }
+  });
+
+  test("a changed SDG equivalent is displayed and requires confirmation before submission", async () => {
+    test.setTimeout(180_000);
+    const rates = await office.request.get(`${BACKEND}/api/flights/admin/rates`);
+    expect(rates.ok(), await rates.text()).toBeTruthy();
+    const originalUsdRate = (await rates.json()).data.USD;
+    const submissions = watchRequestCreations();
+    const setUsdRate = async (USD: number | null) => {
+      const result = await office.request.patch(`${BACKEND}/api/flights/admin/rates`, { data: { USD } });
+      expect(result.ok(), await result.text()).toBeTruthy();
+    };
+    try {
+      await setUsdRate(1000);
+      const visaName = `تأشيرة مقابل سوداني ${unique()}`;
+      const visaId = await createVisa(visaName, 100, false);
+      await configureFixedInBackOffice(visaId, visaName, { perTraveler: false, afterDocuments: false });
+      await fillRequest(visaName, [`مسافر ${unique()}`]);
+      await expect(app.locator("#nextStepBtn")).toBeEnabled();
+      await expect(app.locator("#fixedTotalSdg")).toContainText(new Intl.NumberFormat("ar").format(100000));
+      await expect(app.locator("#fixedTotalSdg")).toContainText("SDG");
+      await app.locator("#confirmTotal").check();
+      await setUsdRate(1200);
+      await nextStep();
+      await expect(app.locator("#stepErrors")).toContainText("تغيّر السعر أو شروط الدفع");
+      await expect(app.locator("#fixedTotalSdg")).toContainText(new Intl.NumberFormat("ar").format(120000));
+      await expect(app.locator("#fixedTotalAmount")).toContainText("100");
+      await expect(app.locator("#confirmTotal")).not.toBeChecked();
+      expect(submissions.requests).toHaveLength(0);
+      await nextStep();
+      await expect(app.locator("#stepErrors")).toContainText("أكّد الإجمالي النهائي");
+      expect(submissions.requests).toHaveLength(0);
+      await app.locator("#confirmTotal").check();
+      const id = await sendAndGetReference();
+      expect(submissions.requests).toHaveLength(1);
+      const stored = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
+      expect(Number(stored.invoice.amount)).toBe(100);
+      expect(stored.invoice.currency).toBe("USD");
+    } finally {
+      submissions.stop();
+      await setUsdRate(originalUsdRate ?? null);
+    }
   });
 
   test("quote-required: the agency quote and the version-checked approval stay", async () => {
