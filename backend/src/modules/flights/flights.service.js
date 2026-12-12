@@ -7,6 +7,8 @@ const FX_KEYS = {
   AED: "FX_AED_SDG",
   EGP: "FX_EGP_SDG",
   QAR: "FX_QAR_SDG",
+  // Tarco's Omani agent account prices in OMR («نسيم» compares accounts).
+  OMR: "FX_OMR_SDG",
 };
 
 const SUDANESE_AIRLINES = new Set(["SUDANAIR", "SUDAN AIR", "TARCO", "TARCO AVIATION", "BADR", "BADR AIRLINES"]);

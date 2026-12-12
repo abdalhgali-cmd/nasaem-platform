@@ -1298,7 +1298,7 @@ model UmrahQueueEntry {
 }
 
 model ContactRequest {
-  umrahQueueEntry UmrahQueueEntry?
+  umrahQueueEntry          UmrahQueueEntry?
   id                       String                      @id @default(cuid())
   // Client-generated key for one submission (the mobile app keeps it across
   // retries): a retried POST returns the request already created instead of
@@ -1438,23 +1438,23 @@ model ContactRequest {
 // for requests that don't use this structured form. Each traveler owns their
 // own documents independently via ContactRequestDocument.travelerId below.
 model Traveler {
-  id               String    @id @default(cuid())
-  contactRequestId String
-  fullName         String
-  passportNo       String?
-  nationality      String?
-  birthDate        DateTime?
-  gender           Gender?
+  id                 String          @id @default(cuid())
+  contactRequestId   String
+  fullName           String
+  passportNo         String?
+  nationality        String?
+  birthDate          DateTime?
+  gender             Gender?
   // The traveler this request's own submitting customer corresponds to
   // ("لي") — at most one per request, enforced at the API layer. Every
   // other traveler is "لشخص آخر"/"لعدة أشخاص".
-  isPrimary        Boolean   @default(false)
-  sortOrder        Int       @default(0)
+  isPrimary          Boolean         @default(false)
+  sortOrder          Int             @default(0)
   // The traveler in the original request this one was copied from (the
   // optional Umrah ticket inquiry's pilgrims). Null for every traveler that
   // is not such a copy, and for inquiries opened before this link existed:
   // those are never matched to a pilgrim by name or order.
-  sourceTravelerId String?
+  sourceTravelerId   String?
   // Umrah only: where this pilgrim's visa stands while it is being processed
   // (staff-set; null = never set, shown as pending / in progress by the
   // request's own execution state). "Issued" is never stored: it is derived
@@ -1465,8 +1465,8 @@ model Traveler {
   visaFollowUpAt     DateTime?
   visaStateChangedAt DateTime?
   visaStateChangedBy String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   contactRequest   ContactRequest           @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
   documents        ContactRequestDocument[]
@@ -1898,4 +1898,244 @@ model PaymentReceipt {
   contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
 
   @@index([pdfStatus])
+}
+
+// ---------------------------------------------------------------------------
+// «نسيم» WhatsApp assistant (modules/whatsapp-bot). Additive tables only: no
+// existing model changes. Staff ids are stored as plain ids (no relation) so
+// the User model is untouched; the admin API resolves names.
+// ---------------------------------------------------------------------------
+
+// One conversation per WhatsApp sender (wa_id, digits only). mode BOT: «نسيم»
+// answers; HUMAN: a staff member took over and the bot stays silent until a
+// staff member releases it (or the idle timeout returns it to BOT).
+model WaConversation {
+  id             String    @id @default(cuid())
+  waId           String    @unique
+  displayName    String?
+  customerId     String?
+  mode           String    @default("BOT")
+  assignedUserId String?
+  handoffReason  String?
+  handoffAt      DateTime?
+  needsAttention Boolean   @default(false)
+  // What the customer asked for so far (service, route, date, travelers…),
+  // merged turn by turn so a follow-up like «طيب بعد بكرة» keeps the route.
+  slots          Json?
+  lastInboundAt  DateTime?
+  lastMessageAt  DateTime?
+  // Claimed while one worker answers this conversation, so two workers (or
+  // two quick webhooks) never answer the same messages twice.
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  messages WaMessage[]
+
+  @@index([mode])
+  @@index([lastMessageAt])
+}
+
+// direction INBOUND: status RECEIVED → PROCESSED | SKIPPED | FAILED.
+// direction OUTBOUND: status PENDING → SENT | FAILED | EXPIRED.
+// waMessageId is Meta's id: unique, so a webhook delivered twice is stored
+// once. botReplyForId is unique, so one inbound message gets at most one bot
+// reply even when two workers race.
+model WaMessage {
+  id             String    @id @default(cuid())
+  conversationId String
+  direction      String
+  author         String
+  kind           String    @default("TEXT")
+  waMessageId    String?   @unique
+  body           String?
+  transcript     String?
+  mediaId        String?
+  status         String
+  intent         String?
+  botReplyForId  String?   @unique
+  staffUserId    String?
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  error          String?
+  // Internal only (never sent to the customer): the cost/margin breakdown
+  // behind a quoted price, the parser used, the merged inbound ids.
+  meta           Json?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  conversation WaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([direction, status, nextAttemptAt])
+}
+
+// A purchase fare observed by a price monitor (Tarco / Badr local monitors,
+// or staff). totalAmount is what the ticket costs on that agent account;
+// netAmount, when the monitor reads it from the statement, is what the agency
+// actually owes after commission (preferred as the cost). Never shown to a
+// customer. quoteKey makes a re-sent observation update instead of duplicate.
+model SupplierFare {
+  id             String    @id @default(cuid())
+  quoteKey       String    @unique
+  source         String
+  account        String
+  airlineCode    String
+  origin         String
+  destination    String
+  departDate     DateTime  @db.Date
+  flightNumber   String?
+  cabin          String?
+  baseAmount     Decimal?  @db.Decimal(14, 2)
+  taxAmount      Decimal?  @db.Decimal(14, 2)
+  totalAmount    Decimal   @db.Decimal(14, 2)
+  netAmount      Decimal?  @db.Decimal(14, 2)
+  currency       String
+  seatsAvailable Int?
+  available      Boolean   @default(true)
+  observedAt     DateTime
+  // ADULT | CHILD | INFANT
+  passengerType  String    @default("ADULT")
+  // ACTIVE | QUARANTINED (held for review, never quoted) | APPROVED | REJECTED
+  reviewStatus   String    @default("ACTIVE")
+  reviewReason   String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  raw            Json?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([origin, destination, departDate])
+  @@index([observedAt])
+  @@index([reviewStatus])
+}
+
+// Agency margin on a purchase cost, by service, optionally narrowed to an
+// airline and/or a route. The most specific active rule wins.
+model BotMarginRule {
+  id            String   @id @default(cuid())
+  service       String   @default("FLIGHT")
+  airlineCode   String?
+  origin        String?
+  destination   String?
+  // ADULT | CHILD | INFANT; null = every passenger type
+  passengerType String?
+  marginPercent Decimal  @db.Decimal(6, 2)
+  minMarginSdg  Decimal  @default(0) @db.Decimal(14, 2)
+  roundToSdg    Int      @default(1000)
+  active        Boolean  @default(true)
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([service, active])
+}
+
+// ------------------------------------------------ «نسيم» learning centre
+// Past WhatsApp chats imported by a manager to teach «نسيم». Only the
+// redacted text is ever stored (phones, emails, passport/ID/account numbers,
+// links and names removed on import); the uploaded file is never kept and
+// nothing is sent to an outside provider. Nothing extracted is used until a
+// manager approves it.
+model BotLearningImport {
+  id          String   @id @default(cuid())
+  fileNames   Json
+  stats       Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  conversations BotLearningConversation[]
+}
+
+// split TRAIN conversations feed the extraction; TEST conversations are kept
+// aside, never learned from, to measure «نسيم» on chats it has not seen.
+model BotLearningConversation {
+  id         String    @id @default(cuid())
+  importId   String
+  label      String
+  service    String?
+  split      String    @default("TRAIN")
+  // [{ role: "CUSTOMER" | "STAFF", text, at }] — redacted.
+  messages   Json
+  redactions Int       @default(0)
+  startedAt  DateTime?
+  hash       String    @unique
+  createdAt  DateTime  @default(now())
+
+  import BotLearningImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId, split])
+}
+
+// One thing «نسيم» might learn, waiting for a manager:
+// kind FAQ | EXAMPLE | PROCEDURE | STYLE | WARNING; status PENDING →
+// APPROVED | REJECTED, and APPROVED → REVOKED (undo). An approved FAQ or
+// PROCEDURE is written into «معرفة نسيم» (appliedRef = its FAQ id); an
+// approved EXAMPLE is answered from by retrieval. Historical prices are kept
+// apart (historicalPrices) and never in an answer.
+model BotLearningItem {
+  id               String    @id @default(cuid())
+  kind             String
+  status           String    @default("PENDING")
+  service          String?
+  question         String?
+  answer           String?
+  keywords         Json?
+  details          Json?
+  flags            Json?
+  historicalPrices Json?
+  frequency        Int       @default(1)
+  source           String    @default("IMPORT")
+  importId         String?
+  appliedRef       String?
+  createdById      String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, kind])
+  @@index([importId])
+}
+
+// A staff rating (1 / -1) of one «نسيم» reply, with an optional corrected
+// reply (which becomes a pending EXAMPLE).
+model BotReplyFeedback {
+  id             String   @id @default(cuid())
+  messageId      String
+  conversationId String
+  rating         Int
+  correction     String?
+  itemId         String?
+  userId         String
+  createdAt      DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@index([createdAt])
+}
+
+// Every saved version of «معرفة نسيم», so a change can be undone.
+model BotKnowledgeRevision {
+  id        String   @id @default(cuid())
+  version   Int      @unique
+  value     String
+  userId    String?
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+// One evaluation of «نسيم» on held-out chats (mode BEFORE = without learned
+// knowledge, AFTER = with it).
+model BotEvalRun {
+  id          String   @id @default(cuid())
+  mode        String
+  importId    String?
+  total       Int
+  metrics     Json
+  samples     Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
 }
