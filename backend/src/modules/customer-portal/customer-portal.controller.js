@@ -17,7 +17,7 @@ import {
 } from "./customer-portal.service.js";
 import { parsePagination } from "../../utils/pagination.js";
 import { logActivity } from "../../utils/activityLog.js";
-import { newApplicationRefusal, SERVICE_NOT_OFFERED_MESSAGE } from "../service-scope/intake-scope.js";
+import { SERVICE_NOT_OFFERED_MESSAGE } from "../service-scope/intake-scope.js";
 
 export async function getOverview(req, res, next) {
   try {
@@ -130,17 +130,27 @@ export async function storeSelfOrder(req, res, next) {
     const parsed = createSelfOrderSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صحيحة", errors: parsed.error.flatten() });
 
-    // Only the approved services accept new applications (service-scope/intake-scope.js).
-    if (await newApplicationRefusal(parsed.data)) {
+    const result = await createSelfOrder(req.customer.id, parsed.data);
+    if (result.error === "SERVICE_NOT_OFFERED") {
       return res.status(403).json({ success: false, code: "SERVICE_NOT_OFFERED", message: SERVICE_NOT_OFFERED_MESSAGE });
     }
-    const result = await createSelfOrder(req.customer.id, parsed.data);
+    const conflictMessages = {
+      SERVICE_REQUIRES_INTAKE: "هذه الخدمة تتطلب التقديم عبر نموذجها ومراجعة السعر من الوكالة قبل تأكيد الطلب.",
+      SUBMISSION_KEY_REQUIRED: "حدّث صفحة الطلب قبل المحاولة مجددًا لحماية طلبك من التكرار.",
+      PRICE_CONFIRMATION_REQUIRED: "راجع المبلغ والعملة وأكّد السعر قبل إنشاء الطلب.",
+      PRICE_CHANGED: "تغير السعر أو العملة؛ راجع السعر الحالي قبل تأكيد الطلب مجددًا.",
+      IDEMPOTENCY_CONFLICT: "مفتاح الإرسال مرتبط بطلب مختلف؛ راجع طلباتك قبل بدء طلب جديد.",
+    };
+    if (conflictMessages[result.error]) return res.status(409).json({
+      success: false, code: result.error, errors: { code: result.error }, details: result.details,
+      message: conflictMessages[result.error],
+    });
     if (result.error === "SERVICE_NOT_FOUND") return res.status(404).json({ success: false, message: "الخدمة غير متاحة" });
     if (result.error === "VISA_TYPE_NOT_FOUND") return res.status(404).json({ success: false, message: "نوع التأشيرة غير متاح لهذه الخدمة" });
     if (result.error === "COUPON_ERROR") return res.status(400).json({ success: false, message: result.message });
 
-    logActivity({ action: "CUSTOMER_ORDER_CREATED", entity: "Order", entityId: result.order.id, req });
-    return res.status(201).json({ success: true, message: "تم إنشاء الطلب بنجاح", data: result.order });
+    if (!result.replayed) logActivity({ action: "CUSTOMER_ORDER_CREATED", entity: "Order", entityId: result.order.id, req });
+    return res.status(result.replayed ? 200 : 201).json({ success: true, message: "تم إنشاء الطلب بنجاح", data: result.order, replayed: result.replayed });
   } catch (error) {
     next(error);
   }

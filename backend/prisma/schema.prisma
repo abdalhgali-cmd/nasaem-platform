@@ -718,6 +718,10 @@ model Order {
   priority       String              @default("NORMAL")
   totalAmount    Decimal             @db.Decimal(12, 2)
   currency       String              @default("SAR")
+  // Customer self-checkout only: durable retry identity, scoped to its owner.
+  // Staff and historical orders keep these nullable fields unset.
+  selfSubmissionKey         String?
+  selfSubmissionFingerprint String?
   // Coupon system (see backend/src/modules/coupons). All nullable and set
   // exactly once, at order-creation time, by applyCouponToOrder() —
   // never edited afterwards. These are a point-in-time SNAPSHOT of the
@@ -754,6 +758,7 @@ model Order {
   couponUsage      CouponUsage?
 
   @@index([customerId])
+  @@unique([customerId, selfSubmissionKey])
   @@index([assignedUserId])
   @@index([branchId])
   @@index([status])
