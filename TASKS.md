@@ -1,5 +1,14 @@
 # Nasaem Platform — Release Tasks
 
+## Services backend consolidation — 2026-12-12 (isolated candidate)
+
+- Local integration of main `af5467c` and dev/naseem `6c32c8f`, preserving both service/customer work and Claude's learning center. Existing TASKS histories retained; no deployment branch updated.
+- Ported selected safety fixes from #213; did not duplicate its standalone import-preview parser.
+- Regression proved: repeated flight inventory ID accepted with HTTP 201 and charged as two segments. Added pre-creation `DUPLICATE_FLIGHT_SEGMENT` refusal and no-order-created assertion. Integrated journey validation is recorded against the candidate SHA in its PR, not inferred from parent CI.
+- New synthetic database: 79 existing migrations applied; no live database operation. Scope/acceptance matrix and remaining work: `docs/BACKEND_SERVICES_EXECUTION.md`.
+- TESTED LOCALLY: integrated service/payment/isolation/RBAC/learning acceptance selection **112/112**, 0 failed/skipped, one run. This is not the full backend or browser suite; final CI is required on the integration SHA.
+- No main merge, deployment, real booking/payment, price/secret change, or official Meta-number activation.
+
 ## Umrah round 3 — 2026-11-26 (Codex review of c00ae71, PR #211)
 
 - VERIFIED (fixed): account visa downloads now send the stored bearer token (fetch + blob) instead of a plain link that had no session when the API's cookie is blocked across domains. `umrah-recovery-journey` removes the cookie and downloads in the browser: Authorization: Bearer sent, PDF saved.
