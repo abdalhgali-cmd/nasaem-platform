@@ -2,6 +2,7 @@
 
 /* eslint-disable react-hooks/set-state-in-effect -- these effects synchronize remote customer data into local UI state. */
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   BadgePercent,
@@ -25,6 +26,7 @@ import { API_URL } from "@/lib/api-url";
 import { clearCustomerToken } from "@/lib/customer-session";
 import { siteConfig } from "@/lib/site-config";
 import { LegalDisclosure } from "@/components/legal-disclosure";
+import { resolveServiceHref } from "@/lib/service-routes";
 
 type CustomerProfile = {
   id: string;
@@ -135,7 +137,7 @@ type CouponSummary = {
 
 type CouponLists = { available: CouponSummary[]; used: CouponSummary[]; expired: CouponSummary[] };
 
-type PublicService = { id: string; name: string; category: string; basePrice: string; currency: string };
+type PublicService = { id: string; code: string; name: string; category: string; basePrice: string; currency: string; pricingMode: "FIXED" | "QUOTE" };
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
   NEW: "طلب جديد",
@@ -274,7 +276,7 @@ export function AccountDashboard() {
         ))}
       </div>
 
-      {tab === "overview" ? <OverviewTab onGoToTab={setTab} /> : null}
+      {tab === "overview" ? <OverviewTab customerId={profile.id} onGoToTab={setTab} /> : null}
       {tab === "orders" ? <OrdersTab /> : null}
       {tab === "requests" ? <RequestsTab focus={requestFocus} /> : null}
       {tab === "notifications" ? <NotificationsTab onOpenRequest={(focus) => { setRequestFocus({ ...focus, key: Date.now() }); setTab("requests"); }} /> : null}
@@ -297,7 +299,7 @@ function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function OverviewTab({ onGoToTab }: { onGoToTab: (tab: TabKey) => void }) {
+function OverviewTab({ customerId, onGoToTab }: { customerId: string; onGoToTab: (tab: TabKey) => void }) {
   const [overview, setOverview] = React.useState<Overview | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -329,7 +331,7 @@ function OverviewTab({ onGoToTab }: { onGoToTab: (tab: TabKey) => void }) {
         <p className="col-span-2 text-xs text-muted-foreground sm:col-span-4">آخر تحديث: {formatDate(overview.latestUpdateAt)}</p>
       </div>
 
-      <NewOrderPanel />
+      <NewOrderPanel key={customerId} customerId={customerId} />
 
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
         <h3 className="mb-3 text-sm font-bold text-foreground">أحدث الطلبات</h3>
@@ -437,13 +439,19 @@ function OrderCard({ order }: { order: OrderSummary }) {
   );
 }
 
-// The "هل لديك كوبون خصم؟" flow: pick a service, optionally apply a
+// Fixed-price services can optionally apply a
 // coupon code (validated + priced server-side via /coupons/validate before
 // the order is even created), then submit. The order itself is created via
 // POST /customer/orders, which re-validates and re-applies the coupon
 // server-side from scratch — this panel's preview is a convenience, never
-// the source of truth for the final price.
-function NewOrderPanel() {
+// the source of truth for the final price. Quote services start through their
+// own intake flow so customer details and documents reach the agency first.
+type SelfOrderAttempt = {
+  key: string;
+  body: { serviceId: string; quantity: number; couponCode?: string; acceptedTotal: number; acceptedCurrency: string };
+};
+
+function NewOrderPanel({ customerId }: { customerId: string }) {
   const [services, setServices] = React.useState<PublicService[]>([]);
   const [serviceId, setServiceId] = React.useState("");
   const [couponCode, setCouponCode] = React.useState("");
@@ -458,6 +466,42 @@ function NewOrderPanel() {
   const [submitting, setSubmitting] = React.useState(false);
   const [result, setResult] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const inFlight = React.useRef(false);
+  const [pendingAttempt, setPendingAttempt] = React.useState<SelfOrderAttempt | null>(null);
+  const [storageUnavailable, setStorageUnavailable] = React.useState(false);
+  const submissionStorage = `nasaem.self-order.${customerId}`;
+
+  function clearAttempt() {
+    try {
+      sessionStorage.removeItem(submissionStorage);
+      setPendingAttempt(null);
+    } catch {
+      // Keep recovery available rather than create a fresh financial intent.
+      setStorageUnavailable(true);
+    }
+  }
+
+  React.useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(submissionStorage);
+      if (raw) {
+        const saved = JSON.parse(raw) as SelfOrderAttempt;
+        if (typeof saved.key !== "string" || !/^[a-f0-9-]{36}$/i.test(saved.key) ||
+            typeof saved.body?.serviceId !== "string" || !saved.body.serviceId || saved.body.quantity !== 1 ||
+            !Number.isFinite(saved.body.acceptedTotal) || saved.body.acceptedTotal <= 0 ||
+            typeof saved.body.acceptedCurrency !== "string" || !/^[A-Z]{3}$/.test(saved.body.acceptedCurrency) ||
+            (saved.body.couponCode !== undefined && typeof saved.body.couponCode !== "string")) {
+          throw new Error("Invalid saved checkout");
+        }
+        setPendingAttempt(saved);
+        setServiceId(saved.body.serviceId);
+        setCouponCode(saved.body.couponCode || "");
+      }
+    } catch {
+      setStorageUnavailable(true);
+      setError("تعذر استعادة محاولة الطلب السابقة. راجع طلباتك قبل إرسال طلب جديد.");
+    }
+  }, [submissionStorage]);
 
   React.useEffect(() => {
     customerApi<{ services: PublicService[] }>("/services/public")
@@ -466,8 +510,12 @@ function NewOrderPanel() {
   }, []);
 
   const selectedService = services.find((s) => s.id === serviceId) || null;
+  const isFixed = (service: PublicService) => service.pricingMode === "FIXED" && Number.isFinite(Number(service.basePrice)) && Number(service.basePrice) > 0;
+  const needsIntake = selectedService !== null && !isFixed(selectedService);
+  const busy = validating || submitting;
 
   async function handleApplyCoupon() {
+    if (inFlight.current || busy || needsIntake || pendingAttempt || storageUnavailable) return;
     setCouponError(null);
     setPreview(null);
     if (!selectedService) {
@@ -475,6 +523,7 @@ function NewOrderPanel() {
       return;
     }
     if (!couponCode.trim()) return;
+    inFlight.current = true;
     setValidating(true);
     try {
       const data = await customerApi<{
@@ -490,40 +539,82 @@ function NewOrderPanel() {
     } catch (err) {
       setCouponError(err instanceof CustomerApiError ? err.message : "تعذر تطبيق الكوبون");
     } finally {
+      inFlight.current = false;
       setValidating(false);
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current || busy || storageUnavailable || (!pendingAttempt && needsIntake)) return;
     setError(null);
     setResult(null);
-    if (!selectedService) {
+    if (!pendingAttempt && !selectedService) {
       setError("اختر الخدمة أولاً");
       return;
     }
+    inFlight.current = true;
     setSubmitting(true);
+    let attemptedServiceId = pendingAttempt?.body.serviceId || selectedService!.id;
     try {
+      // An unresolved attempt is reconciled with its EXACT original payload,
+      // even after reload or a catalog change. Do not silently turn a lost
+      // response into a new order by rotating its key or accepted price.
+      const attempt = pendingAttempt || {
+        key: crypto.randomUUID(),
+        body: {
+          serviceId: selectedService!.id, quantity: 1, couponCode: couponCode.trim().toUpperCase() || undefined,
+          acceptedTotal: Number(selectedService!.basePrice), acceptedCurrency: selectedService!.currency,
+        },
+      };
+      attemptedServiceId = attempt.body.serviceId;
+      sessionStorage.setItem(submissionStorage, JSON.stringify(attempt));
+      setPendingAttempt(attempt);
       const order = await customerApi<OrderSummary>("/customer/orders", {
         method: "POST",
-        body: { serviceId: selectedService.id, couponCode: couponCode.trim() || undefined },
+        body: { ...attempt.body, submissionKey: attempt.key },
       });
+      clearAttempt();
       setResult(`تم إنشاء طلبك رقم ${order.orderNumber} بنجاح`);
       setCouponCode("");
       setPreview(null);
       setServiceId("");
     } catch (err) {
-      setError(err instanceof CustomerApiError ? err.message : "تعذر إنشاء الطلب");
+      const code = err instanceof CustomerApiError && typeof err.errors === "object" && err.errors !== null && "code" in err.errors ? err.errors.code : null;
+      if (err instanceof CustomerApiError && err.status === 409 &&
+          ["SERVICE_REQUIRES_INTAKE", "PRICE_CHANGED", "PRICE_CONFIRMATION_REQUIRED"].includes(String(code))) {
+        // These refusals happen only after the server has checked for a
+        // previously committed order under the same key. Nothing was created.
+        clearAttempt();
+        setPreview(null);
+        setCouponError(null);
+        try {
+          const data = await customerApi<{ services: PublicService[] }>("/services/public");
+          setServices(data.services.map((service) => code === "SERVICE_REQUIRES_INTAKE" && service.id === attemptedServiceId
+            ? { ...service, pricingMode: "QUOTE" }
+            : service));
+        } catch {
+          // Do not let a failed refresh resubmit the price that was refused.
+          setServiceId("");
+          setServices([]);
+        }
+        if (code === "SERVICE_REQUIRES_INTAKE") setCouponCode("");
+      } else if (err instanceof CustomerApiError && err.status === 400) {
+        // Validation/coupon refusal rolls back this whole checkout.
+        clearAttempt();
+      }
+      setError(err instanceof CustomerApiError ? err.message : "تعذر حفظ محاولة الطلب بأمان. حاول مرة أخرى.");
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm" data-testid="new-order-panel">
       <h3 className="mb-1 text-sm font-bold text-foreground">طلب خدمة جديدة</h3>
       <p className="mb-3 text-xs text-muted-foreground">
-        هذا المسار ينشئ طلبًا داخل حسابك لمتابعته من لوحة العميل. إذا بدأت من نموذج الخدمة العام، فستتابع طلبك من صفحة التتبع.
+        اختر الخدمة المناسبة لبدء طلبك. الخدمات التي تحتاج عرض سعر تبدأ من نموذجها لإكمال البيانات والمستندات المطلوبة.
       </p>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
@@ -534,33 +625,46 @@ function NewOrderPanel() {
             id="new-order-service"
             required
             value={serviceId}
+            disabled={busy || Boolean(pendingAttempt) || storageUnavailable}
             onChange={(e) => {
               setServiceId(e.target.value);
               setPreview(null);
               setCouponError(null);
+              setError(null);
+              setResult(null);
             }}
             className="h-11 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
           >
             <option value="">اختر الخدمة</option>
             {services.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} — {formatMoney(s.basePrice, s.currency)}
+                {s.name} — {isFixed(s) ? formatMoney(s.basePrice, s.currency) : "السعر بعد مراجعة الطلب"}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="rounded-xl border border-dashed border-border bg-background p-4">
+        {pendingAttempt ? (
+          <p className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground" role="status">
+            لم نتأكد من نتيجة الطلب السابق. تحقّق من نتيجته قبل إرسال طلب جديد.
+            {" "}المبلغ الأصلي قبل الخصم: {formatMoney(pendingAttempt.body.acceptedTotal, pendingAttempt.body.acceptedCurrency)}.
+          </p>
+        ) : needsIntake ? (
+          <p className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground">
+            أكمل بياناتك ومستنداتك في نموذج الخدمة. تراجع الوكالة الطلب وتحدد السعر قبل التأكيد.
+          </p>
+        ) : <div className="rounded-xl border border-dashed border-border bg-background p-4">
           <p className="mb-2 text-sm font-semibold text-foreground">هل لديك كوبون خصم؟</p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
               value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value)}
+              onChange={(e) => { setCouponCode(e.target.value); setPreview(null); setCouponError(null); }}
+              disabled={busy || storageUnavailable}
               dir="ltr"
               placeholder="أدخل الكود"
               className="h-11 flex-1 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary"
             />
-            <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={validating || !couponCode.trim()}>
+            <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={busy || storageUnavailable || !couponCode.trim()}>
               {validating ? <Loader2 className="size-4 animate-spin" /> : <BadgePercent className="size-4" />}
               تطبيق
             </Button>
@@ -575,9 +679,9 @@ function NewOrderPanel() {
               </span>
             </div>
           ) : null}
-        </div>
+        </div>}
 
-        {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
         {result ? (
           <p className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
             <CheckCircle2 className="size-4" />
@@ -585,10 +689,14 @@ function NewOrderPanel() {
           </p>
         ) : null}
 
-        <Button type="submit" variant="gold" disabled={submitting || !serviceId} className="self-start">
+        {!pendingAttempt && needsIntake && selectedService ? (
+          <Button asChild variant="gold" className="self-start">
+            <Link href={resolveServiceHref(selectedService)}>متابعة إلى نموذج الخدمة</Link>
+          </Button>
+        ) : <Button type="submit" formNoValidate={Boolean(pendingAttempt)} variant="gold" disabled={busy || storageUnavailable || (!pendingAttempt && !serviceId)} className="self-start">
           {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
-          {submitting ? "جارٍ الإرسال..." : "إرسال الطلب"}
-        </Button>
+          {submitting ? "جارٍ الإرسال..." : pendingAttempt ? "التحقق من الطلب السابق" : "إرسال الطلب"}
+        </Button>}
       </form>
     </div>
   );

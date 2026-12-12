@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { deriveRequestProgress } from "../contact-request-progress/request-progress.js";
 import { allowedActions, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE } from "../contact-request-workflow/workflow-lock.js";
@@ -10,10 +11,11 @@ import { buildPaginationMeta } from "../../utils/pagination.js";
 import { getSystemActorId } from "../../utils/systemActor.js";
 import { createOrder } from "../orders/orders.service.js";
 import { getContactRequestDeliverableFile } from "../contact-request-deliverables/contact-request-deliverables.service.js";
-import { createNotification } from "../../utils/notifications.js";
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
+import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
+import { newApplicationRefusal } from "../service-scope/intake-scope.js";
 
 const ACTIVE_ORDER_STATUSES = ["NEW", "UNDER_REVIEW", "WAITING_DOCUMENTS", "PAYMENT_PENDING", "PROCESSING", "APPROVED"];
 
@@ -150,43 +152,80 @@ export async function listMyCoupons(customerId) {
   return { available, used, expired };
 }
 
-export async function createSelfOrder(customerId, { serviceId, visaTypeId, quantity, couponCode }) {
-  const service = await prisma.service.findUnique({ where: { id: serviceId } });
-  if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
-
-  let unitPrice = service.basePrice;
-  let currency = service.currency;
-
-  if (visaTypeId) {
-    const visaType = await prisma.visaType.findUnique({ where: { id: visaTypeId } });
-    if (!visaType || !visaType.active || visaType.serviceId !== serviceId) {
-      return { error: "VISA_TYPE_NOT_FOUND" };
-    }
-    unitPrice = visaType.basePrice;
-    currency = visaType.currency;
-  }
-
-  const actorUserId = await getSystemActorId();
-
+export async function createSelfOrder(customerId, { serviceId, visaTypeId, quantity = 1, couponCode, submissionKey, acceptedTotal, acceptedCurrency }) {
+  const normalizedCoupon = couponCode?.trim().toUpperCase() || null;
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    serviceId, visaTypeId: visaTypeId || null, quantity, couponCode: normalizedCoupon,
+    acceptedTotal: acceptedTotal ?? null, acceptedCurrency: acceptedCurrency ?? null,
+  })).digest("hex");
   try {
-    const order = await createOrder(
-      {
+    return await prisma.$transaction(async (tx) => {
+      // Serialize this customer's submissions across workers. A retry checks
+      // the durable identity before reading today's catalog or using a coupon.
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
+      if (submissionKey) {
+        const previous = await tx.order.findUnique({
+          where: { customerId_selfSubmissionKey: { customerId, selfSubmissionKey: submissionKey } },
+          include: { items: { include: { service: true } }, history: true },
+        });
+        if (previous) {
+          if (previous.selfSubmissionFingerprint !== fingerprint) return { error: "IDEMPOTENCY_CONFLICT" };
+          return { order: previous, replayed: true };
+        }
+      }
+
+      // FOR SHARE conflicts with ordinary catalog UPDATEs, including price,
+      // currency, mode and active changes. Read only AFTER acquiring each lock;
+      // hold both selected rows through order/coupon/notification commit.
+      await tx.$queryRaw`SELECT id FROM "Service" WHERE id = ${serviceId} FOR SHARE`;
+      if (visaTypeId) await tx.$queryRaw`SELECT id FROM "VisaType" WHERE id = ${visaTypeId} FOR SHARE`;
+      // The existing scope policy governs NEW orders. An owned committed
+      // attempt can still be recovered after the service has been withdrawn.
+      const scopeRefusal = await newApplicationRefusal({ serviceId, visaTypeId }, { db: tx });
+      if (scopeRefusal) return scopeRefusal;
+      const service = await tx.service.findUnique({ where: { id: serviceId } });
+      if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
+      let priceItem = service;
+      if (visaTypeId) {
+        const visa = await tx.visaType.findUnique({ where: { id: visaTypeId } });
+        if (!visa || !visa.active || visa.serviceId !== serviceId) return { error: "VISA_TYPE_NOT_FOUND" };
+        priceItem = visa;
+      }
+
+      // Narrow port of #215 / 4ab206f7: a QUOTE amount is never a checkout
+      // price, even when nonzero. The selected linked visa owns its pricing.
+      const pricing = catalogPricing(priceItem);
+      if (pricing.mode !== "FIXED") return { error: "SERVICE_REQUIRES_INTAKE", details: {
+        serviceId: service.id, code: service.code, category: service.category, pricingMode: "QUOTE",
+        ...(visaTypeId ? { visaTypeId } : {}),
+      } };
+      if (!submissionKey) return { error: "SUBMISSION_KEY_REQUIRED" };
+      const total = Math.round(pricing.unitPrice * quantity * 100) / 100;
+      const details = { pricingMode: "FIXED", total, currency: pricing.currency, unitPrice: pricing.unitPrice };
+      if (acceptedTotal == null || !acceptedCurrency) return { error: "PRICE_CONFIRMATION_REQUIRED", details };
+      if (acceptedTotal !== total || acceptedCurrency !== pricing.currency) return { error: "PRICE_CHANGED", details };
+
+      const actorUserId = await getSystemActorId(tx);
+      const order = await createOrder({
         customerId,
-        currency,
-        items: [{ serviceId, quantity, unitPrice: Number(unitPrice), discount: 0 }],
-        couponCode: couponCode || null,
+        currency: pricing.currency,
+        items: [{ serviceId, quantity, unitPrice: pricing.unitPrice, discount: 0 }],
+        couponCode: normalizedCoupon,
         visaTypeId: visaTypeId || null,
-      },
-      actorUserId
-    );
-    await createNotification({
-      customerId,
-      title: "تم إنشاء طلبك",
-      message: `تم إنشاء الطلب ${order.orderNumber} ويمكنك متابعة حالته من حسابك.`,
-      type: "ORDER_CREATED",
-      orderId: order.id,
+        selfSubmissionKey: submissionKey,
+        selfSubmissionFingerprint: fingerprint,
+      }, actorUserId, null, tx);
+      // Persist confirmation atomically. An ambiguous response/retry must not
+      // duplicate it or leave a committed order without its confirmation.
+      await tx.notification.create({ data: {
+        customerId,
+        title: "تم إنشاء طلبك",
+        message: `تم إنشاء الطلب ${order.orderNumber} ويمكنك متابعة حالته من حسابك.`,
+        type: "ORDER_CREATED",
+        orderId: order.id,
+      } });
+      return { order, replayed: false };
     });
-    return { order };
   } catch (error) {
     if (error.statusCode === 400) return { error: "COUPON_ERROR", message: error.message };
     throw error;
