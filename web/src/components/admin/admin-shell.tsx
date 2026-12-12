@@ -43,6 +43,7 @@ import {
   Ship,
   Building2,
   Truck,
+  MessageCircle,
 } from "lucide-react";
 import { API_URL } from "@/lib/api-url";
 import { TestDataNotice } from "@/components/layout/test-data-notice";
@@ -80,6 +81,8 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     // The per-case workspace, for the roles that actually work cases.
     { href: "/admin/cases", label: "مساحة عمل الحالات", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/notifications", label: "الإشعارات", icon: Bell },
+    // «نسيم» WhatsApp assistant; same roles as /api/whatsapp-bot/admin (costs, margins and the simulator are managers only).
+    { href: "/admin/whatsapp", label: "واتساب — نسيم", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/assignments", label: "الإسناد", icon: UserRoundCog, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/documents", label: "المستندات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
   ] },

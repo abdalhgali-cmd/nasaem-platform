@@ -37,6 +37,7 @@ import airlineRoutes from "../modules/airlines/airlines.routes.js";
 import airportRoutes from "../modules/airports/airports.routes.js";
 import featureFlagRoutes from "../modules/feature-flags/feature-flags.routes.js";
 import stagingOpsRoutes from "../modules/staging-ops/staging-ops.routes.js";
+import whatsappBotRoutes from "../modules/whatsapp-bot/whatsapp-bot.routes.js";
 import { deploymentName, pricesAreTestData } from "../config/deployment.js";
 
 const router = Router();
@@ -89,5 +90,7 @@ router.use("/ferries", ferryRoutes);
 router.use("/airlines", airlineRoutes);
 router.use("/airports", airportRoutes);
 router.use("/feature-flags", featureFlagRoutes);
+// «نسيم» WhatsApp assistant: Meta webhook, price-monitor ingest, staff admin.
+router.use("/whatsapp-bot", whatsappBotRoutes);
 
 export default router;

@@ -245,6 +245,11 @@ export async function createFlightBooking(input, { sessionCustomer = null } = {}
   const flightIds = Array.isArray(input.flightIds) && input.flightIds.length ? input.flightIds.map(String) : input.flightId ? [String(input.flightId)] : [];
   if (!flightIds.length) throw badRequest("At least one flight is required");
   if (flightIds.length > 6) throw badRequest("عدد القطاعات كبير جدًا.");
+  // Repeating the same inventory row is not another leg: the pricing loop
+  // would charge it twice. Reject before creating a customer/order/booking.
+  if (new Set(flightIds).size !== flightIds.length) {
+    throw badRequest("إحدى الرحلات مكررة في الحجز. راجع القطاعات وأعد الإرسال.", "DUPLICATE_FLIGHT_SEGMENT");
+  }
   validatePassengers(input.passengers);
   if (!input.contact?.phone) throw badRequest("Phone is required");
   if (input.currency && input.currency !== "SDG") throw badRequest("أسعار حجوزات الطيران بالجنيه السوداني فقط.", "CURRENCY_MISMATCH");
