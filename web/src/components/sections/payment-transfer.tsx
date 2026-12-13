@@ -214,6 +214,8 @@ export function BankTransferPayment({
   const [chosen, setChosen] = React.useState<Chosen | null>(null);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
+  // The bank reference of the transfer (optional; speeds up the accountant's check).
+  const [transferReference, setTransferReference] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
   const [failedOnce, setFailedOnce] = React.useState(false);
@@ -275,6 +277,7 @@ export function BankTransferPayment({
     const form = new FormData();
     form.set("settlementAccountId", selectedId);
     if (invoiceVersion !== undefined && invoiceVersion !== null) form.set("invoiceVersion", String(invoiceVersion));
+    if (transferReference.trim()) form.set("transferReference", transferReference.trim());
     form.append("file", chosen.file);
     try {
       const { status, payload } = await postReceipt({ url: receiptUrl, form, headers: requestHeaders, withCredentials, onProgress: setProgress });
@@ -447,6 +450,19 @@ export function BankTransferPayment({
               </button>
             </div>
           ) : null}
+          <label className="mt-2 flex flex-col gap-1 text-xs font-semibold text-foreground">
+            الرقم المرجعي للتحويل (من إشعار البنك)
+            <input
+              value={transferReference}
+              onChange={(event) => setTransferReference(event.target.value)}
+              maxLength={80}
+              dir="ltr"
+              disabled={sending}
+              data-testid="payment-transfer-reference"
+              className="h-10 rounded-lg border border-border bg-background px-3 text-end text-sm font-normal"
+            />
+            <span className="font-normal text-muted-foreground">اختياري، ويُسرّع مراجعة الدفع. رفع الإشعار لا يعني وصول المبلغ؛ يتحقق منه المحاسب.</span>
+          </label>
           <div className="mt-2 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3">
             {(
               [

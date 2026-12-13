@@ -746,3 +746,10 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - VERIFIED (local, synthetic): backend umrahGuarantors 14/14, umrahGuarantorRequirement + umrahCorrectionTarget 9/9, RBAC baseline 5/5; full backend 1479/1482 before the last fixes (the 3: local rate-limit env, RBAC baseline and the requirement-scope expectation, both fixed and re-run green). Website Playwright: umrah-guarantors 1/1, umrah-payment-journey 3/3, umrah-recovery-journey, account-correction, umrah-acceptance 3/3; tsc + eslint clean; mobile unit 175/175.
 - NOT TESTED: physical Android device; Android screens beyond the checklist (coordination with #210).
 - NEXT: CI on the PR head; then PR-2 (payment reference numbers, duplicate detection, full-payment rule, refunds, Tabby/Tamara disabled).
+
+## Umrah completion PR-2 — payment safety — 2026-12-13
+- Branch `feat/umrah-payment-safety-20261213`, stacked on PR-1 (#219).
+- IMPLEMENTED: transfer reference on receipts (normalized, with the account), duplicate detection across requests (flag at upload, block at confirmation under the lock), admin-only override with an audited reason, staff panel shows reference/duplicate; Tabby/Tamara prepared but never offered. See `docs/UMRAH_PAYMENT_SAFETY-PR2.md`.
+- VERIFIED (local, synthetic): transferReference 5/5, installmentsDisabled 1/1, umrahGuarantors 14/14; Playwright umrah-payment-journey 3/3, website-payment-step, website-payment-settlement 3/3, payment-recovery, admin-workflow 3/3, umrah-guarantors 1/1; tsc + eslint clean.
+- NOT ENABLED: partial payments (needs ledger + owner policy), mandatory reference (app does not send it yet), Tabby/Tamara (no agreement/integration).
+- NEXT: PR-3 Umrah lifecycle (stages, transitions, cancel/refund).

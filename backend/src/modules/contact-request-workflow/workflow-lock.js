@@ -110,5 +110,6 @@ export function sendRefusal(res, refusal) {
     code: refusal.code,
     message: refusal.message,
     ...(refusal.reasons ? { reasons: refusal.reasons } : {}),
+    ...(refusal.details ? { details: refusal.details } : {}),
   });
 }

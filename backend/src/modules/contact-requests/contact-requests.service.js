@@ -1,4 +1,5 @@
 import path from "path";
+import { findDuplicateReferences } from "../payment-settlement/transfer-reference.js";
 import prismaPackage from "@prisma/client";
 import { withMaskedTravelers } from "../../utils/passportMask.js";
 import { validateEgyptIntake } from "../egypt-clearance/egypt-intake-validation.js";
@@ -1132,10 +1133,29 @@ export async function createOffer(contactRequestId, data, userId) {
 // the other is refused (PAYMENT_NOT_UNDER_REVIEW), and only the winner is
 // audited and announced. Accepting the payment also accepts its pending
 // receipts; it means "awaiting execution", nothing more.
-export async function confirmContactRequestPayment(contactRequestId, userId, { reason } = {}) {
+export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, canOverrideDuplicate = false } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.CONFIRM_PAYMENT, contactRequest) || confirmWithoutReceiptRefusal(contactRequest, reason);
     if (refusal) refuseWith(refusal);
+    // The same bank transfer presented for another request: re-checked here,
+    // under this request's lock, so two receipts uploaded at the same moment
+    // are still caught. Only an administrator may confirm anyway, with a
+    // written reason (audited); the accountant cannot.
+    const receiptDocument = currentReceiptDocument(contactRequest);
+    const duplicates = await findDuplicateReferences(tx, {
+      contactRequestId, settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null,
+    });
+    const override = String(duplicateOverrideReason || "").trim();
+    if (duplicates.length && !(canOverrideDuplicate && override.length >= 5)) {
+      refuseWith({
+        status: 409,
+        code: "DUPLICATE_TRANSFER_REFERENCE",
+        message: canOverrideDuplicate
+          ? "الرقم المرجعي لهذا التحويل مستخدم في طلب آخر. تحقق من وصول المبلغ مرتين قبل التأكيد، واكتب سبب التأكيد (5 أحرف على الأقل)."
+          : "الرقم المرجعي لهذا التحويل مستخدم في طلب آخر. لا يمكن تأكيده إلا من مدير بعد التحقق.",
+        details: { transferReference: receiptDocument.transferReference, requests: duplicates.map((d) => ({ reference: d.reference, paymentStatus: d.paymentStatus, receiptStatus: d.receiptStatus })) },
+      });
+    }
     const now = new Date();
     const updated = await tx.contactRequest.update({
       where: { id: contactRequestId },
@@ -1152,6 +1172,8 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     const newValue = {
       ...(receipt?.receiptNo ? { receiptNo: receipt.receiptNo } : {}),
       ...(withoutReceipt ? { withoutReceipt: true, reason: String(reason).trim().slice(0, 500) } : {}),
+      ...(receiptDocument?.transferReference ? { transferReference: receiptDocument.transferReference } : {}),
+      ...(duplicates.length ? { duplicateReferenceOverride: { reason: override.slice(0, 500), otherRequests: duplicates.map((d) => d.contactRequestId) } } : {}),
     };
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_CONFIRMED", entityId: contactRequestId, organizationId: contactRequest.organizationId, ...(Object.keys(newValue).length ? { newValue } : {}) });
     return { updated, receipt };
@@ -1172,6 +1194,13 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
   });
   sendWhatsAppMessage(updated.phoneNormalized, `تم تأكيد استلام تحويلك لطلبك (${describeRequest(updated)}). طلبك بانتظار بدء التنفيذ.`);
   return { contactRequest: updated };
+}
+
+// The receipt a confirmation accepts: the newest one still under review.
+function currentReceiptDocument(request) {
+  return (request?.documents || [])
+    .filter((d) => d.classification === "FINANCIAL_DOCUMENT" && d.status === "PENDING" && !d.supersededAt)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null;
 }
 
 // Staff reject the transfer receipt. Nothing is marked paid: the request goes
