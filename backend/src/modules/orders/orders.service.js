@@ -45,9 +45,9 @@ export function isValidOrderStatusTransition(fromStatus, toStatus) {
   return (ORDER_STATUS_TRANSITIONS[fromStatus] || []).includes(toStatus);
 }
 
-async function generateOrderNumber() {
+async function generateOrderNumber(db = prisma) {
   const year = new Date().getFullYear();
-  const nextNumber = await nextSequence(`order-${year}`);
+  const nextNumber = await nextSequence(`order-${year}`, db);
   return `NH-${year}-${String(nextNumber).padStart(6, "0")}`;
 }
 
@@ -200,12 +200,15 @@ async function createOrderWithOptionalCoupon(tx, { orderData, couponCode, custom
   });
 }
 
-export async function createOrder(data, actorUserId = null, expectedOrganizationId = null) {
-  const orderNumber = await generateOrderNumber();
+// A caller with additional financial invariants can supply its transaction;
+// order, history, sequence and coupon must then commit or roll back together.
+export async function createOrder(data, actorUserId = null, expectedOrganizationId = null, tx = null) {
+  const db = tx || prisma;
+  const orderNumber = await generateOrderNumber(db);
   const creatorUserId = actorUserId || data.assignedUserId;
   if (!creatorUserId) throw new Error("A valid user is required to create an order history entry");
 
-  const customer = await prisma.customer.findUnique({ where: { id: data.customerId }, select: { organizationId: true } });
+  const customer = await db.customer.findUnique({ where: { id: data.customerId }, select: { organizationId: true } });
   if (!customer || (expectedOrganizationId && customer.organizationId !== expectedOrganizationId)) {
     const error = new Error("Customer not found");
     error.statusCode = 404;
@@ -220,8 +223,8 @@ export async function createOrder(data, actorUserId = null, expectedOrganization
   });
   const totalAmount = items.reduce((sum, item) => sum.plus(item.total), new Prisma.Decimal(0));
 
-  return prisma.$transaction((tx) =>
-    createOrderWithOptionalCoupon(tx, {
+  const persist = (client) =>
+    createOrderWithOptionalCoupon(client, {
       orderData: {
         orderNumber,
         organizationId: customer.organizationId,
@@ -233,6 +236,8 @@ export async function createOrder(data, actorUserId = null, expectedOrganization
         priority: data.priority || "NORMAL",
         totalAmount,
         currency: data.currency || "SAR",
+        selfSubmissionKey: data.selfSubmissionKey || null,
+        selfSubmissionFingerprint: data.selfSubmissionFingerprint || null,
         items: { create: items },
       },
       couponCode: data.couponCode || null,
@@ -248,8 +253,8 @@ export async function createOrder(data, actorUserId = null, expectedOrganization
       visaTypeId: data.visaTypeId || null,
       originalAmount: totalAmount,
       creatorUserId,
-    })
-  );
+    });
+  return tx ? persist(tx) : prisma.$transaction(persist);
 }
 
 function customerStatusMessage(order, status) {

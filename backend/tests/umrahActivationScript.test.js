@@ -300,6 +300,25 @@ describe("the activation script", () => {
     }
   });
 
+  test("more than one page of services: the packages beyond the first page are found, not reported missing", async () => {
+    asStaging();
+    const tag = `TEST-PAGE-FILLER-${Date.now()}`;
+    // Sorted ahead of every package, so the Umrah rows fall past page one (the server caps a page at 100).
+    await prisma.service.createMany({ data: Array.from({ length: 110 }, (_, i) => ({
+      code: `${tag}-${i}`, name: `TEST خدمة حشو ${i}`, category: "qa-page-filler", basePrice: 0, active: false, sortOrder: -100000,
+    })) });
+    try {
+      const dry = await run();
+      assert.equal(dry.code, 0, dry.out);
+      for (const code of CODES) {
+        assert.doesNotMatch(dry.out, new RegExp(`${code}[^\\n]*\\n\\s*before:\\s+does not exist`), `${code} is found beyond page one`);
+      }
+      await assertUnchanged("dry run");
+    } finally {
+      await prisma.service.deleteMany({ where: { code: { startsWith: tag } } });
+    }
+  });
+
   test("verified staging: dry run changes nothing; --apply sets exactly the approved prices; a rerun changes nothing; no secret printed", async () => {
     asStaging();
     const other = await prisma.service.findFirst({ where: { code: { notIn: CODES } }, orderBy: { code: "asc" } });

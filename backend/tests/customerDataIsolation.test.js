@@ -1,6 +1,7 @@
 import "./env.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { loginAsSuperAdmin, registerCustomer, uniqueSuffix } from "./helpers/api.js";
 
 // Split out from orderCouponPricing.test.js so each file's register()
@@ -20,6 +21,7 @@ describe("customer data isolation (IDOR/BOLA)", () => {
       name: `Isolation Test Service ${suffix}`,
       category: "qa-isolation-test",
       basePrice: 50,
+      pricingMode: "FIXED",
       currency: "SAR",
     });
     assert.equal(res.status, 201);
@@ -28,7 +30,7 @@ describe("customer data isolation (IDOR/BOLA)", () => {
 
   test("a customer can never read or list another customer's orders", async () => {
     const { agent: agentA } = await registerCustomer();
-    const created = await agentA.post("/api/customer/orders").send({ serviceId: service.id });
+    const created = await agentA.post("/api/customer/orders").send({ serviceId: service.id, submissionKey: randomUUID(), acceptedTotal: 50, acceptedCurrency: "SAR" });
     assert.equal(created.status, 201);
     const orderId = created.body.data.id;
 
