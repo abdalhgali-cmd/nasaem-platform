@@ -35,6 +35,9 @@ export type UmrahJourney = {
     visaReason?: string | null;
     visaFollowUpAt?: string | null;
     visaFiles: JourneyFile[];
+    // Recorded by staff, shown once the visa is issued.
+    visaNumber?: string;
+    visaIssuedAt?: string | null;
     services?: "DELIVERED" | "PREPARING" | "PENDING";
     serviceFiles?: JourneyFile[];
   }[];
@@ -301,6 +304,12 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
                   <Stamp className="size-3.5" aria-hidden />
                   {VISA_STATE[pilgrim.visa]}
                 </span>
+                {pilgrim.visaNumber ? (
+                  <span className="text-xs text-muted-foreground" data-testid="umrah-visa-number">
+                    رقم التأشيرة: <span dir="ltr" className="font-bold text-foreground">{pilgrim.visaNumber}</span>
+                    {pilgrim.visaIssuedAt ? <> — صدرت <span dir="ltr">{String(pilgrim.visaIssuedAt).slice(0, 10)}</span></> : null}
+                  </span>
+                ) : null}
                 {pilgrim.services ? (
                   <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${BADGE[pilgrim.services]}`}>
                     <Package className="size-3.5" aria-hidden />
