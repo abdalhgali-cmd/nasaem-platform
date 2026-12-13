@@ -16,6 +16,8 @@ import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 import { newApplicationRefusal } from "../service-scope/intake-scope.js";
+import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
+import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 
 const ACTIVE_ORDER_STATUSES = ["NEW", "UNDER_REVIEW", "WAITING_DOCUMENTS", "PAYMENT_PENDING", "PROCESSING", "APPROVED"];
 
@@ -185,6 +187,10 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
       if (scopeRefusal) return scopeRefusal;
       const service = await tx.service.findUnique({ where: { id: serviceId } });
       if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
+      // Same category gate as contact-request intake (HOTEL_SEARCH, SECURITY_APPROVAL),
+      // also under PUBLIC_INTAKE_SCOPE=ALL: a switched-off capability never gets a new order.
+      const flagKey = SERVICE_CATEGORY_FEATURE_FLAGS[service.category];
+      if (flagKey && !(await isFeatureEnabled(flagKey))) return { error: "FEATURE_DISABLED" };
       let priceItem = service;
       if (visaTypeId) {
         const visa = await tx.visaType.findUnique({ where: { id: visaTypeId } });

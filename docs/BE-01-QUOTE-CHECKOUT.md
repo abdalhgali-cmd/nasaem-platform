@@ -43,6 +43,11 @@ All local tests use synthetic fixtures in an isolated PostgreSQL 16 container wi
 - Website checkout Playwright regressions: **5/5 passed**, including a lost response followed by a changed catalog price/currency or QUOTE mode. Website typecheck and targeted ESLint passed. Local production build was blocked fetching Google Fonts (Cairo/Inter) through the environment network; no font/config workaround was committed. Browser results and CI production build are recorded in the PR.
 - GitHub Actions results are recorded in the PR for its exact head; parent CI is not evidence for this change.
 
+## Follow-up on the first CI run (2026-12-13)
+
+- CI on `e3252675` failed 2 of 1466 backend tests, both in `umrahActivationScript.test.js`; the base `86ba0a1` passed 1441/1441. Cause: `activate-umrah-pricing.js` read `GET /services?limit=200`, but the server caps a page at 100. Once the new BE-01 fixtures put more than 100 services in the shared test database, the Umrah packages fell off page one and the script reported them as missing. It now reads every page. The same latent bug would hit any catalog with more than 100 services. A new regression test sorts 110 synthetic services ahead of the packages; it fails without the fix and passes with it.
+- The category feature-flag gate from #215 (`HOTEL_SEARCH`, `SECURITY_APPROVAL`; the same gate contact-request intake applies) was missing from self-checkout. With `PUBLIC_INTAKE_SCOPE=ALL`, a FIXED hotel could be ordered while `HOTEL_SEARCH` was off. It is now checked inside the locked transaction before any effect and returns `403 FEATURE_DISABLED`. A new test covers it: it fails without the gate and passes with it.
+
 ## Remaining release considerations
 
 - This is a Draft PR, not release approval. No main merge, QA/production deployment, live migration, bank account, agency price or system-key change was performed.

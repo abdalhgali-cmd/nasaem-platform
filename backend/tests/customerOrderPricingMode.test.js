@@ -354,3 +354,28 @@ test("catalog remains locked through coupon redemption and Order commit", async 
     await Promise.all([checkout, catalogWrite].filter(Boolean));
   }
 });
+
+test("a switched-off category flag refuses checkout before any effect, even with every service kind in scope", async () => {
+  const hotel = await service({ category: "hotel", basePrice: 150 });
+  const discount = await coupon(hotel);
+  const original = await prisma.featureFlag.findUnique({ where: { key: "HOTEL_SEARCH" } });
+  const originalScope = process.env.PUBLIC_INTAKE_SCOPE;
+  process.env.PUBLIC_INTAKE_SCOPE = "ALL";
+  try {
+    await prisma.featureFlag.upsert({ where: { key: "HOTEL_SEARCH" }, update: { enabled: false }, create: { key: "HOTEL_SEARCH", enabled: false } });
+    const beforeEffects = await effects();
+    const refused = await submit(payload(hotel, { couponCode: discount.code }));
+    refusal(refused, "FEATURE_DISABLED", 403);
+    assert.deepEqual(await effects(), beforeEffects, "no Order, coupon use or notification");
+
+    await prisma.featureFlag.update({ where: { key: "HOTEL_SEARCH" }, data: { enabled: true } });
+    const accepted = await submit(payload(hotel));
+    assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+  } finally {
+    if (originalScope === undefined) delete process.env.PUBLIC_INTAKE_SCOPE;
+    else process.env.PUBLIC_INTAKE_SCOPE = originalScope;
+    if (original) await prisma.featureFlag.update({ where: { key: "HOTEL_SEARCH" }, data: { enabled: original.enabled } });
+    else await prisma.featureFlag.deleteMany({ where: { key: "HOTEL_SEARCH" } });
+    await prisma.service.update({ where: { id: hotel.id }, data: { active: false } });
+  }
+});

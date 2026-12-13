@@ -134,6 +134,7 @@ export async function storeSelfOrder(req, res, next) {
     if (result.error === "SERVICE_NOT_OFFERED") {
       return res.status(403).json({ success: false, code: "SERVICE_NOT_OFFERED", message: SERVICE_NOT_OFFERED_MESSAGE });
     }
+    if (result.error === "FEATURE_DISABLED") return res.status(403).json({ success: false, code: "FEATURE_DISABLED", message: "هذه الخدمة غير متاحة للطلب حاليًا." });
     const conflictMessages = {
       SERVICE_REQUIRES_INTAKE: "هذه الخدمة تتطلب التقديم عبر نموذجها ومراجعة السعر من الوكالة قبل تأكيد الطلب.",
       SUBMISSION_KEY_REQUIRED: "حدّث صفحة الطلب قبل المحاولة مجددًا لحماية طلبك من التكرار.",

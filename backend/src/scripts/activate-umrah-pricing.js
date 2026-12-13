@@ -105,9 +105,15 @@ function verifyAnswer(answer, nonce) {
 const view = (s) => (s ? Object.fromEntries(FIELDS.map((f) => [f, f === "basePrice" ? Number(s[f]) : s[f]])) : null);
 const matches = (s, approved) => s && s.pricingMode === TARGET.pricingMode && Number(s.basePrice) === approved.basePrice && s.currency === TARGET.currency && s.priceUnit === TARGET.priceUnit && s.active === true;
 
+// The list is paginated (the server caps a page at 100), so read every page:
+// a package beyond the first page must not look missing and be re-created.
 async function readUmrah(token) {
-  const list = (await call("/services?limit=200", { token })).json.data || [];
-  return Object.fromEntries(APPROVED.map((a) => [a.code, list.find((s) => s.code === a.code) || null]));
+  const found = Object.fromEntries(APPROVED.map((a) => [a.code, null]));
+  for (let page = 1; ; page += 1) {
+    const { data = [], meta = {} } = (await call(`/services?limit=100&page=${page}`, { token })).json;
+    for (const s of data) if (s.code in found && !found[s.code]) found[s.code] = s;
+    if (Object.values(found).every(Boolean) || page >= (Number(meta.totalPages) || 1) || data.length === 0) return found;
+  }
 }
 
 let token;
