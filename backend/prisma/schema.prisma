@@ -1662,6 +1662,12 @@ model ContactRequestDocument {
   // Umrah: the guarantor this file belongs to (a GUARANTOR-scoped requirement,
   // e.g. one residence permit per guarantor). SetNull, like travelerId.
   guarantorId       String?
+  // Transfer receipts: the bank reference the customer typed (normalized) and
+  // the agency account it was paid into. Used to detect the same transfer
+  // presented for two requests; a duplicate blocks confirmation until an
+  // administrator overrides it with a reason.
+  transferReference   String?
+  settlementAccountId String?
   createdAt         DateTime                     @default(now())
   updatedAt         DateTime                     @updatedAt
 
@@ -1679,6 +1685,7 @@ model ContactRequestDocument {
   @@index([reviewedByUserId])
   @@index([requirementId])
   @@index([travelerId])
+  @@index([settlementAccountId, transferReference])
 }
 
 // What a final file is. GENERAL: the service's final output (visa, ticket

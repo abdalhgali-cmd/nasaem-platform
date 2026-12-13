@@ -486,7 +486,13 @@ export async function storeOfferFromPricing(req, res, next) {
 export async function confirmPayment(req, res, next) {
   try {
     const { id } = req.params;
-    const result = await confirmContactRequestPayment(id, req.user.id, { reason: typeof req.body?.reason === "string" ? req.body.reason : undefined });
+    const result = await confirmContactRequestPayment(id, req.user.id, {
+      reason: typeof req.body?.reason === "string" ? req.body.reason : undefined,
+      // A duplicate bank reference can be confirmed only by an administrator,
+      // with a written reason (the accountant role cannot override it).
+      duplicateOverrideReason: typeof req.body?.duplicateOverrideReason === "string" ? req.body.duplicateOverrideReason : undefined,
+      canOverrideDuplicate: ["ADMIN", "SUPER_ADMIN"].includes(req.user.role),
+    });
     if (result.refusal) return sendRefusal(res, result.refusal);
 
     if (result.error === "NOT_FOUND") {

@@ -31,7 +31,7 @@ type Detail = {
   offers: { id: string; carrier: string; amount: string; currency: string }[];
   selectedOfferId: string | null;
   travelers: { id: string; fullName: string }[];
-  documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null }[];
+  documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null; transferReference?: string | null }[];
   deliverables: Deliverable[];
   allowedActions: string[];
   progress: {
@@ -58,7 +58,7 @@ async function call(path: string, init: RequestInit = {}) {
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.success) {
     const reasons: Reason[] = payload?.reasons ?? [];
-    throw new Error(payload?.message || reasons.map((r) => r.message).join(" ") || "تعذر تنفيذ العملية");
+    throw Object.assign(new Error(payload?.message || reasons.map((r) => r.message).join(" ") || "تعذر تنفيذ العملية"), { code: payload?.code as string | undefined });
   }
   return payload;
 }
@@ -127,6 +127,10 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
   const [confirmReason, setConfirmReason] = React.useState("");
+  // The receipt's bank reference is used by another request: an administrator
+  // may still confirm, with a written reason (the server checks the role).
+  const [duplicateReference, setDuplicateReference] = React.useState(false);
+  const [overrideReason, setOverrideReason] = React.useState("");
   const [pendingPublish, setPendingPublish] = React.useState<PendingPublish | null>(null);
   const deliverableForm = React.useRef<HTMLFormElement | null>(null);
   // The confirmation on screen now; a late preview response checks it.
@@ -161,6 +165,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
       onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر تنفيذ العملية");
+      setDuplicateReference((err as { code?: string })?.code === "DUPLICATE_TRANSFER_REFERENCE");
     } finally {
       await load();
       setBusy(false);
@@ -229,7 +234,8 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
         {receipts.length ? (
           <ul className="mt-1 text-sm">
             {receipts.map((receipt) => (
-              <li key={receipt.id}><a className="text-primary underline" href={`${API_URL}${base}/documents/${encodeURIComponent(receipt.id)}/file`} target="_blank" rel="noreferrer">{receipt.label}</a> — {receipt.status === "PENDING" ? "قيد المراجعة" : receipt.status === "ACCEPTED" ? "مقبول" : "مرفوض"}</li>
+              <li key={receipt.id}><a className="text-primary underline" href={`${API_URL}${base}/documents/${encodeURIComponent(receipt.id)}/file`} target="_blank" rel="noreferrer">{receipt.label}</a> — {receipt.status === "PENDING" ? "قيد المراجعة" : receipt.status === "ACCEPTED" ? "مقبول" : "مرفوض"}
+                {" — "}{receipt.transferReference ? <span>المرجع: <span dir="ltr" className="font-bold" data-testid="receipt-transfer-reference">{receipt.transferReference}</span></span> : <span className="text-amber-800">بدون رقم مرجعي — طابقه مع كشف البنك</span>}</li>
             ))}
           </ul>
         ) : null}
@@ -244,6 +250,17 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
               if (!hasReceipt && reason.length < 5) return setError("اكتب سبب تأكيد الدفع بدون إيصال (5 أحرف على الأقل).");
               void run(() => postJson(`${base}/confirm-payment`, hasReceipt ? {} : { reason }), "تم قبول الدفع.");
             }}>قبول الدفع</Button>
+            {duplicateReference ? (
+              <div className="flex w-full flex-wrap items-end gap-2 rounded-lg border border-amber-500/60 bg-amber-50 p-2 dark:bg-amber-950/30" data-testid="duplicate-reference-override">
+                <label className="flex flex-col text-xs font-bold text-amber-900 dark:text-amber-200">
+                  سبب التأكيد رغم تكرار الرقم المرجعي (للمدير فقط، يُسجَّل)
+                  <input value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} maxLength={500} className="mt-1 h-9 w-72 rounded-lg border bg-background px-2 text-sm font-normal text-foreground" />
+                </label>
+                <Button type="button" size="sm" variant="outline" disabled={busy || overrideReason.trim().length < 5} onClick={() => {
+                  void run(() => postJson(`${base}/confirm-payment`, { duplicateOverrideReason: overrideReason.trim() }), "تم قبول الدفع رغم تكرار المرجع، وسُجّل السبب.");
+                }}>تأكيد رغم التكرار</Button>
+              </div>
+            ) : null}
             <form
               className="flex flex-wrap items-end gap-2"
               onSubmit={(event) => {

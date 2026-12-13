@@ -88,7 +88,9 @@ export function settlementChoiceOf(body = {}) {
   const raw = typeof body.settlementAccountId === "string" ? body.settlementAccountId.trim() : "";
   const accountId = raw ? raw.slice(0, 100) : undefined;
   const version = body.invoiceVersion === undefined || body.invoiceVersion === "" ? undefined : String(body.invoiceVersion);
-  return { accountId, invoiceVersion: version };
+  // The transfer's bank reference as typed (normalized in recordPaymentReceipt).
+  const transferReference = typeof body.transferReference === "string" && body.transferReference.trim() ? body.transferReference.trim().slice(0, 80) : undefined;
+  return { accountId, invoiceVersion: version, transferReference };
 }
 
 // The settlement of the receipt a payment confirmation accepts: the latest

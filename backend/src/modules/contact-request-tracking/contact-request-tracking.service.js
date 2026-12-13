@@ -20,6 +20,7 @@ import { ACTIONS, allowedActions, checkAction, paymentLockReasons, publishedDeli
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { egyptOverview, isApprovalIssued } from "../egypt-clearance/egypt-approval-rules.js";
 import { loadSettlementAccounts, payableOf, resolveSettlement, settlementOptions } from "../payment-settlement/payment-settlement.service.js";
+import { findDuplicateReferences, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "./customer-checklist.js";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -258,11 +259,22 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
       if (refusal) refuseWith(refusal);
       const resolved = await resolveSettlement(tx, payableOf(request), settlementChoice);
       if (resolved.refusal) refuseWith(resolved.refusal);
+      // The bank reference, when typed, must be a usable one; the same
+      // transfer already presented for another request is flagged for the
+      // accountant (and blocks confirmation, see confirmContactRequestPayment).
+      const transferReference = normalizeTransferReference(settlementChoice.transferReference);
+      if (settlementChoice.transferReference && !transferReference) {
+        refuseWith({ status: 400, code: "TRANSFER_REFERENCE_INVALID", message: "الرقم المرجعي للتحويل غير صحيح. أدخله كما يظهر في إشعار البنك (أحرف وأرقام، 4 إلى 40)." });
+      }
+      const settlementAccountId = resolved.settlement?.accountId ?? null;
+      const duplicates = await findDuplicateReferences(tx, { contactRequestId, settlementAccountId, transferReference });
       const document = await tx.contactRequestDocument.create({
         data: {
           contactRequestId,
           label: "إشعار الدفع",
           classification: "FINANCIAL_DOCUMENT",
+          transferReference,
+          settlementAccountId,
           paymentSettlement: resolved.settlement,
           fileName: file.originalname,
           storagePath: path.join("contact-request-documents", file.filename),
@@ -279,9 +291,13 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
         entityId: contactRequestId,
         organizationId: request.organizationId,
         oldValue: { paymentStatus: request.paymentStatus },
-        newValue: { paymentStatus: "UNDER_REVIEW", documentId: document.id, amount: request.invoice ? String(request.invoice.amount) : null, currency: request.invoice?.currency ?? null, settlement: resolved.settlement },
+        newValue: {
+          paymentStatus: "UNDER_REVIEW", documentId: document.id, amount: request.invoice ? String(request.invoice.amount) : null, currency: request.invoice?.currency ?? null, settlement: resolved.settlement,
+          transferReference: transferReference ?? null,
+          ...(duplicates.length ? { duplicateReferenceOf: duplicates.map((d) => d.contactRequestId) } : {}),
+        },
       });
-      return { document, request };
+      return { document, request, duplicates };
     });
   } catch (error) {
     // The transaction failed and rolled back: no row refers to the file.
@@ -298,7 +314,9 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
   await notifyAdmins({
     organizationId: result.request.organizationId,
     title: "رفع إشعار دفع جديد",
-    message: `رفع ${result.request.name} إشعار الدفع لطلبه، بانتظار المراجعة`,
+    message: result.duplicates?.length
+      ? `رفع ${result.request.name} إشعار دفع برقم مرجعي مستخدم في طلب آخر (${result.duplicates.map((d) => d.reference).join("، ")}). راجعه قبل التأكيد.`
+      : `رفع ${result.request.name} إشعار الدفع لطلبه، بانتظار المراجعة`,
     type: "CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED",
     contactRequestId,
     alsoRoles: ["ACCOUNTANT"],

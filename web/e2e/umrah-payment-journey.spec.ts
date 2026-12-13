@@ -198,6 +198,8 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await expect(step.getByTestId("payment-amount")).toHaveText("2,500 SAR", { timeout: 15_000 });
     await expect(step.getByTestId("payment-account").filter({ hasText: accountNumber })).toContainText("بنك العمرة للاختبار");
     await step.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
+    // The bank reference (optional, normalized by the server).
+    await step.getByTestId("payment-transfer-reference").fill(`trx-${stamp}`);
     await step.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
     const uploaded = page.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
     await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
@@ -213,6 +215,8 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     expect(found, "a double tap never creates a second request").toHaveLength(1);
     const detail = (await (await admin.get(`${BACKEND}/api/contact-requests/${found[0].id}`)).json()).data;
     expect(detail.serviceId).toBe(packageId);
+    const receiptDoc = (detail.documents as Array<{ classification: string; transferReference?: string | null }>).find((d) => d.classification === "FINANCIAL_DOCUMENT");
+    expect(receiptDoc?.transferReference, "the bank reference is stored normalized").toBe(`TRX${stamp}`);
     expect(detail.pricingMode).toBe("FIXED");
     expect(detail.paymentStatus).toBe("UNDER_REVIEW");
     expect(Number(detail.invoice.amount)).toBe(2500);
