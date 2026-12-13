@@ -49,6 +49,9 @@ export type UmrahJourney = {
   };
   primaryAction: { key: string; label: string } | null;
   ticketBooking?: { available: boolean; inquiryId: string | null; status: string | null; mode: "AIR" | "SEA" };
+  // The 13-stage lifecycle (backend umrah-lifecycle.js) and any refund recorded.
+  lifecycle?: { key: string; label: string };
+  refund?: { paid: number; refunded: number; remaining: number; fullyRefunded: boolean };
 };
 
 const VISA_STATE = { ISSUED: "صدرت التأشيرة", IN_PROGRESS: "قيد الإجراءات", PENDING: "لم تبدأ بعد", DELAYED: "تأشيرة متأخرة", REJECTED: "تأشيرة مرفوضة" } as const;
@@ -227,6 +230,8 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
         <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">رقم الطلب</dt><dd className="break-all font-mono text-xs font-bold" data-testid="umrah-reference">{journey.reference}</dd></div>
         <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">الباقة</dt><dd className="font-bold">{journey.packageLabel}</dd></div>
         <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">عدد المعتمرين</dt><dd className="font-bold">{journey.pilgrimCount}</dd></div>
+        {journey.lifecycle ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">مرحلة الطلب</dt><dd className="font-bold" data-testid="umrah-lifecycle" data-stage={journey.lifecycle.key}>{journey.lifecycle.label}</dd></div> : null}
+        {journey.refund && journey.refund.refunded > 0 ? <div className="col-span-2 rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30"><dt className="text-xs text-muted-foreground">الاسترداد</dt><dd className="font-bold" data-testid="umrah-refund">استُرد {journey.refund.refunded.toLocaleString("en-US")} من {journey.refund.paid.toLocaleString("en-US")}</dd></div> : null}
         {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
       </dl>
 

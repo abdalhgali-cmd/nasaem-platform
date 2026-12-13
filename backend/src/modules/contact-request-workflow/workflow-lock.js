@@ -23,6 +23,8 @@ export const WORKFLOW_INCLUDE = {
   documents: { orderBy: { createdAt: "desc" } },
   travelers: { orderBy: { sortOrder: "asc" } },
   guarantors: { orderBy: { sortOrder: "asc" } },
+  refunds: { orderBy: { createdAt: "asc" } },
+  paymentReceipt: { select: { amount: true, currency: true, paidAt: true } },
   deliverables: { orderBy: { createdAt: "desc" } },
   serviceRef: { select: { id: true, name: true, category: true, features: true } },
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },

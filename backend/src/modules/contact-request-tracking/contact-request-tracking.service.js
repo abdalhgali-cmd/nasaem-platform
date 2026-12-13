@@ -132,12 +132,13 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       offers: { orderBy: { createdAt: "desc" } },
       travelers: { orderBy: { sortOrder: "asc" } },
       guarantors: { orderBy: { sortOrder: "asc" } },
+      refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
       serviceRef: { select: { id: true, name: true, category: true, features: true } },
       visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
       // For the completion policy only (Egypt travel tasks); not sent to the customer.
       tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
       linkedRequests: WORKFLOW_INCLUDE.linkedRequests,
-      paymentReceipt: { select: { receiptNo: true, pdfStatus: true } },
+      paymentReceipt: { select: { receiptNo: true, pdfStatus: true, amount: true, currency: true } },
     },
   });
 

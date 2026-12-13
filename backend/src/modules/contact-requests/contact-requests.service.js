@@ -575,6 +575,7 @@ const CONTACT_REQUEST_CASE_INCLUDE = {
   travelers: { orderBy: { sortOrder: "asc" } },
   // Umrah guarantors (several per request, up to seven pilgrims each).
   guarantors: { orderBy: { sortOrder: "asc" } },
+  refunds: { orderBy: { createdAt: "asc" } },
   // Selected fields only — staff need the human-readable name/category
   // for a Service Intake submission, not the full catalog row.
   serviceRef: { select: { id: true, name: true, category: true, features: true } },

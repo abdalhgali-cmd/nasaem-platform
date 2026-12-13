@@ -1,4 +1,5 @@
 import { evaluateReadiness } from "../contact-request-workflow/workflow-policy.js";
+import { refundState, umrahLifecycleStage } from "./umrah-lifecycle.js";
 import { evaluateUmrahDelivery, isUmrahRequest, umrahTicketBooking } from "./umrah-delivery.js";
 import { umrahObligations } from "./umrah-packages.js";
 import { visaCountText } from "./umrah-visa-count.js";
@@ -121,5 +122,8 @@ export function umrahJourney(request, progress) {
         },
     primaryAction,
     ticketBooking: umrahTicketBooking(request),
+    // The 13-stage lifecycle (umrah-lifecycle.js), derived from the same facts.
+    lifecycle: umrahLifecycleStage(request),
+    ...(request.refunds?.length ? { refund: refundState(request) } : {}),
   };
 }

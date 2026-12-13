@@ -249,13 +249,14 @@ const CUSTOMER_REQUEST_INCLUDE = {
   documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, guarantorId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true }, orderBy: { sortOrder: "asc" } },
   guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
+  refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).
   deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   // Egypt approval: the linked flight inquiry's tickets and the paid receipt.
   linkedRequests: WORKFLOW_INCLUDE.linkedRequests,
-  paymentReceipt: { select: { receiptNo: true, pdfStatus: true } },
+  paymentReceipt: { select: { receiptNo: true, pdfStatus: true, amount: true, currency: true } },
 };
 
 function getRequestNextAction(request) {

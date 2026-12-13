@@ -1,6 +1,7 @@
 import { postClaim } from "./contact-request-claim.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
+import { postRefund } from "../umrah/umrah-refunds.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -244,6 +245,9 @@ router.patch("/:id/travelers/:travelerId/visa-state", requireAuth, requireRole("
 // Umrah guarantors and the pilgrim assignment (umrah-guarantors.js): same roles.
 router.put("/:id/umrah/guarantors", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putStaffGuarantors);
 router.post("/:id/umrah/guarantors/:guarantorId/extract", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, postGuarantorExtraction);
+// Refunds of a confirmed payment (umrah/umrah-refunds.js): administrators only —
+// not the accountant who confirms payments, not the employee who works the case.
+router.post("/:id/refunds", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), requireContactRequestOrganization, postRefund);
 router.patch(
   "/:id/assign",
   requireAuth,
