@@ -117,10 +117,37 @@ export const createContactRequestSchema = z.object({
           birthDate: z.string().trim().max(30).optional().or(z.literal("")),
           gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
           isPrimary: z.coerce.boolean().optional(),
+          passportIssueDate: z.string().trim().max(30).optional().or(z.literal("")),
+          passportExpiry: z.string().trim().max(30).optional().or(z.literal("")),
+          // Umrah: index into `guarantors` below (optional with one guarantor).
+          guarantorIndex: z.union([z.coerce.number().int().min(0), z.literal("")]).optional(),
         })
       )
       .max(20)
       .optional()
+  ),
+  // Umrah guarantors (several per request, up to seven pilgrims each, the
+  // iqama number unique within the request; see umrah/umrah-guarantors.js).
+  // Optional: a client sending only guarantorPhone gets one guarantor.
+  guarantors: z.preprocess(
+    parseIfJsonString,
+    z
+      .array(
+        z.object({
+          fullName: z.string().trim().max(200).optional().or(z.literal("")),
+          phone: z.string().trim().max(30).optional().or(z.literal("")),
+          iqamaNumber: z.string().trim().max(30).optional().or(z.literal("")),
+          iqamaExpiry: z.string().trim().max(30).optional().or(z.literal("")),
+        })
+      )
+      .max(20)
+      .optional()
+  ),
+  // Parallel to `documents`: "" or the index into `guarantors` that owns the
+  // file (the guarantor residence permit).
+  documentGuarantorIndexes: z.preprocess(
+    parseIfJsonString,
+    z.array(z.string().trim().max(10)).max(40).optional()
   ),
   // Parallel array (same order/length as `documents`) — each entry is
   // either "" (this document belongs to the case/customer, not a specific

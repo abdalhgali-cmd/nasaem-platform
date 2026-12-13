@@ -284,7 +284,7 @@ async function seedVisaRequirements() {
       UMRAH_REQUIREMENT_NAMES,
       { requirementScope: "TRAVELER" }
     );
-    created += await seedRequirementsForScope({ serviceId: umrahService.id }, UMRAH_CASE_REQUIREMENT_NAMES, { requirementScope: "CASE" });
+    created += await seedRequirementsForScope({ serviceId: umrahService.id }, UMRAH_CASE_REQUIREMENT_NAMES, { requirementScope: "GUARANTOR" });
   }
 
   for (const pkg of PACKAGE_SERVICES) {
@@ -297,7 +297,7 @@ async function seedVisaRequirements() {
         { requirementScope: "TRAVELER" }
       );
       if (umrah) {
-        created += await seedRequirementsForScope({ serviceId: service.id }, UMRAH_CASE_REQUIREMENT_NAMES, { requirementScope: "CASE" });
+        created += await seedRequirementsForScope({ serviceId: service.id }, UMRAH_CASE_REQUIREMENT_NAMES, { requirementScope: "GUARANTOR" });
       }
     }
   }

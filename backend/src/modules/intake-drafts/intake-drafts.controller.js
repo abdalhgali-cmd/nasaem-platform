@@ -1,3 +1,4 @@
+import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import {
   addDraftDocumentSchema,
   createDraftSchema,
@@ -40,6 +41,7 @@ const DRAFT_ERROR_RESPONSES = {
   ENTRY_MODE_INVALID: { status: 400, message: "طريقة الدخول غير صحيحة. اختر الطيران أو المعبر." },
   GUARANTOR_PHONE_INVALID: { status: 400, message: "رقم هاتف الضامن غير صحيح." },
   GUARANTOR_PHONE_REQUIRED: { status: 400, message: "رقم هاتف الضامن إلزامي لإرسال طلب العمرة." },
+  ...Object.fromEntries(Object.entries(GUARANTOR_ERROR_MESSAGES).map(([code, message]) => [code, { status: 400, message }])),
   UMRAH_PACKAGE_SELECTION_INVALID: { status: 400, message: "طلب باقة العمرة لا يقبل نوع تأشيرة منفصلًا. اختر باقة العمرة وأعد المحاولة." },
   UMRAH_PASSPORT_REQUIRED: { status: 400, message: "ارفع جواز سفر لكل معتمر قبل إرسال الطلب." },
   UMRAH_TRAVELERS_REQUIRED: { status: 400, message: "أكمل اسم كل معتمر وفق العدد المحدد للطلب." },
@@ -132,6 +134,7 @@ export async function storeDraftDocument(req, res, next) {
       file: req.file,
       requirementId: parsed.data.requirementId,
       travelerIndex: parsed.data.travelerIndex,
+      guarantorIndex: parsed.data.guarantorIndex,
     });
 
     const errorResponse = respondToDraftError(res, result);

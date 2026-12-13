@@ -9,7 +9,7 @@ import { getCustomer, isAccountUnlocked, getSessionState, SessionState } from ".
 import { pricingOf, paymentActions, formatAmount, sdgEquivalent, sdgUnavailable, SDG_UNAVAILABLE_NOTICE } from "../payment-view.js";
 import { bindProgressTrack, journeyBlockHtml, progressBlockHtml, runProgressAction } from "../progress-view.js";
 import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
-import { canUpload, actionCount, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
+import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
 import { bindCopyButtons, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
@@ -590,7 +590,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
     });
     bodyEl.querySelectorAll("[data-upload-item]").forEach((input) => {
       input.addEventListener("change", () => {
-        const item = request.checklist.find((entry) => `${entry.requirementId}::${entry.travelerId || ""}` === input.dataset.uploadItem);
+        const item = request.checklist.find((entry) => checklistRowKey(entry) === input.dataset.uploadItem);
         const file = input.files?.[0];
         if (item && file) uploadChecklistDocument({ panel, request, item, file, viaTracking, reload: load, row: input.closest(".check-row") });
       });
@@ -644,16 +644,16 @@ function checklistBlock(request) {
         <div class="check-group">
           <h5>${esc(group.title)}</h5>
           ${group.items.map((item) => `
-            <div class="check-row check-${esc(String(item.state).toLowerCase())}" data-row="${esc(item.requirementId)}::${esc(item.travelerId || "")}" data-kind="${esc(item.kind || "DOCUMENT")}" data-required="${item.required ? "1" : "0"}">
+            <div class="check-row check-${esc(String(item.state).toLowerCase())}" data-row="${esc(checklistRowKey(item))}" data-kind="${esc(item.kind || "DOCUMENT")}" data-required="${item.required ? "1" : "0"}">
               <div class="check-main">
-                <span>${esc(item.label)}${item.required ? "" : " <small>(اختياري)</small>"}</span>
+                <span>${esc(item.label)}${item.guarantorName ? ` — ${esc(item.guarantorName)}` : ""}${item.required ? "" : " <small>(اختياري)</small>"}</span>
                 ${item.kind === "ANSWER" && item.answer ? `<small>${esc(item.answer)}</small>` : ""}
                 ${item.state === "REJECTED" && item.reviewNote ? `<p class="field-error">السبب: ${esc(item.reviewNote)}</p>` : ""}
                 <p class="field-error check-error" hidden></p>
               </div>
               <div class="check-side">
                 <b class="doc-status doc-status-${esc(String(item.state).toLowerCase())}">${esc(stateLabel(item.state))}</b>
-                ${canUpload(item, request) ? `<label class="chip-btn">${icon("upload", { size: 15 })}<span>${item.state === "REJECTED" ? "رفع بديل" : "رفع"}</span><input type="file" class="sr-only" accept="image/*,.pdf" data-upload-item="${esc(item.requirementId)}::${esc(item.travelerId || "")}"></label>` : ""}
+                ${canUpload(item, request) ? `<label class="chip-btn">${icon("upload", { size: 15 })}<span>${item.state === "REJECTED" ? "رفع بديل" : "رفع"}</span><input type="file" class="sr-only" accept="image/*,.pdf" data-upload-item="${esc(checklistRowKey(item))}"></label>` : ""}
               </div>
             </div>`).join("")}
         </div>`).join("")}
@@ -678,6 +678,7 @@ async function uploadChecklistDocument({ panel, request, item, file, viaTracking
   form.append("label", uploadLabel(item));
   form.append("requirementId", item.requirementId);
   if (item.travelerId) form.append("travelerId", item.travelerId);
+  if (item.guarantorId) form.append("guarantorId", item.guarantorId);
   const done = () => {
     toast("تم رفع المستند وهو الآن قيد المراجعة");
     reload();

@@ -114,6 +114,9 @@ enum RequirementScope {
   CUSTOMER
   TRAVELER
   CASE
+  // Once per Umrah guarantor (the guarantor's residence permit): a request
+  // with several guarantors needs one file for each.
+  GUARANTOR
 }
 
 // The smallest operator set needed to express "only ask/require this if a
@@ -1416,6 +1419,7 @@ model ContactRequest {
   selectedOfferId        String?                     @unique
   selectedOffer          ContactRequestOffer?        @relation("SelectedOffer", fields: [selectedOfferId], references: [id], onDelete: SetNull)
   travelers              Traveler[]
+  guarantors             UmrahGuarantor[]
   providerSubmissions    ProviderSubmission[]
   tasks                  CaseTask[]
   notes                  CaseNote[]
@@ -1470,16 +1474,52 @@ model Traveler {
   visaFollowUpAt     DateTime?
   visaStateChangedAt DateTime?
   visaStateChangedBy String?
+  // Umrah: the guarantor this pilgrim travels under (at most seven per
+  // guarantor, see umrah/umrah-guarantors.js) and the passport/visa facts
+  // staff record. All nullable: older requests and other services leave them empty.
+  guarantorId        String?
+  passportIssueDate  DateTime?
+  passportExpiry     DateTime?
+  visaNumber         String?
+  visaIssuedAt       DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
   contactRequest   ContactRequest           @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  guarantor        UmrahGuarantor?          @relation(fields: [guarantorId], references: [id], onDelete: SetNull)
   documents        ContactRequestDocument[]
   sourceTraveler   Traveler?                @relation("TravelerSource", fields: [sourceTravelerId], references: [id], onDelete: SetNull)
   derivedTravelers Traveler[]               @relation("TravelerSource")
 
   @@index([contactRequestId])
   @@index([sourceTravelerId])
+  @@index([guarantorId])
+}
+
+// An Umrah request's guarantor: the Saudi resident whose residence permit
+// (iqama) sponsors up to seven pilgrims of the request. A request may have
+// several. The iqama number is unique within the request (nulls allowed for
+// requests migrated from the single guarantorPhone field). `extraction` holds
+// an OCR suggestion only; nothing in it is applied without a person confirming.
+model UmrahGuarantor {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  organizationId   String
+  fullName         String?
+  phone            String?
+  iqamaNumber      String?
+  iqamaExpiry      DateTime?
+  sortOrder        Int       @default(0)
+  extraction       Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest           @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  travelers      Traveler[]
+  documents      ContactRequestDocument[]
+
+  @@unique([contactRequestId, iqamaNumber])
+  @@index([contactRequestId])
 }
 
 enum UmrahVisaState {
@@ -1619,6 +1659,9 @@ model ContactRequestDocument {
   // invoice version at upload — account snapshot, currency, amount, invoice
   // amount/currency/version, frozen rate. A claim to verify, never "paid".
   paymentSettlement Json?
+  // Umrah: the guarantor this file belongs to (a GUARANTOR-scoped requirement,
+  // e.g. one residence permit per guarantor). SetNull, like travelerId.
+  guarantorId       String?
   createdAt         DateTime                     @default(now())
   updatedAt         DateTime                     @updatedAt
 
@@ -1627,6 +1670,7 @@ model ContactRequestDocument {
   reviewedBy          User?                        @relation("ContactRequestDocumentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
   requirement         VisaRequirement?             @relation(fields: [requirementId], references: [id], onDelete: SetNull)
   traveler            Traveler?                    @relation(fields: [travelerId], references: [id], onDelete: SetNull)
+  guarantor           UmrahGuarantor?              @relation(fields: [guarantorId], references: [id], onDelete: SetNull)
   providerSubmissions ProviderSubmissionDocument[]
 
   @@index([contactRequestId])

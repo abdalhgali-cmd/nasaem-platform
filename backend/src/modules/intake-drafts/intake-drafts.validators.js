@@ -12,6 +12,9 @@ const travelerSchema = z.object({
   birthDate: z.string().trim().max(30).optional().or(z.literal("")),
   gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
   isPrimary: z.coerce.boolean().optional(),
+  passportExpiry: z.string().trim().max(30).optional().or(z.literal("")),
+  // Umrah: index into the guarantors sent at submit (optional with one).
+  guarantorIndex: z.coerce.number().int().min(0).max(19).optional(),
   // Set once the customer confirms an OCR-extracted identity for this
   // traveler — see the passport-first flow in the wizard. Purely
   // informational; the confirmed values live in the fields above.
@@ -44,6 +47,9 @@ export const addDraftDocumentSchema = z.object({
   // Index into the draft's own `travelers` array — not a Traveler row id,
   // which doesn't exist until submission (see intake-drafts.service.js).
   travelerIndex: z.coerce.number().int().min(0).max(19).optional(),
+  // Umrah: index into the guarantors sent at submit, for a per-guarantor
+  // file (residence permit).
+  guarantorIndex: z.coerce.number().int().min(0).max(19).optional(),
 });
 
 const emptyToUndefined = (value) => (value === "" || value === null ? undefined : value);
@@ -61,6 +67,14 @@ export const submitDraftSchema = z.object({
   submissionKey: z.string().trim().regex(/^[A-Za-z0-9-]{16,64}$/, "submissionKey غير صالح").optional(),
   // Umrah only (umrah/umrah-packages.js).
   guarantorPhone: z.string().trim().max(30).optional().or(z.literal("")),
+  // Umrah guarantors (umrah/umrah-guarantors.js); without them guarantorPhone
+  // makes one guarantor.
+  guarantors: z.array(z.object({
+    fullName: z.string().trim().max(200).optional().or(z.literal("")),
+    phone: z.string().trim().max(30).optional().or(z.literal("")),
+    iqamaNumber: z.string().trim().max(30).optional().or(z.literal("")),
+    iqamaExpiry: z.string().trim().max(30).optional().or(z.literal("")),
+  })).max(20).optional(),
   extraContactName: z.string().trim().max(120).optional().or(z.literal("")),
   extraContactPhone: z.string().trim().max(30).optional().or(z.literal("")),
   // Umrah only: the preferred travel date (YYYY-MM-DD, provisional; required

@@ -88,6 +88,9 @@ type ChecklistItem = {
   requirementId: string;
   travelerId: string | null;
   travelerName: string | null;
+  // Umrah: a per-guarantor file (residence permit) names its guarantor.
+  guarantorId?: string | null;
+  guarantorName?: string | null;
   label: string;
   kind: "DOCUMENT" | "ANSWER";
   required: boolean;
@@ -104,7 +107,8 @@ type RequestFocus = { requestId: string; requirementId?: string | null; traveler
 const FIRST_TO_FIX = "__first-to-fix__";
 const CORRECTION_TYPES = new Set(["CONTACT_REQUEST_DOCUMENT_REJECTED", "CONTACT_REQUEST_DOCUMENT_REQUESTED"]);
 const CHECKLIST_STATE: Record<string, string> = { MISSING: "لم يُرفع بعد", UNDER_REVIEW: "قيد المراجعة", PENDING: "قيد المراجعة", ACCEPTED: "مقبول", REJECTED: "مرفوض — مطلوب بديل", ANSWERED: "تمت الإجابة" };
-const rowKey = (requirementId: string, travelerId: string | null | undefined) => `${requirementId}::${travelerId || ""}`;
+const rowKey = (requirementId: string, travelerId: string | null | undefined, guarantorId?: string | null) =>
+  guarantorId ? `${requirementId}::g:${guarantorId}` : `${requirementId}::${travelerId || ""}`;
 
 type Overview = {
   activeRequestsCount: number;
@@ -828,7 +832,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
     if (focusRow === FIRST_TO_FIX) {
       const items = (detail.checklist ?? []).filter((item) => item.kind === "DOCUMENT");
       const first = items.find((item) => item.state === "REJECTED") || items.find((item) => item.required && item.state === "MISSING");
-      setFocusRow(first ? rowKey(first.requirementId, first.travelerId) : null);
+      setFocusRow(first ? rowKey(first.requirementId, first.travelerId, first.guarantorId) : null);
       return;
     }
     const row = document.querySelector<HTMLElement>(`[data-checklist-row="${CSS.escape(focusRow)}"]`);
@@ -848,6 +852,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
       if (item) {
         form.append("requirementId", item.requirementId);
         if (item.travelerId) form.append("travelerId", item.travelerId);
+        if (item.guarantorId) form.append("guarantorId", item.guarantorId);
       }
       form.append("file", file);
       await customerUpload(`/customer/requests/${encodeURIComponent(requestId)}/documents`, form);
@@ -904,20 +909,21 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
           <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">المستندات</p><div className="mt-2"><LegalDisclosure sensitive /></div>{detail.documents.length ? <div className="mt-3 grid gap-2">{detail.documents.map((doc) => <div key={doc.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{doc.label || doc.fileName}</span><span className="text-xs text-muted-foreground">{doc.status}</span></div>{doc.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{doc.reviewNote}</p> : null}</div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">لم تُرفع مستندات بعد.</p>}{detail.checklist?.some((item) => item.kind === "DOCUMENT") ? (
             <ul className="mt-4 grid gap-2" data-testid="account-checklist" id={`documents-${detail.id}`}>
               {detail.checklist.filter((item) => item.kind === "DOCUMENT").map((item) => {
-                const key = rowKey(item.requirementId, item.travelerId);
+                const key = rowKey(item.requirementId, item.travelerId, item.guarantorId);
+                const owner = item.travelerName || item.guarantorName;
                 const canReplace = item.state === "MISSING" || item.state === "REJECTED";
                 return (
                   <li key={key} data-checklist-row={key} data-state={item.state} tabIndex={-1}
                     className={`rounded-lg border p-3 text-sm outline-none ${focusRow === key ? "border-red-500 ring-2 ring-red-500/40" : "border-border"}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">{item.label}{item.travelerName ? ` — ${item.travelerName}` : ""}</span>
+                      <span className="font-semibold">{item.label}{owner ? ` — ${owner}` : ""}</span>
                       <span className="text-xs text-muted-foreground">{CHECKLIST_STATE[item.state] || item.state}</span>
                     </div>
                     {item.state === "REJECTED" && item.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">السبب: {item.reviewNote}</p> : null}
                     {canReplace ? (
                       <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-primary/30 px-3 text-xs font-semibold text-primary focus-within:ring-2 focus-within:ring-primary hover:bg-primary/5">
                         {uploading ? "جارٍ الرفع..." : item.state === "REJECTED" ? "رفع بديل" : "رفع"}
-                        <input type="file" className="sr-only" accept="image/*,application/pdf" disabled={uploading} aria-label={`${item.state === "REJECTED" ? "رفع بديل" : "رفع"} ${item.label}${item.travelerName ? ` — ${item.travelerName}` : ""}`}
+                        <input type="file" className="sr-only" accept="image/*,application/pdf" disabled={uploading} aria-label={`${item.state === "REJECTED" ? "رفع بديل" : "رفع"} ${item.label}${owner ? ` — ${owner}` : ""}`}
                           onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadDocument(detail.id, file, item); event.currentTarget.value = ""; }} />
                       </label>
                     ) : null}

@@ -26,6 +26,9 @@ export const uploadContactRequestDocumentSchema = z.object({
   // in contact-request-documents.service.js, never trusted from the client
   // alone). Omitted for a case/customer-scoped document.
   travelerId: z.string().trim().min(1).optional(),
+  // Umrah: which guarantor a per-guarantor file (residence permit) belongs
+  // to; checked against this request's guarantors in the service.
+  guarantorId: z.string().trim().min(1).optional(),
 });
 
 export const reviewContactRequestDocumentSchema = z

@@ -47,7 +47,15 @@ export function groupChecklist(checklist = []) {
   return groups;
 }
 
-// The label stored with an uploaded document: which document, whose.
+// The label stored with an uploaded document: which document, whose
+// (a pilgrim, or for an Umrah residence permit its guarantor).
 export function uploadLabel(item) {
-  return item.travelerName ? `${item.label} — ${item.travelerName}` : item.label;
+  const owner = item.travelerName || item.guarantorName;
+  return owner ? `${item.label} — ${owner}` : item.label;
+}
+
+// One checklist row's identity: requirement + pilgrim, or requirement +
+// guarantor for a per-guarantor file (several guarantors share a requirement).
+export function checklistRowKey(item) {
+  return item.guarantorId ? `${item.requirementId}::g:${item.guarantorId}` : `${item.requirementId}::${item.travelerId || ""}`;
 }

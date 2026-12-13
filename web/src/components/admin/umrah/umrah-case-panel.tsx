@@ -8,6 +8,7 @@ import { formatAmount, formatDay, paymentLabel } from "@/components/admin/operat
 import { SignalBadge, btn, cx } from "@/components/admin/operations/ops-ui";
 import { isGuarantorResidenceDocument } from "./guarantor";
 import { VisaStateControl, type VisaStateValue } from "./visa-state-control";
+import { GuarantorsEditor, type CaseGuarantor } from "./guarantors-editor";
 import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrahRowSignal, type UmrahListRow } from "./umrah-model";
 
 // The Umrah view of a case, inside /admin/cases (tab «العمرة»). Read-only
@@ -19,7 +20,7 @@ import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrah
 
 type Doc = { id: string; requirementId?: string | null; label: string; status: string; travelerId: string | null; supersededAt: string | null; classification?: string; reviewNote?: string | null };
 type SnapshotRequirement = { id: string; attachmentType?: string | null; name?: string; type?: string; scope?: string; required?: boolean };
-export type UmrahCase = Omit<UmrahListRow, "travelers"> & { documents: Doc[]; travelers: { id: string; fullName: string | null; passportNo?: string | null; visaState?: VisaStateValue | null; visaStateReason?: string | null; visaFollowUpAt?: string | null }[]; allowedActions?: string[]; requirementsSnapshot?: SnapshotRequirement[] | null };
+export type UmrahCase = Omit<UmrahListRow, "travelers"> & { documents: Doc[]; travelers: { id: string; fullName: string | null; passportNo?: string | null; guarantorId?: string | null; visaState?: VisaStateValue | null; visaStateReason?: string | null; visaFollowUpAt?: string | null }[]; guarantors?: CaseGuarantor[]; executionStartedAt?: string | null; allowedActions?: string[]; requirementsSnapshot?: SnapshotRequirement[] | null };
 export type CaseTabKey = "documents" | "workflow" | "travelers" | "activity" | "overview";
 
 function StatusChip({ status }: { status: string }) {
@@ -194,8 +195,14 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
         </ol>
       </Section>
 
-      <Section title="الضامن" icon={<ShieldCheck className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-guarantor">
-        <p>الهاتف: {contacts.guarantorPhone ? <span dir="ltr" className="font-bold">{contacts.guarantorPhone}</span> : <span className="font-bold text-[var(--nh-warning-ink)]">لم يُرسل — اطلبه من العميل</span>}</p>
+      <Section title="الضامنون" icon={<ShieldCheck className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-guarantor">
+        <GuarantorsEditor
+          requestId={caseRow.id}
+          guarantors={caseRow.guarantors ?? []}
+          pilgrims={caseRow.travelers.map((t) => ({ id: t.id, fullName: t.fullName, guarantorId: t.guarantorId ?? null }))}
+          locked={caseRow.paymentStatus === "CONFIRMED" || Boolean(caseRow.executionStartedAt) || caseRow.status === "CLOSED"}
+        />
+        <p>هاتف الضامن الأول: {contacts.guarantorPhone ? <span dir="ltr" className="font-bold">{contacts.guarantorPhone}</span> : <span className="font-bold text-[var(--nh-warning-ink)]">لم يُرسل — اطلبه من العميل</span>}</p>
         <div>
           <p className="text-xs font-bold text-muted-foreground">{GUARANTOR_RESIDENCE}</p>
           {residence.length ? (

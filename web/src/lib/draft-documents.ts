@@ -30,6 +30,11 @@ export function slotKeyFor(requirementId: string, fullTravelerIndex: number | nu
   return fullTravelerIndex === null ? requirementId : `${requirementId}::${fullTravelerIndex}`;
 }
 
+/** Umrah: the upload slot of one guarantor's file (residence permit). */
+export function guarantorSlotKey(requirementId: string, guarantorIndex: number): string {
+  return `${requirementId}::g${guarantorIndex}`;
+}
+
 export function upsertEntry(map: DraftDocMap, key: string, entry: DraftDocEntry): DraftDocMap {
   const list = map[key] ?? [];
   const exists = list.some((item) => item.localId === entry.localId);
@@ -58,9 +63,13 @@ export function entriesFromDraft(documents: ServerDocument[] | null | undefined,
   const map: DraftDocMap = {};
   for (const doc of documents ?? []) {
     if (!doc.requirementId) continue;
+    // Umrah: a per-guarantor file is kept under a "g:" reference.
+    const guarantorRef = refs?.[`g:${doc.id}`];
     const ref = refs?.[doc.id];
     const index = ref === undefined || ref === null || ref === "" ? null : Number(ref);
-    const key = slotKeyFor(doc.requirementId, index !== null && Number.isInteger(index) ? index : null);
+    const key = guarantorRef !== undefined && guarantorRef !== null && guarantorRef !== ""
+      ? guarantorSlotKey(doc.requirementId, Number(guarantorRef))
+      : slotKeyFor(doc.requirementId, index !== null && Number.isInteger(index) ? index : null);
     map[key] = [...(map[key] ?? []), { localId: doc.id, serverId: doc.id, name: doc.fileName || doc.label || "مستند", status: "uploaded", progress: 100 }];
   }
   return map;
@@ -76,6 +85,7 @@ export function uploadDraftDocument({
   label,
   requirementId,
   travelerIndex,
+  guarantorIndex = null,
   onProgress,
 }: {
   apiUrl: string;
@@ -84,6 +94,7 @@ export function uploadDraftDocument({
   label: string;
   requirementId: string;
   travelerIndex: number | null;
+  guarantorIndex?: number | null;
   onProgress?: (percent: number) => void;
 }): UploadHandle {
   const xhr = new XMLHttpRequest();
@@ -92,6 +103,7 @@ export function uploadDraftDocument({
     body.append("label", label);
     body.append("requirementId", requirementId);
     if (travelerIndex !== null) body.append("travelerIndex", String(travelerIndex));
+    if (guarantorIndex !== null && guarantorIndex !== undefined) body.append("guarantorIndex", String(guarantorIndex));
     body.append("file", file);
     xhr.open("POST", `${apiUrl}/intake-drafts/current/documents`);
     xhr.setRequestHeader("X-Draft-Token", token);
