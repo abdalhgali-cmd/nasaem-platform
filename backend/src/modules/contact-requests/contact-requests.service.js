@@ -17,6 +17,7 @@ import { deriveRequestProgress } from "../contact-request-progress/request-progr
 import { arrangeUmrahQueue, UMRAH_QUEUE_CAP, UMRAH_QUEUE_SORTS } from "../umrah/umrah-queue-list.js";
 import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AGE_MS, QUEUE_HEAL_BATCH, QUEUE_STALE_BATCH, queueOrderBy, sameEntry, UMRAH_FOCUS } from "../umrah/umrah-queue-index.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
+import { attachGuarantorsAtSubmission, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
@@ -129,6 +130,9 @@ export async function createContactRequest(data, req, files = []) {
   }
 }
 
+// A traveler's optional passport date, or null when absent or not a date.
+const travelerDate = (value) => { const d = value ? new Date(value) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+
 async function createContactRequestOnce(data, req, files) {
   const documentLabels = data.documentLabels || [];
   const documentRequirementIds = data.documentRequirementIds || [];
@@ -138,6 +142,13 @@ async function createContactRequestOnce(data, req, files) {
   // case/customer-scoped) — see the schema.prisma Traveler model comment.
   const travelers = data.travelers || [];
   const documentTravelerIndexes = data.documentTravelerIndexes || [];
+  const documentGuarantorIndexes = data.documentGuarantorIndexes || [];
+  // Structured guarantors: the first one's phone is the request's guarantor
+  // phone (still read by older clients and staff screens).
+  if (Array.isArray(data.guarantors) && data.guarantors.length && !data.guarantorPhone) {
+    data = { ...data, guarantorPhone: data.guarantors[0]?.phone || "" };
+  }
+  let umrahGuarantors = null;
 
   // Platform 3.0 Phase 13: HOTEL_SEARCH/SECURITY_APPROVAL gate intake for
   // the specific, real Service categories that already exist for those
@@ -166,6 +177,11 @@ async function createContactRequestOnce(data, req, files) {
     const umrah = resolveUmrahContacts(data.visaTypeId ? null : service?.category, data);
     if (umrah.error) return umrah;
     umrahContacts = umrah.contacts;
+    // Guarantors and the pilgrim assignment (≤ 7 per guarantor, iqama unique).
+    if (umrahContacts) {
+      umrahGuarantors = submissionGuarantors(data, travelers);
+      if (umrahGuarantors.error) return umrahGuarantors;
+    }
     const travel = resolveUmrahTravel(data.visaTypeId ? null : service?.category, service?.features, data.preferredTravelDate);
     if (travel.error) return travel;
     umrahTravel = travel.travel;
@@ -223,8 +239,15 @@ async function createContactRequestOnce(data, req, files) {
       // reject traveler #2's passport as MAX_FILES_REACHED once traveler
       // #1's was already attached. CUSTOMER/CASE-scoped requirements keep
       // the original single, request-wide count.
+      if (requirement.scope === "GUARANTOR" && umrahGuarantors) {
+        const ref = guarantorRef(documentGuarantorIndexes[i]);
+        if (ref === null && umrahGuarantors.guarantors.length > 1) return { error: "GUARANTOR_REQUIRED" };
+        if (ref !== null && (!Number.isInteger(ref) || ref < 0 || ref >= umrahGuarantors.guarantors.length)) return { error: "GUARANTOR_NOT_FOUND" };
+      }
       const countKey =
-        requirement.scope === "TRAVELER" ? `${requirementId}::${documentTravelerIndexes[i] ?? ""}` : requirementId;
+        requirement.scope === "TRAVELER" ? `${requirementId}::${documentTravelerIndexes[i] ?? ""}`
+          : requirement.scope === "GUARANTOR" ? `${requirementId}::g${guarantorRef(documentGuarantorIndexes[i]) ?? 0}`
+            : requirementId;
       const seenCount = (countByRequirement.get(countKey) || 0) + 1;
       countByRequirement.set(countKey, seenCount);
       if (seenCount > requirement.maxFiles) {
@@ -350,7 +373,7 @@ async function createContactRequestOnce(data, req, files) {
   // submission that actually sends travelers needs the two-step transaction
   // (travelers must exist before a document can reference one).
   const contactRequest =
-    travelers.length === 0
+    travelers.length === 0 && !umrahGuarantors
       ? await prisma.contactRequest.create({
           data: {
             ...baseData,
@@ -382,12 +405,23 @@ async function createContactRequestOnce(data, req, files) {
                   birthDate: traveler.birthDate ? new Date(traveler.birthDate) : null,
                   gender: traveler.gender || null,
                   isPrimary: Boolean(traveler.isPrimary),
+                  passportIssueDate: travelerDate(traveler.passportIssueDate),
+                  passportExpiry: travelerDate(traveler.passportExpiry),
                   sortOrder: index,
                 })),
               },
             },
-            include: { travelers: true },
+            include: { travelers: { orderBy: { sortOrder: "asc" } } },
           });
+
+          // Umrah: the guarantors and the pilgrims' links, before the files
+          // so a per-guarantor file is created already linked.
+          const guarantorIds = umrahGuarantors ? await attachGuarantorsAtSubmission(tx, created, umrahGuarantors, created.travelers) : [];
+          const requirementScope = new Map((requirementsSnapshot || []).map((r) => [r.id, r.scope]));
+          const fileGuarantorId = (index) => {
+            if (!guarantorIds.length || requirementScope.get(documentRequirementIds[index]) !== "GUARANTOR") return null;
+            return guarantorIds[guarantorRef(documentGuarantorIndexes[index]) ?? 0] ?? null;
+          };
 
           if (files.length) {
             await tx.contactRequestDocument.createMany({
@@ -399,6 +433,7 @@ async function createContactRequestOnce(data, req, files) {
                   label: documentLabels[index] || file.originalname,
                   requirementId: documentRequirementIds[index] || null,
                   travelerId,
+                  guarantorId: fileGuarantorId(index),
                   ocrResult: ocrResults[index] ?? undefined,
                   qualitySignal: qualitySignals[index] ?? undefined,
                   fileName: file.originalname,
@@ -537,6 +572,8 @@ const CONTACT_REQUEST_CASE_INCLUDE = {
   // structured traveler form) — same shape staff already handle for
   // documents/offers/deliverables.
   travelers: { orderBy: { sortOrder: "asc" } },
+  // Umrah guarantors (several per request, up to seven pilgrims each).
+  guarantors: { orderBy: { sortOrder: "asc" } },
   // Selected fields only — staff need the human-readable name/category
   // for a Service Intake submission, not the full catalog row.
   serviceRef: { select: { id: true, name: true, category: true, features: true } },

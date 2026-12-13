@@ -1,5 +1,6 @@
 import { postClaim } from "./contact-request-claim.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
+import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -240,6 +241,9 @@ router.post("/:id/claim", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPL
 // Umrah: one pilgrim's visa processing state (umrah-visa-state.js). Same roles
 // as the other case work; the workflow policy adds the execution gate.
 router.patch("/:id/travelers/:travelerId/visa-state", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchPilgrimVisaState);
+// Umrah guarantors and the pilgrim assignment (umrah-guarantors.js): same roles.
+router.put("/:id/umrah/guarantors", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putStaffGuarantors);
+router.post("/:id/umrah/guarantors/:guarantorId/extract", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, postGuarantorExtraction);
 router.patch(
   "/:id/assign",
   requireAuth,

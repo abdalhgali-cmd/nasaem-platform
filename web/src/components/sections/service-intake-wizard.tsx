@@ -2,7 +2,7 @@
 
 import { draftAuth, draftUrl } from "@/lib/draft-api";
 import { clearSubmissionKey, loadSubmissionKey, peekSubmissionKey, submissionFingerprint } from "@/lib/submission-key";
-import { RESUMABLE_INTAKE, deleteDraftDocument, dropEntry, entriesFromDraft, patchEntry, upsertEntry, uploadDraftDocument, type DraftDocEntry, type DraftDocMap } from "@/lib/draft-documents";
+import { RESUMABLE_INTAKE, deleteDraftDocument, dropEntry, entriesFromDraft, guarantorSlotKey, patchEntry, upsertEntry, uploadDraftDocument, type DraftDocEntry, type DraftDocMap } from "@/lib/draft-documents";
 import * as React from "react";
 
 import Link from "next/link";
@@ -23,6 +23,7 @@ import { siteConfig } from "@/lib/site-config";
 import { UMRAH_KIND_LABELS, isValidContactPhone, umrahPackageDetails } from "@/lib/umrah-package";
 import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
+import { emptyGuarantor, guarantorProblem, guarantorsPayload, MAX_PILGRIMS_PER_GUARANTOR, pilgrimCounts, type GuarantorForm } from "@/lib/umrah-guarantors";
 import { WizardSkeleton } from "@/components/sections/wizard-skeleton";
 import { duplicatePassportIndexes, mrzSexToGender, passportValidityWarning } from "@/lib/passport-review";
 import {
@@ -85,6 +86,8 @@ type Traveler = {
   birthDate?: string;
   gender?: "MALE" | "FEMALE";
   passportExpiry?: string;
+  // Umrah: index into the request's guarantors (optional with one guarantor).
+  guarantorIndex?: number;
   // A scan filled fields the customer has not confirmed yet; the step
   // cannot continue until they do (ocrConfirmed).
   ocrPending?: boolean;
@@ -111,7 +114,7 @@ type PublicRequirement = {
   maxSizeBytes: number | null;
   ocrEnabled: boolean;
   type: "TEXT" | "NUMBER" | "DATE" | "SELECT" | "YES_NO" | "DOCUMENT";
-  scope: "CUSTOMER" | "TRAVELER" | "CASE";
+  scope: "CUSTOMER" | "TRAVELER" | "CASE" | "GUARANTOR";
   options: { value: string; label: string }[] | null;
   conditionRequirementId: string | null;
   conditionOperator: "EQUALS" | "NOT_EQUALS" | "GREATER_THAN" | "LESS_THAN" | null;
@@ -127,6 +130,8 @@ type DocumentSlot = {
   key: string;
   requirement: PublicRequirement;
   travelerIndex: number | null;
+  // Umrah: the guarantor a per-guarantor file (residence permit) belongs to.
+  guarantorIndex?: number | null;
   files: File[];
   // Resumable mode only: the slot is identified by the traveler's position in
   // the whole list (stable when another traveler is named or removed) and its
@@ -327,6 +332,8 @@ export function ServiceIntakeWizard({
   // Umrah only: the guarantor's phone (required) and an optional second
   // contact person (checked again server-side, umrah/umrah-packages.js).
   const [guarantorPhone, setGuarantorPhone] = React.useState("");
+  // Umrah guarantors (umrah-guarantors.ts): the first one's phone is guarantorPhone.
+  const [guarantors, setGuarantors] = React.useState<GuarantorForm[]>([emptyGuarantor()]);
   const [extraContactName, setExtraContactName] = React.useState("");
   const [extraContactPhone, setExtraContactPhone] = React.useState("");
 
@@ -433,6 +440,7 @@ export function ServiceIntakeWizard({
     travelers: Traveler[];
     notes: string;
     guarantorPhone?: string;
+    guarantors?: GuarantorForm[];
     extraContactName?: string;
     extraContactPhone?: string;
     // Smart Case Operations — Release A/B. Answer-type requirements are
@@ -510,6 +518,7 @@ export function ServiceIntakeWizard({
       travelers,
       notes,
       guarantorPhone,
+      guarantors,
       extraContactName,
       extraContactPhone,
       answers,
@@ -525,7 +534,7 @@ export function ServiceIntakeWizard({
       // Storage can legitimately be unavailable (private browsing, quota) —
       // the wizard must keep working without persistence either way.
     }
-  }, [draftKey, step, selectedServiceId, selectedVisaTypeId, name, phone, email, travelDate, travelerCount, travelers, notes, guarantorPhone, extraContactName, extraContactPhone, answers, result]);
+  }, [draftKey, step, selectedServiceId, selectedVisaTypeId, name, phone, email, travelDate, travelerCount, travelers, notes, guarantorPhone, guarantors, extraContactName, extraContactPhone, answers, result]);
 
   // Mirrors the local draft to the server, debounced so typing doesn't
   // produce a request per keystroke. Every failure path here is silent by
@@ -737,6 +746,7 @@ export function ServiceIntakeWizard({
     setTravelers(draft.travelers?.length ? draft.travelers : [{ fullName: "", passportNo: "", nationality: "" }]);
     setNotes(draft.notes || "");
     setGuarantorPhone(draft.guarantorPhone || "");
+    setGuarantors(draft.guarantors?.length ? draft.guarantors : [emptyGuarantor()]);
     setExtraContactName(draft.extraContactName || "");
     setExtraContactPhone(draft.extraContactPhone || "");
     setAnswers(draft.answers || {});
@@ -867,6 +877,27 @@ export function ServiceIntakeWizard({
   const needsGuarantor =
     service === "umrah" ||
     (service === "package" && ["UMRAH_PACKAGE", "umrah", "umrah_package"].includes(selectedPackage?.category ?? ""));
+  // Umrah guarantors: at most seven pilgrims each, iqama unique (same rules as the server).
+  const travelerGuarantorChoices = filledTravelers.map((t) => t.guarantorIndex);
+  const guarantorAssignmentProblem = needsGuarantor ? guarantorProblem(guarantors, travelerGuarantorChoices) : "";
+  const guarantorCounts = pilgrimCounts(guarantors.length, travelerGuarantorChoices);
+  const guarantorLabel = (index: number) => guarantors[index]?.fullName.trim() || `الضامن ${index + 1}`;
+  function slotLabel(slot: DocumentSlot) {
+    if (slot.guarantorIndex !== null && slot.guarantorIndex !== undefined) return `${slot.requirement.name} — ${guarantorLabel(slot.guarantorIndex)}`;
+    return slot.travelerIndex !== null ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}` : slot.requirement.name;
+  }
+  function updateGuarantor(index: number, patch: Partial<GuarantorForm>) {
+    setGuarantors((prev) => prev.map((g, i) => (i === index ? { ...g, ...patch } : g)));
+  }
+  function removeGuarantor(index: number) {
+    setGuarantors((prev) => prev.filter((_, i) => i !== index));
+    // Pilgrims of the removed guarantor choose again; later indexes shift down.
+    setTravelers((prev) => prev.map((t) => {
+      if (t.guarantorIndex === undefined) return t;
+      if (t.guarantorIndex === index) return { ...t, guarantorIndex: undefined };
+      return t.guarantorIndex > index ? { ...t, guarantorIndex: t.guarantorIndex - 1 } : t;
+    }));
+  }
   // Umrah with flight or sea services needs a preferred travel date (visa
   // only: optional). Provisional, not a booking; same rule as the server
   // (umrah-packages.js resolveUmrahTravel).
@@ -970,6 +1001,15 @@ export function ServiceIntakeWizard({
   const documentSlots: DocumentSlot[] = applicableRequirements
     .filter((r) => r.type === "DOCUMENT")
     .flatMap((requirement): DocumentSlot[] => {
+      // Umrah: one residence-permit slot per guarantor.
+      if (requirement.scope === "GUARANTOR" && needsGuarantor) {
+        return guarantors.map((_, guarantorIndex) => {
+          const key = guarantorSlotKey(requirement.id, guarantorIndex);
+          return resumable
+            ? { key, requirement, travelerIndex: null, guarantorIndex, files: [], fullIndex: null, entries: draftDocs[key] ?? [] }
+            : { key, requirement, travelerIndex: null, guarantorIndex, files: documentFilesBySlotKey[key] ?? [] };
+        });
+      }
       if (requirement.scope === "TRAVELER" && filledTravelers.length > 0) {
         return filledTravelers.map((_, travelerIndex) => {
           const fullIndex = fullIndexOfFilled[travelerIndex];
@@ -1048,7 +1088,7 @@ export function ServiceIntakeWizard({
     try {
       const token = await ensureServerDraftToken();
       await patchDraftIdentity(token);
-      const label = slot.travelerIndex !== null ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}` : slot.requirement.name;
+      const label = slotLabel(slot);
       const handle = uploadDraftDocument({
         apiUrl: API_URL,
         token,
@@ -1056,6 +1096,7 @@ export function ServiceIntakeWizard({
         label,
         requirementId: slot.requirement.id,
         travelerIndex: slot.fullIndex ?? null,
+        guarantorIndex: slot.guarantorIndex ?? null,
         onProgress: (progress) => setDraftDocs((prev) => patchEntry(prev, slot.key, localId, { progress })),
       });
       uploadHandles.current.set(localId, handle);
@@ -1130,7 +1171,7 @@ export function ServiceIntakeWizard({
       <div key={slot.key} className="flex flex-col gap-2 rounded-xl border border-border/70 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold text-foreground">
-            {slot.requirement.name}
+            {slot.guarantorIndex !== null && slot.guarantorIndex !== undefined ? slotLabel(slot) : slot.requirement.name}
             {slot.requirement.required ? (
               <span className="ms-1 text-xs font-bold text-destructive">*</span>
             ) : (
@@ -1483,12 +1524,13 @@ export function ServiceIntakeWizard({
 
     if (current === "customer") {
       const contactOk = name.trim().length >= 2 && phone.trim().length >= 6;
-      return needsGuarantor ? contactOk && isValidContactPhone(guarantorPhone) && extraContactValid : contactOk;
+      return needsGuarantor ? contactOk && isValidContactPhone(guarantorPhone) && extraContactValid && !guarantorProblem(guarantors, []) : contactOk;
     }
 
     if (current === "details") {
       return !travelers.some((t) => t.ocrPending) && duplicatePassports.size === 0 &&
-        (!(needsGuarantor || isAppointment) || travelers.every(t => t.fullName.trim().length > 0));
+        (!(needsGuarantor || isAppointment) || travelers.every(t => t.fullName.trim().length > 0)) &&
+        (!needsGuarantor || !guarantorAssignmentProblem);
     }
 
     if (current === "documents" && !requiredAnswersComplete()) return false;
@@ -1550,6 +1592,7 @@ export function ServiceIntakeWizard({
   // into the request. The documents are already stored; none is sent again.
   async function submitFromDraft() {
     if (needsGuarantor && !isValidContactPhone(guarantorPhone)) throw new Error("أدخل رقم هاتف الضامن قبل إرسال الطلب.");
+    if (needsGuarantor && guarantorAssignmentProblem) throw new Error(guarantorAssignmentProblem);
     if (needsGuarantor && !umrahDocumentsReady()) throw new Error("ارفع جواز كل معتمر والمستندات المطلوبة قبل إرسال الطلب.");
     const inSlots = documentSlots.flatMap((slot) => slot.entries ?? []);
     if (inSlots.some((entry) => entry.status === "uploading")) throw new Error("انتظر اكتمال رفع المستندات ثم أرسل الطلب.");
@@ -1596,6 +1639,7 @@ export function ServiceIntakeWizard({
         ...(needsGuarantor
           ? {
               guarantorPhone: guarantorPhone.trim(),
+              guarantors: guarantorsPayload(guarantors, guarantorPhone),
               preferredTravelDate: travelDate,
               ...(extraContactPhone.trim() ? { extraContactName: extraContactName.trim(), extraContactPhone: extraContactPhone.trim() } : {}),
             }
@@ -1693,9 +1737,14 @@ export function ServiceIntakeWizard({
       if (filledTravelers.length > 0) {
         formData.append(
           "travelers",
-          JSON.stringify(filledTravelers.map((t) => ({ fullName: t.fullName, passportNo: t.passportNo || undefined, nationality: t.nationality || undefined, birthDate: t.birthDate || undefined, gender: t.gender || undefined })))
+          JSON.stringify(filledTravelers.map((t) => ({
+            fullName: t.fullName, passportNo: t.passportNo || undefined, nationality: t.nationality || undefined, birthDate: t.birthDate || undefined, gender: t.gender || undefined,
+            passportExpiry: t.passportExpiry || undefined,
+            ...(needsGuarantor && t.guarantorIndex !== undefined ? { guarantorIndex: t.guarantorIndex } : {}),
+          })))
         );
       }
+      if (needsGuarantor) formData.append("guarantors", JSON.stringify(guarantorsPayload(guarantors, guarantorPhone)));
       if (Object.keys(answers).length > 0) {
         formData.append("answers", JSON.stringify(answers));
       }
@@ -1711,22 +1760,21 @@ export function ServiceIntakeWizard({
       const documentLabels: string[] = [];
       const documentRequirementIds: string[] = [];
       const documentTravelerIndexes: string[] = [];
+      const documentGuarantorIndexes: string[] = [];
       const documentFilesToSend: File[] = [];
       for (const slot of documentSlots) {
         for (const file of slot.files) {
-          documentLabels.push(
-            slot.travelerIndex !== null
-              ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}`
-              : slot.requirement.name
-          );
+          documentLabels.push(slotLabel(slot));
           documentRequirementIds.push(slot.requirement.id);
           documentTravelerIndexes.push(slot.travelerIndex !== null ? String(slot.travelerIndex) : "");
+          documentGuarantorIndexes.push(slot.guarantorIndex !== null && slot.guarantorIndex !== undefined ? String(slot.guarantorIndex) : "");
           documentFilesToSend.push(file);
         }
       }
       formData.append("documentLabels", JSON.stringify(documentLabels));
       formData.append("documentRequirementIds", JSON.stringify(documentRequirementIds));
       formData.append("documentTravelerIndexes", JSON.stringify(documentTravelerIndexes));
+      if (needsGuarantor) formData.append("documentGuarantorIndexes", JSON.stringify(documentGuarantorIndexes));
       documentFilesToSend.forEach((file) => formData.append("documents", file));
 
       const response = await fetch(`${API_URL}/contact-requests`, {
@@ -2096,6 +2144,54 @@ export function ServiceIntakeWizard({
                   />
                   <span className="text-xs text-muted-foreground">رقم صاحب الإقامة المرفقة.</span>
                 </div>
+                <fieldset data-testid="umrah-guarantors" className="flex flex-col gap-3 rounded-xl border border-border/70 p-3 sm:col-span-2">
+                  <legend className="px-1 text-sm font-bold text-foreground">الضامنون</legend>
+                  <p className="text-xs text-muted-foreground">
+                    لكل ضامن حتى {MAX_PILGRIMS_PER_GUARANTOR} معتمرين. أدخل البيانات كما في الإقامة، وسترفع صورة إقامة كل ضامن في خطوة المستندات.
+                  </p>
+                  {guarantors.map((guarantor, index) => (
+                    <div key={index} data-testid={`umrah-guarantor-${index}`} className="grid gap-2 rounded-lg border border-border/60 p-3 sm:grid-cols-2">
+                      <div className="flex items-center justify-between sm:col-span-2">
+                        <span className="text-sm font-semibold text-foreground">الضامن {index + 1}</span>
+                        {index > 0 ? (
+                          <button type="button" onClick={() => removeGuarantor(index)} className="text-xs font-semibold text-destructive hover:underline" data-testid={`umrah-guarantor-remove-${index}`}>
+                            حذف الضامن
+                          </button>
+                        ) : null}
+                      </div>
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        اسم الضامن كما في الإقامة
+                        <input value={guarantor.fullName} onChange={(e) => updateGuarantor(index, { fullName: e.target.value })} className={`${inputClass} h-10 text-xs`} data-testid={`umrah-guarantor-name-${index}`} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        رقم الإقامة (10 أرقام يبدأ بـ 2)
+                        <input value={guarantor.iqamaNumber} onChange={(e) => updateGuarantor(index, { iqamaNumber: e.target.value })} inputMode="numeric" dir="ltr" className={`${inputClass} h-10 text-end text-xs`} data-testid={`umrah-guarantor-iqama-${index}`} />
+                      </label>
+                      <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        تاريخ انتهاء الإقامة
+                        <input type="date" value={guarantor.iqamaExpiry} onChange={(e) => updateGuarantor(index, { iqamaExpiry: e.target.value })} className={`${inputClass} h-10 text-xs`} data-testid={`umrah-guarantor-expiry-${index}`} />
+                      </label>
+                      {index > 0 ? (
+                        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                          هاتف الضامن (اختياري)
+                          <input value={guarantor.phone} onChange={(e) => updateGuarantor(index, { phone: e.target.value })} type="tel" dir="ltr" className={`${inputClass} h-10 text-end text-xs`} data-testid={`umrah-guarantor-phone-${index}`} />
+                        </label>
+                      ) : null}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setGuarantors((prev) => [...prev, emptyGuarantor()])}
+                    disabled={guarantors.length >= 20}
+                    className="self-start rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-50"
+                    data-testid="umrah-guarantor-add"
+                  >
+                    + إضافة ضامن
+                  </button>
+                  {guarantorProblem(guarantors, []) && guarantors.some((g) => g.fullName || g.iqamaNumber || g.iqamaExpiry) ? (
+                    <p role="alert" className="text-xs font-semibold text-destructive" data-testid="umrah-guarantor-error">{guarantorProblem(guarantors, [])}</p>
+                  ) : null}
+                </fieldset>
                 <div className="flex flex-col gap-1.5">
                   <label className={labelClass} htmlFor="umrah-extra-name">جهة اتصال إضافية (اختياري)</label>
                   <input
@@ -2164,6 +2260,22 @@ export function ServiceIntakeWizard({
                     placeholder={`اسم المسافر ${index + 1}`}
                     className={`${inputClass} h-10 text-xs`}
                   />
+                  {needsGuarantor && guarantors.length > 1 ? (
+                    <label className="flex flex-col gap-1 text-[11px] text-muted-foreground sm:col-span-3">
+                      الضامن
+                      <select
+                        value={traveler.guarantorIndex ?? ""}
+                        onChange={(e) => updateTraveler(index, { guarantorIndex: e.target.value === "" ? undefined : Number(e.target.value) })}
+                        className={`${inputClass} h-10 text-xs`}
+                        data-testid={`traveler-guarantor-${index}`}
+                      >
+                        <option value="">اختر الضامن</option>
+                        {guarantors.map((_, gi) => (
+                          <option key={gi} value={gi}>{guarantorLabel(gi)}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                   <input
                     value={traveler.passportNo}
                     onChange={(e) => updateTraveler(index, { passportNo: e.target.value })}
@@ -2254,6 +2366,18 @@ export function ServiceIntakeWizard({
                 </div>
               ))}
             </div>
+            {needsGuarantor ? (
+              <div className="flex flex-col gap-1 rounded-xl border border-border/70 p-3 text-xs" data-testid="umrah-guarantor-counts">
+                {guarantors.map((_, gi) => (
+                  <span key={gi} className={guarantorCounts[gi] > MAX_PILGRIMS_PER_GUARANTOR ? "font-bold text-destructive" : "text-muted-foreground"}>
+                    {guarantorLabel(gi)}: {guarantorCounts[gi] ?? 0} من {MAX_PILGRIMS_PER_GUARANTOR} معتمرين
+                  </span>
+                ))}
+                {guarantorAssignmentProblem && filledTravelers.length > 0 ? (
+                  <p role="alert" className="font-semibold text-destructive" data-testid="umrah-guarantor-assignment-error">{guarantorAssignmentProblem}</p>
+                ) : null}
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-1.5">
               <label className={labelClass}>ملاحظات (اختياري)</label>
@@ -2451,6 +2575,13 @@ export function ServiceIntakeWizard({
                     هاتف الضامن: <span dir="ltr">{guarantorPhone}</span>
                   </span>
                 ) : null}
+                {needsGuarantor
+                  ? guarantors.map((guarantor, gi) => (
+                      <span key={gi} data-testid={`review-guarantor-${gi}`}>
+                        {guarantorLabel(gi)} — إقامة <span dir="ltr">{guarantor.iqamaNumber}</span> — {guarantorCounts[gi] ?? 0} معتمرين
+                      </span>
+                    ))
+                  : null}
                 {needsGuarantor && extraContactPhone.trim() ? (
                   <span>
                     جهة اتصال إضافية: {extraContactName.trim() ? `${extraContactName.trim()} — ` : ""}
@@ -2568,9 +2699,7 @@ export function ServiceIntakeWizard({
                 ) : (
                   documentSlots.map((slot) => (
                     <span key={slot.key}>
-                      {slot.travelerIndex !== null
-                        ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}`
-                        : slot.requirement.name}
+                      {slotLabel(slot)}
                       : {slotCount(slot) > 0 ? `تم إرفاق ${slotCount(slot)}` : "لم يُرفق بعد"}
                     </span>
                   ))

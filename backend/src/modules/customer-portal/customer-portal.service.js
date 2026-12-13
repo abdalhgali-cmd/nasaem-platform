@@ -16,6 +16,7 @@ import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 import { newApplicationRefusal } from "../service-scope/intake-scope.js";
+import { guarantorView } from "../umrah/umrah-guarantors.js";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
 import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 
@@ -245,8 +246,9 @@ const CUSTOMER_REQUEST_INCLUDE = {
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
   offers: { select: { id: true, carrier: true, description: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, createdAt: true }, orderBy: { createdAt: "desc" } },
-  documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
-  travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
+  documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, guarantorId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+  travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true }, orderBy: { sortOrder: "asc" } },
+  guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).
@@ -286,6 +288,7 @@ function toCustomerRequest(request) {
     paymentStatus: request.paymentStatus,
     paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason ? { reason: request.paymentRejectionReason, at: request.paymentRejectedAt } : null,
     travelers: request.travelers,
+    guarantors: (request.guarantors || []).map((g) => guarantorView(g, request.travelers || [])),
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
     latestUpdateAt: request.updatedAt,
@@ -323,10 +326,10 @@ export async function getMyRequestById(customerId, requestId) {
   return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions };
 }
 
-export async function uploadMyRequestDocument(customerId, requestId, { label, file, requirementId, travelerId, quality }) {
+export async function uploadMyRequestDocument(customerId, requestId, { label, file, requirementId, travelerId, guarantorId, quality }) {
   const request = await prisma.contactRequest.findFirst({ where: { id: requestId, customerId }, select: { id: true } });
   if (!request) return { error: "NOT_FOUND" };
-  return createContactRequestDocument(requestId, { label, file, requirementId, travelerId, quality });
+  return createContactRequestDocument(requestId, { label, file, requirementId, travelerId, guarantorId, quality });
 }
 
 export async function getMyRequestDeliverableFile(customerId, requestId, deliverableId) {

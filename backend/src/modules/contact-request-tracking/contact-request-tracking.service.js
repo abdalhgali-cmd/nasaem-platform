@@ -130,6 +130,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       deliverables: { orderBy: { createdAt: "desc" } },
       offers: { orderBy: { createdAt: "desc" } },
       travelers: { orderBy: { sortOrder: "asc" } },
+      guarantors: { orderBy: { sortOrder: "asc" } },
       serviceRef: { select: { id: true, name: true, category: true, features: true } },
       visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
       // For the completion policy only (Egypt travel tasks); not sent to the customer.
@@ -230,10 +231,10 @@ async function findOwnedContactRequest(phoneNormalized, contactRequestId) {
   });
 }
 
-export async function uploadMyDocument(phoneNormalized, contactRequestId, { label, file, requirementId, travelerId, quality }) {
+export async function uploadMyDocument(phoneNormalized, contactRequestId, { label, file, requirementId, travelerId, guarantorId, quality }) {
   const contactRequest = await findOwnedContactRequest(phoneNormalized, contactRequestId);
   if (!contactRequest) return { error: "NOT_FOUND" };
-  return createContactRequestDocument(contactRequestId, { label, file, requirementId, travelerId, quality });
+  return createContactRequestDocument(contactRequestId, { label, file, requirementId, travelerId, guarantorId, quality });
 }
 
 export async function uploadPaymentReceipt(phoneNormalized, contactRequestId, file, settlementChoice = {}) {

@@ -151,6 +151,19 @@ export function evaluateReadiness(request) {
   const rejected = [];
   const underReview = [];
   for (const requirement of applicable.filter((r) => !r.type || r.type === "DOCUMENT")) {
+    // Umrah: a per-guarantor file is owed by each guarantor.
+    const guarantors = requirement.scope === "GUARANTOR" ? [...(request.guarantors || [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)) : [];
+    if (guarantors.length > 0) {
+      guarantors.forEach((guarantor, index) => {
+        const own = documents.filter((d) => d.requirementId === requirement.id && (d.guarantorId === guarantor.id || (guarantors.length === 1 && !d.guarantorId)));
+        const who = ` — ${guarantor.fullName || `الضامن ${index + 1}`}`;
+        if (own.some((d) => d.status === "ACCEPTED")) return;
+        if (own.some((d) => d.status === "PENDING")) underReview.push(`${requirement.name}${who}`);
+        else if (own.some((d) => d.status === "REJECTED")) rejected.push(`${requirement.name}${who}`);
+        else missing.push(`${requirement.name}${who}`);
+      });
+      continue;
+    }
     const owners = requirement.scope === "TRAVELER" && travelers.length > 0 ? travelers.map((t) => t.id) : [null];
     owners.forEach((travelerId, index) => {
       const own = documents.filter((d) => d.requirementId === requirement.id && (travelerId === null || d.travelerId === travelerId));

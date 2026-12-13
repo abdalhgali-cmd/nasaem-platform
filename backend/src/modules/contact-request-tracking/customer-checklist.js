@@ -33,6 +33,7 @@ export function buildCustomerChecklist(contactRequest) {
   const answers = contactRequest.intakeData?.answers || {};
   const currentDocuments = (contactRequest.documents || []).filter((d) => !d.supersededAt);
   const travelersById = new Map((contactRequest.travelers || []).map((t) => [t.id, t]));
+  const guarantors = [...(contactRequest.guarantors || [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 
   const items = [];
 
@@ -44,6 +45,30 @@ export function buildCustomerChecklist(contactRequest) {
     const isDocument = !requirement.type || requirement.type === "DOCUMENT";
 
     if (isDocument) {
+      // Umrah: a per-guarantor file (residence permit) is one row per guarantor.
+      if (requirement.scope === "GUARANTOR" && guarantors.length > 0) {
+        for (const [index, guarantor] of guarantors.entries()) {
+          const document = currentDocuments.find((d) => d.requirementId === requirement.id && d.guarantorId === guarantor.id)
+            // A file uploaded before the guarantor existed (single guarantor).
+            || (guarantors.length === 1 ? currentDocuments.find((d) => d.requirementId === requirement.id && !d.guarantorId) : null);
+          const state = document ? (DOCUMENT_STATE[document.status] ?? "MISSING") : "MISSING";
+          items.push({
+            requirementId: requirement.id,
+            label: requirementLabel(requirement),
+            description: requirement.description ?? null,
+            kind: "DOCUMENT",
+            required: Boolean(requirement.required),
+            state,
+            documentId: document?.id ?? null,
+            reviewNote: state === "REJECTED" ? (document?.reviewNote ?? null) : null,
+            travelerId: null,
+            travelerName: null,
+            guarantorId: guarantor.id,
+            guarantorName: guarantor.fullName || `الضامن ${index + 1}`,
+          });
+        }
+        continue;
+      }
       const travelerTargets = requirement.scope === "TRAVELER" && travelersById.size > 0
         ? [...travelersById.values()]
         : [null];

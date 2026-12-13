@@ -26,7 +26,7 @@ describe("Umrah document checklist", () => {
       assert.ok(names.some((name) => name.includes("جواز")), "passport is still required");
       assert.ok(!names.some((name) => name.includes("الصورة الشخصية")), JSON.stringify(names));
       const guarantor = await prisma.visaRequirement.findFirst({ where: { serviceId: service.id, name: "إقامة الضامن" } });
-      assert.equal(guarantor.scope, "CASE", "one guarantor residence per request");
+      assert.equal(guarantor.scope, "GUARANTOR", "one guarantor residence per guarantor (a request may have several)");
       assert.equal(guarantor.type, "DOCUMENT");
       assert.equal(guarantor.required, true);
     });
@@ -59,7 +59,7 @@ describe("new Umrah packages inherit the guarantor residence", () => {
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const rows = await prisma.visaRequirement.findMany({ where: { serviceId: created.body.data.id } });
     assert.equal(rows.length, 2);
-    assert.equal(rows.find(r => r.name === "إقامة الضامن").scope, "CASE");
+    assert.equal(rows.find(r => r.name === "إقامة الضامن").scope, "GUARANTOR");
     assert.equal(rows.find(r => r.attachmentType === "umrah_passport").scope, "TRAVELER");
     assert.ok(rows.every(r => r.required && r.active));
     assert.ok((await publicChecklist(`services/${created.body.data.id}`)).includes("إقامة الضامن"));

@@ -75,6 +75,9 @@ type ChecklistItem = {
   reviewNote?: string | null;
   travelerId?: string | null;
   travelerName?: string | null;
+  // Umrah: a per-guarantor file (residence permit) names its guarantor.
+  guarantorId?: string | null;
+  guarantorName?: string | null;
   answer?: string | null;
 };
 
@@ -850,12 +853,12 @@ function RequestChecklistPanel({ req }: { req: TrackedRequest }) {
       </div>
       <ul className="mt-2 flex flex-col gap-2">
         {checklist.map((item) => (
-          <li key={`${item.requirementId}:${item.travelerId ?? ""}`} className="rounded-lg border border-border/70 p-2 text-xs">
+          <li key={`${item.requirementId}:${item.travelerId ?? ""}:${item.guarantorId ?? ""}`} className="rounded-lg border border-border/70 p-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-foreground">
                 {item.label}
-                {item.travelerName ? (
-                  <span className="font-normal text-muted-foreground"> — {item.travelerName}</span>
+                {item.travelerName || item.guarantorName ? (
+                  <span className="font-normal text-muted-foreground"> — {item.travelerName || item.guarantorName}</span>
                 ) : null}
                 {!item.required ? (
                   <span className="font-normal text-muted-foreground"> (اختياري)</span>
@@ -905,7 +908,8 @@ function RequestDocumentsPanel({
     (item) => item.kind === "DOCUMENT" && (item.state === "MISSING" || item.state === "REJECTED")
   );
   const canUploadHere = mayDo(req, "UPLOAD_DOCUMENT");
-  const checklistKey = (item: ChecklistItem) => `${item.requirementId}::${item.travelerId ?? "case"}`;
+  const checklistKey = (item: ChecklistItem) =>
+    item.guarantorId ? `${item.requirementId}::g:${item.guarantorId}` : `${item.requirementId}::${item.travelerId ?? "case"}`;
 
   React.useEffect(() => {
     if (outstanding.length === 0) return;
@@ -941,6 +945,7 @@ function RequestDocumentsPanel({
       if (selected) {
         formData.append("requirementId", selected.requirementId);
         if (selected.travelerId) formData.append("travelerId", selected.travelerId);
+        if (selected.guarantorId) formData.append("guarantorId", selected.guarantorId);
       }
       formData.append("file", file);
 
@@ -1031,7 +1036,7 @@ function RequestDocumentsPanel({
               {outstanding.map((item) => (
                 <option key={checklistKey(item)} value={checklistKey(item)}>
                   {item.label}
-                  {item.travelerName ? ` — ${item.travelerName}` : ""}
+                  {item.travelerName || item.guarantorName ? ` — ${item.travelerName || item.guarantorName}` : ""}
                   {item.state === "REJECTED" ? " (إعادة رفع)" : ""}
                 </option>
               ))}

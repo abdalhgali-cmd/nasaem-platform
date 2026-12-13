@@ -1,5 +1,6 @@
 // Every Umrah package asks for the guarantor's residence permit («إقامة
-// الضامن») once per request, instead of a personal photo. Existing packages
+// الضامن») once per guarantor (scope GUARANTOR; a request may have several),
+// instead of a personal photo. Existing packages
 // got it from migration 20261015100000_umrah_guarantor_residence; a package
 // created later (or moved into an Umrah category) inherits it here. Only
 // Umrah services are touched; an admin can still edit or deactivate the row
@@ -36,7 +37,7 @@ export async function ensureUmrahGuarantorRequirement(db, serviceId) {
       sortOrder: 50,
       active: true,
       type: "DOCUMENT",
-      scope: "CASE",
+      scope: "GUARANTOR",
     },
   });
 }

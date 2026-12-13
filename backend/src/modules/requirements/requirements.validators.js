@@ -39,7 +39,7 @@ const requirementShape = {
   sortOrder: z.coerce.number().int().optional(),
   active: z.coerce.boolean().optional(),
   type: z.enum(["TEXT", "NUMBER", "DATE", "SELECT", "YES_NO", "DOCUMENT"]).optional(),
-  scope: z.enum(["CUSTOMER", "TRAVELER", "CASE"]).optional(),
+  scope: z.enum(["CUSTOMER", "TRAVELER", "CASE", "GUARANTOR"]).optional(),
   options: optionsList,
   // Condition fields travel together: either all three are set (this
   // requirement only applies when conditionRequirementId's submitted

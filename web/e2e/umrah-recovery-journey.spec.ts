@@ -68,6 +68,10 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
     await page.getByPlaceholder("اسمك الكامل").fill(customer);
     await page.getByPlaceholder("+249 9XX XXX XXX").fill(phone);
     await page.getByTestId("umrah-guarantor-phone").fill("+966 50 444 5555");
+    // The guarantor as on the residence permit (synthetic): name, iqama number, expiry.
+    await page.getByTestId("umrah-guarantor-name-0").fill("ضامن اختبار");
+    await page.getByTestId("umrah-guarantor-iqama-0").fill("2123456789");
+    await page.getByTestId("umrah-guarantor-expiry-0").fill(new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10));
     await page.getByPlaceholder("اسم المسافر 1").fill(names[0]);
     await page.getByPlaceholder("اسم المسافر 2").fill(names[1]);
 

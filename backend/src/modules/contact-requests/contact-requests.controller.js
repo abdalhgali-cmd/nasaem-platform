@@ -1,4 +1,5 @@
 import { CONFIRMATION_CHANNELS, confirmationOutlook, listCustomerMessages, sendRequestConfirmation } from "../customer-messages/customer-messages.service.js";
+import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import prisma from "../../config/database.js";
 import {
   assignContactRequestSchema,
@@ -63,6 +64,7 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   ENTRY_MODE_INVALID: "طريقة الدخول غير صحيحة. اختر الطيران أو المعبر.",
   GUARANTOR_PHONE_INVALID: "رقم هاتف الضامن غير صحيح.",
   GUARANTOR_PHONE_REQUIRED: "رقم هاتف الضامن إلزامي لإرسال طلب العمرة.",
+  ...GUARANTOR_ERROR_MESSAGES,
   UMRAH_PASSPORT_REQUIRED: "ارفع جواز سفر لكل معتمر قبل إرسال الطلب.",
   UMRAH_TRAVELERS_REQUIRED: "أكمل اسم كل معتمر وفق العدد المحدد للطلب.",
   UMRAH_PACKAGE_SELECTION_INVALID: "طلب باقة العمرة لا يقبل نوع تأشيرة منفصلًا. اختر باقة العمرة وأعد المحاولة.",
