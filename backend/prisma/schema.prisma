@@ -1420,6 +1420,7 @@ model ContactRequest {
   selectedOffer          ContactRequestOffer?        @relation("SelectedOffer", fields: [selectedOfferId], references: [id], onDelete: SetNull)
   travelers              Traveler[]
   guarantors             UmrahGuarantor[]
+  refunds                ContactRequestRefund[]
   providerSubmissions    ProviderSubmission[]
   tasks                  CaseTask[]
   notes                  CaseNote[]
@@ -2194,4 +2195,26 @@ model BotEvalRun {
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
+}
+
+// A refund recorded against a confirmed contact-request payment (owner brief
+// 2026-12-13, phases 5 and 6). It records money the agency returned by hand
+// (bank transfer, cash); nothing here moves money. Administrators only, never
+// more than the confirmed amount, in the receipt's currency, audited.
+model ContactRequestRefund {
+  id               String   @id @default(cuid())
+  contactRequestId String
+  organizationId   String
+  amount           Decimal  @db.Decimal(12, 2)
+  currency         String
+  reason           String
+  method           String   @default("MANUAL")
+  recordedByUserId String?
+  // Client key: a retried submission returns the refund already recorded.
+  idempotencyKey   String?  @unique
+  createdAt        DateTime @default(now())
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
 }

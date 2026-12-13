@@ -32,6 +32,8 @@ type Detail = {
   selectedOfferId: string | null;
   travelers: { id: string; fullName: string }[];
   documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null; transferReference?: string | null }[];
+  // Refunds recorded against the confirmed payment (administrators only).
+  refunds?: { id: string; amount: string; currency: string; reason: string; createdAt: string }[];
   deliverables: Deliverable[];
   allowedActions: string[];
   progress: {
@@ -240,6 +242,32 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
           </ul>
         ) : null}
         {detail.paymentRejectionReason && detail.paymentStatus === "AWAITING_TRANSFER" ? <p className="mt-1 text-xs text-destructive">آخر رفض: {detail.paymentRejectionReason}</p> : null}
+        {detail.refunds?.length ? (
+          <ul className="mt-1 text-xs" data-testid="workflow-refunds">
+            {detail.refunds.map((refund) => <li key={refund.id}>استرداد {refund.amount} {refund.currency} — {refund.reason}</li>)}
+          </ul>
+        ) : null}
+        {detail.paymentStatus === "CONFIRMED" ? (
+          <form
+            className="mt-3 flex flex-wrap items-end gap-2"
+            data-testid="workflow-refund-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              const amount = Number(form.get("amount"));
+              const reason = String(form.get("reason") || "").trim();
+              if (!(amount > 0)) return setError("أدخل مبلغ الاسترداد.");
+              if (reason.length < 5) return setError("اكتب سبب الاسترداد (5 أحرف على الأقل).");
+              void run(() => postJson(`${base}/refunds`, { amount, currency: String(form.get("currency") || ""), reason, idempotencyKey: crypto.randomUUID() }), "سُجّل الاسترداد وأُبلغ العميل.");
+            }}
+          >
+            <label className="flex flex-col text-xs font-bold">مبلغ الاسترداد<input name="amount" type="number" min="0" step="0.01" className="mt-1 h-9 w-32 rounded-lg border bg-background px-2 text-sm" /></label>
+            <label className="flex flex-col text-xs font-bold">العملة<input name="currency" defaultValue={detail.invoice?.currency || "SAR"} maxLength={3} className="mt-1 h-9 w-20 rounded-lg border bg-background px-2 text-sm" /></label>
+            <label className="flex flex-col text-xs font-bold">السبب (يظهر للعميل)<input name="reason" maxLength={500} className="mt-1 h-9 w-64 rounded-lg border bg-background px-2 text-sm" /></label>
+            <Button type="submit" size="sm" variant="outline" disabled={busy}>تسجيل استرداد (للمدير)</Button>
+            <p className="w-full text-[11px] text-muted-foreground">يسجّل مبلغًا أعادته الوكالة يدويًا؛ لا يحوّل أموالًا. للمدير فقط وبحد أقصى المبلغ المدفوع.</p>
+          </form>
+        ) : null}
         {can("CONFIRM_PAYMENT") ? (
           <div className="mt-3 flex flex-wrap items-end gap-2">
             {hasReceipt ? null : (

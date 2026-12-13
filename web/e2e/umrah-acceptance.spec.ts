@@ -134,6 +134,8 @@ test.describe.serial("Umrah acceptance: partial issuance, manager view, secure d
     const journey = page.getByTestId("umrah-journey");
     await expect(journey).toBeVisible({ timeout: 15_000 });
     await expect(journey.getByTestId("umrah-visa-count")).toHaveText("صدرت تأشيرة واحدة من أصل تأشيرتين.");
+    // The lifecycle stage, derived from the same facts.
+    await expect(journey.getByTestId("umrah-lifecycle")).toHaveText("إصدار جزئي للتأشيرات");
     const pilgrims = journey.getByTestId("umrah-pilgrim");
     await expect(pilgrims.nth(0)).toContainText(travelers[0].fullName);
     await expect(pilgrims.nth(0).getByTestId("umrah-visa-state")).toHaveText("صدرت التأشيرة");
@@ -173,6 +175,8 @@ test.describe.serial("Umrah acceptance: partial issuance, manager view, secure d
     await signInToTrack(page, phone);
     const journey = page.getByTestId("umrah-journey");
     await expect(journey.getByTestId("umrah-visa-count")).toHaveText("صدرت جميع التأشيرات (تأشيرتان).", { timeout: 15_000 });
+    // Visa only: the last visa completes the request (auto-completion).
+    await expect(journey.getByTestId("umrah-lifecycle")).toHaveText("مكتمل");
     await expect(journey.getByTestId("umrah-visa-state")).toHaveText(["صدرت التأشيرة", "صدرت التأشيرة"]);
   });
 });

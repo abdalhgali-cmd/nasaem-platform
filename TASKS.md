@@ -753,3 +753,9 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - VERIFIED (local, synthetic): transferReference 5/5, installmentsDisabled 1/1, umrahGuarantors 14/14; Playwright umrah-payment-journey 3/3, website-payment-step, website-payment-settlement 3/3, payment-recovery, admin-workflow 3/3, umrah-guarantors 1/1; tsc + eslint clean.
 - NOT ENABLED: partial payments (needs ledger + owner policy), mandatory reference (app does not send it yet), Tabby/Tamara (no agreement/integration).
 - NEXT: PR-3 Umrah lifecycle (stages, transitions, cancel/refund).
+
+## Umrah completion PR-3 — lifecycle and refunds — 2026-12-13
+- Branch `feat/umrah-lifecycle-20261213`, stacked on PR-2 (#220).
+- IMPLEMENTED: derived 13-stage Umrah lifecycle (no duplicate status), transition matrix over the existing guards, administrator-only refund ledger (≤ paid, same currency, idempotent, locked, audited, customer notified). See `docs/UMRAH_LIFECYCLE-PR3.md`.
+- VERIFIED (local, synthetic): umrahLifecycle 3/3; Playwright umrah-acceptance 3/3 (stage labels), umrah-payment-journey 3/3, admin-workflow 3/3, umrah-guarantors, umrah-recovery-journey; tsc + eslint clean.
+- NEXT: PR-4 document review history + visa number capture; PR-5 travel details; PR-6 departments/auto-assignment; PR-7 notifications outbox; PR-8 screens/APK.

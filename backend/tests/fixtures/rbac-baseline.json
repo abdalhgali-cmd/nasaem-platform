@@ -132,6 +132,7 @@
   "POST /api/contact-requests/:id/claim": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PATCH /api/contact-requests/:id/travelers/:travelerId/visa-state": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PUT /api/contact-requests/:id/umrah/guarantors": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/contact-requests/:id/refunds": ["ADMIN", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/umrah/guarantors/:guarantorId/extract": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PATCH /api/contact-requests/:id/documents/:documentId/status": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PATCH /api/contact-requests/:id/egypt/flight-details": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
