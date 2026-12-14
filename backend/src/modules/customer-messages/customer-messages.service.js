@@ -3,6 +3,7 @@ import fs from "fs";
 import { sendWhatsAppMessage, whatsAppAvailability } from "../../utils/whatsapp.js";
 import { isValidRecipient, sendCustomerEmail } from "../../utils/providerEmail.js";
 import { EMAIL, PAYMENT_RECEIPT, generateReceiptPdf, getReceiptFile } from "../payment-receipts/payment-receipts.service.js";
+import { processPendingEvents } from "./request-events.js";
 
 // Customer-facing transactional messages with a delivery record: the "we
 // received your request" confirmation over WhatsApp and, when the customer
@@ -29,7 +30,7 @@ export const CONFIRMATION_CHANNELS = [WHATSAPP, EMAIL];
 //              no usable number) — not retried automatically.
 // A SENDING row older than this was abandoned (the provider call itself times
 // out after 15 s).
-const STALE_SENDING_MS = 2 * 60 * 1000;
+export const STALE_SENDING_MS = 2 * 60 * 1000;
 export const MAX_AUTO_ATTEMPTS = 5;
 // Wait before automatic attempt n+1 after n failed ones.
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 60 * 60_000];
@@ -74,7 +75,7 @@ export function buildRequestConfirmationEmail(request) {
   };
 }
 
-function retryDelay(attempts) {
+export function retryDelay(attempts) {
   return RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length) - 1] ?? RETRY_DELAYS_MS[0];
 }
 
@@ -252,6 +253,8 @@ export function startConfirmationReconciler({ intervalMs = 60_000 } = {}) {
     try {
       const result = await processPendingConfirmations();
       if (result.processed || result.uncertain || result.expired) console.log("[customer-messages] reconcile", JSON.stringify(result));
+      const events = await processPendingEvents();
+      if (events.processed || events.uncertain || events.expired) console.log("[customer-messages] events", JSON.stringify(events));
       const receipts = await processPendingReceipts();
       if (receipts.pdfs || receipts.processed || receipts.uncertain) console.log("[customer-messages] receipts", JSON.stringify(receipts));
     } catch (error) {
@@ -273,7 +276,7 @@ export async function listCustomerMessages(contactRequestId) {
   return prisma.customerMessageDelivery.findMany({
     where: { contactRequestId },
     orderBy: { createdAt: "asc" },
-    select: { id: true, kind: true, channel: true, status: true, attempts: true, providerMessageId: true, lastError: true, lastAttemptAt: true, nextAttemptAt: true, createdAt: true },
+    select: { id: true, kind: true, channel: true, status: true, attempts: true, providerMessageId: true, lastError: true, lastAttemptAt: true, nextAttemptAt: true, createdAt: true, body: true, deliveryStatus: true, deliveredAt: true },
   });
 }
 

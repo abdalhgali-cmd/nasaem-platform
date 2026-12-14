@@ -22,6 +22,7 @@ import { aiAllowed, recordStt, sttAllowed } from "./ai.js";
 import { normalizeArabic, placeName } from "./dialect.js";
 import { decide, TEXT } from "./dialog.js";
 import { checkSendingAccess, downloadMedia, markRead, sendText, transcribe } from "./transport.js";
+import { recordDeliveryStatus } from "../customer-messages/request-events.js";
 
 const { Prisma } = prismaPackage;
 const LOCK_MS = 90_000;
@@ -99,6 +100,9 @@ async function storeInbound({ waId, name, message, simulated }) {
 
 async function recordStatus(status) {
   if (!status?.id) return;
+  // Request messages (customer-messages): delivered/read only from here.
+  const at = status.timestamp ? new Date(Number(status.timestamp) * 1000) : new Date();
+  await recordDeliveryStatus(status.id, status.status, at).catch(() => 0);
   const message = await prisma.waMessage.findUnique({ where: { waMessageId: status.id }, select: { id: true, meta: true } });
   if (!message) return;
   const error = status.status === "failed" ? `DELIVERY_FAILED ${status.errors?.[0]?.code ?? ""}`.trim() : undefined;

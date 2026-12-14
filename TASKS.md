@@ -775,4 +775,10 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - Branch `feat/umrah-departments-20261214`, stacked on PR-5 (#225). See `docs/UMRAH_DEPARTMENTS-PR6.md`.
 - Migration `20261214090000_staff_departments` (two new tables; NOT applied to any live DB). Auto-assignment defaults OFF.
 - VERIFIED (local): staffDepartments 6/6, RBAC 23/23, full backend 1502/1503 (rate-limiter = known local dev.env limit); Playwright admin-departments 1/1 + Umrah admin/acceptance 11/11; tsc + eslint clean.
-- NEXT: PR-7 notifications outbox (WhatsApp confirmed-only, disabled unless configured) + assistant boundaries; PR-8 screens/APK.
+
+## Umrah completion PR-7 — request WhatsApp messages, delivery truth, assistant boundaries — 2026-12-14
+- Branch `feat/umrah-notifications-20261214`, stacked on PR-6 (#227). See `docs/UMRAH_NOTIFICATIONS-PR7.md`.
+- Migration `20261214120000_customer_message_events` (nullable columns + index; NOT applied to any live DB).
+- VERIFIED (local): requestEventMessages 4/4, whatsappBotBoundaries 6/6, full backend 1512/1513 (rate-limiter = known local dev.env limit); Playwright Umrah/admin 18/18; tsc + eslint clean.
+- BLOCKED (owner): real WhatsApp sending needs Meta credentials + approved templates; until then every message is SKIPPED and shown as «واتساب غير مفعّل».
+- NEXT: PR-8 screens polish, customer end-to-end guide, QA APK build (not distributed).

@@ -9,7 +9,6 @@
 import fs from "fs";
 import path from "path";
 import prisma from "../../config/database.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { describeRequest } from "../contact-requests/contact-requests.service.js";
 import { ACTIONS, checkAction, checkCoverage } from "../contact-request-workflow/workflow-policy.js";
@@ -19,6 +18,7 @@ import { EGYPT_TRAVEL_TASK_KEYS } from "../contact-request-tracking/egypt-travel
 import { syncTravelReminders } from "./travel-reminders.service.js";
 import { FLIGHT_DETAIL_KEYS, hasFlightDetails } from "./flight-details.js";
 import { DELIVERABLE_KINDS, circularState, isCurrentPublished, parseDateOnly, requestEntryMode, requestTravelDate, todayInKhartoum } from "./egypt-approval-rules.js";
+import { queueRequestWhatsApp } from "../customer-messages/request-events.js";
 
 const STORED_DIR = "contact-request-deliverables";
 
@@ -95,7 +95,7 @@ async function refreshTravelPlan(tx, request) {
 async function announce(request, { title, message, type }) {
   await notifyRequestCustomer(request, { title, message, type });
   // Not awaited: a slow WhatsApp API never delays the staff response.
-  sendWhatsAppMessage(request.phoneNormalized, `${message}\nيمكنك التحميل من صفحة تتبع الطلب.`);
+  await queueRequestWhatsApp(request.id, "EGYPT_APPROVAL", `${message}\nيمكنك التحميل من صفحة تتبع الطلب.`);
 }
 
 function validIssueDate(value) {
