@@ -3,6 +3,7 @@ import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
 import { postRefund } from "../umrah/umrah-refunds.js";
 import { getDocumentHistory, patchPilgrimVisaDetails } from "../umrah/umrah-visa-details.js";
+import { putPilgrimTravel } from "../umrah/umrah-pilgrim-travel.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -252,6 +253,8 @@ router.post("/:id/refunds", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), re
 // Umrah: a pilgrim's visa number and issue date; a document's versions and reviews.
 router.patch("/:id/travelers/:travelerId/visa-details", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchPilgrimVisaDetails);
 router.get("/:id/documents/:documentId/history", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getDocumentHistory);
+// Umrah with flight/sea services: the travel confirmed for one or several pilgrims.
+router.put("/:id/umrah/pilgrim-travel", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putPilgrimTravel);
 router.patch(
   "/:id/assign",
   requireAuth,
