@@ -20,7 +20,11 @@ async function signInToTrack(page: Page, phone: string) {
   await page.context().clearCookies();
   await page.goto("/track");
   await page.locator("#phone").fill(phone);
+  // Read the code only once the server has stored it: a slow request-code
+  // response (CI runner under load) otherwise finds no code yet.
+  const requested = page.waitForResponse((r) => r.url().includes("/api/tracking/request-code") && r.request().method() === "POST");
   await page.getByRole("button", { name: "إرسال رمز التحقق" }).click();
+  expect((await requested).ok(), "the login code was issued").toBeTruthy();
   await page.locator("#code").fill(readTrackingLoginCode(phone.replace(/\D/g, "")));
   await page.getByRole("button", { name: "تأكيد" }).click();
 }
