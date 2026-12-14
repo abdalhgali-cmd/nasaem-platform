@@ -12,6 +12,7 @@ import { pendingConfirmationCreate, sendRequestConfirmations } from "../customer
 import prisma from "../../config/database.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { safeUserSelect } from "../../utils/safeSelects.js";
+import { autoAssignContactRequest } from "../auto-assignment/auto-assignment.js";
 import { logActivity } from "../../utils/activityLog.js";
 import { createNotification, notifyRequestCustomer } from "../../utils/notifications.js";
 import { sdgSnapshot } from "../finance/fx-snapshot.js";
@@ -480,6 +481,11 @@ export async function announceNewContactRequest(contactRequest, { documentCount 
     type: "CONTACT_REQUEST_RECEIVED",
     contactRequestId: contactRequest.id,
   });
+
+  // Phase 9: a new Umrah / Egypt request goes straight to the least-loaded
+  // qualified employee. Never fails the submission: on any error the request
+  // simply stays unassigned for the manual claim.
+  await autoAssignContactRequest(contactRequest.id).catch((error) => console.error("[auto-assign] not assigned", error?.message));
 
   await notifyAdmins({
     organizationId: contactRequest.organizationId,

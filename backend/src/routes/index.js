@@ -38,6 +38,7 @@ import airportRoutes from "../modules/airports/airports.routes.js";
 import featureFlagRoutes from "../modules/feature-flags/feature-flags.routes.js";
 import stagingOpsRoutes from "../modules/staging-ops/staging-ops.routes.js";
 import whatsappBotRoutes from "../modules/whatsapp-bot/whatsapp-bot.routes.js";
+import staffQualificationRoutes from "../modules/auto-assignment/staff-qualifications.js";
 import { deploymentName, pricesAreTestData } from "../config/deployment.js";
 
 const router = Router();
@@ -92,5 +93,7 @@ router.use("/airports", airportRoutes);
 router.use("/feature-flags", featureFlagRoutes);
 // «نسيم» WhatsApp assistant: Meta webhook, price-monitor ingest, staff admin.
 router.use("/whatsapp-bot", whatsappBotRoutes);
+// Phase 9: who receives new Umrah / Egypt requests automatically (managers).
+router.use("/staff-qualifications", staffQualificationRoutes);
 
 export default router;
