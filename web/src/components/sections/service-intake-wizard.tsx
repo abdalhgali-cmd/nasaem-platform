@@ -551,32 +551,10 @@ export function ServiceIntakeWizard({
     const timer = window.setTimeout(async () => {
       setAutosaveState("saving");
       try {
-        if (!serverDraftTokenRef.current) {
-          const existing = window.localStorage.getItem(serverDraftKey);
-          if (existing) serverDraftTokenRef.current = existing;
-        }
-
-        if (!serverDraftTokenRef.current) {
-          const createRes = await fetch(`${API_URL}/intake-drafts`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              serviceKind: service,
-              serviceId: selectedServiceId || undefined,
-              visaTypeId: selectedVisaTypeId || undefined,
-            }),
-          });
-          if (!createRes.ok) throw new Error("draft create failed");
-          const payload = await createRes.json();
-          const token = payload?.data?.token;
-          if (!token) throw new Error("draft create returned no token");
-          serverDraftTokenRef.current = token;
-          try {
-            window.localStorage.setItem(serverDraftKey, token);
-          } catch {
-            // Same tolerance as the local draft: storage may be unavailable.
-          }
-        }
+        // One draft per wizard: a slow create must not let the next autosave
+        // (or a document upload) create a second draft and leave the
+        // customer's uploads on a draft that a reload does not resume.
+        await ensureServerDraftToken();
 
         const patchRes = await fetch(draftUrl(API_URL), {
           method: "PATCH",

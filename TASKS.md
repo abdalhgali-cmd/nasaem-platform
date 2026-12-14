@@ -759,3 +759,7 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - IMPLEMENTED: derived 13-stage Umrah lifecycle (no duplicate status), transition matrix over the existing guards, administrator-only refund ledger (≤ paid, same currency, idempotent, locked, audited, customer notified). See `docs/UMRAH_LIFECYCLE-PR3.md`.
 - VERIFIED (local, synthetic): umrahLifecycle 3/3; Playwright umrah-acceptance 3/3 (stage labels), umrah-payment-journey 3/3, admin-workflow 3/3, umrah-guarantors, umrah-recovery-journey; tsc + eslint clean.
 - NEXT: PR-4 document review history + visa number capture; PR-5 travel details; PR-6 departments/auto-assignment; PR-7 notifications outbox; PR-8 screens/APK.
+
+## Umrah completion PR-4 — documents history, visa details — 2026-12-13
+- Branch `feat/umrah-documents-visas-20261213`, stacked on PR-3 (#221). See `docs/UMRAH_DOCUMENTS_VISAS-PR4.md`.
+- VERIFIED (local): umrahVisaDetails 2/2, RBAC + umrah visa-state/journey 22/22; Playwright admin-umrah-visa-state, admin-umrah-workspace, umrah-acceptance 11/11; tsc + eslint clean.

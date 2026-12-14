@@ -247,7 +247,7 @@ const CUSTOMER_REQUEST_INCLUDE = {
   invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
   offers: { select: { id: true, carrier: true, description: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, guarantorId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
-  travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true }, orderBy: { sortOrder: "asc" } },
+  travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true, visaState: true, visaStateReason: true, visaFollowUpAt: true, visaNumber: true, visaIssuedAt: true }, orderBy: { sortOrder: "asc" } },
   guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
   refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
   // For the completion policy only (Egypt travel tasks); not returned.

@@ -82,6 +82,14 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
   };
 
   await test.step("customer and staff complete the Umrah journey", async () => {
+    // A slow first draft create (seen on CI under load) must not let the next
+    // autosave create a second draft: the upload would land on one draft and
+    // the reload below would resume the other.
+    let draftCreates = 0;
+    await page.route(/\/api\/intake-drafts$/, async (route) => {
+      if (route.request().method() === "POST" && (draftCreates += 1) === 1) await new Promise((r) => setTimeout(r, 2_500));
+      await route.continue();
+    });
     await page.goto(`/umrah?package=${code}`);
     await expect(page.getByRole("heading", { name: "اختر الباقة", exact: true })).toBeVisible({ timeout: 15_000 });
     const card = page.locator("button").filter({ hasText: packageName });
@@ -150,6 +158,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
       if (i === 0) {
         await expect(page.locator('[data-testid="draft-doc"][data-status="error"]')).toHaveCount(1);
         await page.unroute("**/api/intake-drafts/current/documents");
+        expect(draftCreates, "one server draft for the whole wizard").toBe(1);
         await page.reload();
         await page.getByRole("button", { name: "متابعة الطلب", exact: true }).click();
         await expect(page.locator('[data-testid="draft-doc"][data-status="uploaded"]')).toHaveCount(1);

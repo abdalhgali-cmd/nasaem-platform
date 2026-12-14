@@ -2,6 +2,7 @@ import { postClaim } from "./contact-request-claim.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
 import { postRefund } from "../umrah/umrah-refunds.js";
+import { getDocumentHistory, patchPilgrimVisaDetails } from "../umrah/umrah-visa-details.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -248,6 +249,9 @@ router.post("/:id/umrah/guarantors/:guarantorId/extract", requireAuth, requireRo
 // Refunds of a confirmed payment (umrah/umrah-refunds.js): administrators only —
 // not the accountant who confirms payments, not the employee who works the case.
 router.post("/:id/refunds", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), requireContactRequestOrganization, postRefund);
+// Umrah: a pilgrim's visa number and issue date; a document's versions and reviews.
+router.patch("/:id/travelers/:travelerId/visa-details", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchPilgrimVisaDetails);
+router.get("/:id/documents/:documentId/history", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getDocumentHistory);
 router.patch(
   "/:id/assign",
   requireAuth,

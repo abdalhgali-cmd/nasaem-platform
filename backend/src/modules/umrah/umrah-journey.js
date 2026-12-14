@@ -78,6 +78,8 @@ export function umrahJourney(request, progress) {
       ? { visaReason: traveler.visaStateReason || null, visaFollowUpAt: traveler.visaFollowUpAt || null }
       : {}),
     visaFiles: filesFor(delivery.visas.files, traveler.id),
+    // The visa number and date staff recorded, shown once the visa is issued.
+    ...(visaCovered.has(traveler.id) && traveler.visaNumber ? { visaNumber: traveler.visaNumber, visaIssuedAt: traveler.visaIssuedAt || null } : {}),
     ...(delivery.services
       ? { services: servicesCovered.has(traveler.id) ? "DELIVERED" : started ? "PREPARING" : "PENDING", serviceFiles: filesFor(delivery.services.files, traveler.id) }
       : {}),

@@ -159,8 +159,12 @@ test.describe.serial("Umrah Case Workspace", () => {
       await employee.page.goto(`${WEB}/admin/cases?requestId=${requestId}&tab=umrah`);
       await expect(employee.page.getByTestId("umrah-claim")).toBeVisible();
       await expect(employee.page.getByTestId("umrah-document-request")).toHaveCount(0);
+      // Wait for the claim itself, then for the form: on a loaded CI runner the
+      // claim alone has taken 4.7 s, which left the default 5 s no time to render.
+      const claimed = employee.page.waitForResponse((r) => r.url().includes(`/contact-requests/${requestId}/claim`) && r.request().method() === "POST", { timeout: 15_000 });
       await employee.page.getByTestId("umrah-claim").click();
-      await expect(employee.page.getByTestId("umrah-document-request")).toBeVisible();
+      expect((await claimed).ok(), "the claim succeeded").toBeTruthy();
+      await expect(employee.page.getByTestId("umrah-document-request")).toBeVisible({ timeout: 10_000 });
       await expect(employee.page.getByTestId("umrah-claim")).toHaveCount(0);
     } finally {
       await employee.context.close();
