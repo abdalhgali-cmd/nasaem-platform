@@ -145,6 +145,7 @@ model Organization {
   contactRequests ContactRequest[]
   activityLogs    ActivityLog[]
   intakeDrafts    IntakeDraft[]
+  staffDepartments StaffDepartment[]
 }
 
 model Branch {
@@ -436,6 +437,7 @@ model User {
   caseTasksCreated                   CaseTask[]                  @relation("CaseTaskCreatedBy")
   caseNotesAuthored                  CaseNote[]                  @relation("CaseNoteAuthor")
   revokedTokens                      RevokedStaffToken[]
+  departmentMemberships              StaffDepartmentMember[]
 
   @@index([role])
   @@index([status])
@@ -2255,4 +2257,40 @@ model UmrahTravelPlan {
   updatedAt        DateTime  @updatedAt
 
   contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+}
+
+// Staff departments (owner brief 2026-12-13, phase 9). One per service kind
+// (deriveServiceKind: UMRAH, EGYPT_CLEARANCE, VISA, …) per organization.
+// Membership never grants a permission: roles decide what a user may do;
+// the department only decides which new requests may be auto-assigned to
+// which employees. autoAssign is off until a manager turns it on.
+model StaffDepartment {
+  id             String   @id @default(cuid())
+  organizationId String
+  key            String
+  name           String
+  autoAssign     Boolean  @default(false)
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  members      StaffDepartmentMember[]
+
+  @@unique([organizationId, key])
+}
+
+model StaffDepartmentMember {
+  id             String    @id @default(cuid())
+  departmentId   String
+  userId         String
+  available      Boolean   @default(true)
+  lastAssignedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  department StaffDepartment @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([departmentId, userId])
+  @@index([userId])
 }

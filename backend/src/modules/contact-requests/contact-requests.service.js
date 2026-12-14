@@ -20,6 +20,7 @@ import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AG
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
 import { attachGuarantorsAtSubmission, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { holdSeatsOrThrow, releasePackageSeats, SeatsUnavailableError } from "../umrah/umrah-packages.js";
+import { autoAssignRequest } from "../staff-departments/auto-assign.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
@@ -478,6 +479,11 @@ export async function announceNewContactRequest(contactRequest, { documentCount 
     entityId: contactRequest.id,
     req,
   });
+
+  // Staff departments: an employee of the request's department, when the
+  // manager turned auto-assignment on (staff-departments/auto-assign.js).
+  // Never fails the submission.
+  await autoAssignRequest(contactRequest.id).catch((error) => console.error("[auto-assign] skipped", error?.message));
 
   await createNotification({
     customerId: customerId || undefined,

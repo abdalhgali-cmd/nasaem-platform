@@ -769,4 +769,10 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - Migration `20261213160000_umrah_package_details` (additive; NOT applied to any live DB).
 - VERIFIED (local): umrahTravelPlan 4/4; full backend 1495/1497 (public-field allowlist then extended and re-run green; rate-limiter = known local dev.env limit); Playwright Umrah specs 16/16; mobile 176/176; tsc + eslint clean.
 - NOT TESTED: a dedicated Playwright spec for the travel-plan editor (backend + mobile unit cover it; planned in PR-8).
-- NEXT: PR-6 departments/auto-assignment; PR-7 notifications outbox; PR-8 screens/APK.
+- CI on 726c8dc (#225): all green (build-apk success, publish-qa-link skipped).
+
+## Umrah completion PR-6 — departments and auto-assignment — 2026-12-14
+- Branch `feat/umrah-departments-20261214`, stacked on PR-5 (#225). See `docs/UMRAH_DEPARTMENTS-PR6.md`.
+- Migration `20261214090000_staff_departments` (two new tables; NOT applied to any live DB). Auto-assignment defaults OFF.
+- VERIFIED (local): staffDepartments 6/6, RBAC 23/23, full backend 1502/1503 (rate-limiter = known local dev.env limit); Playwright admin-departments 1/1 + Umrah admin/acceptance 11/11; tsc + eslint clean.
+- NEXT: PR-7 notifications outbox (WhatsApp confirmed-only, disabled unless configured) + assistant boundaries; PR-8 screens/APK.

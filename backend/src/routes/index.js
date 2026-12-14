@@ -28,6 +28,7 @@ import flightBookingRoutes from "../modules/flight-bookings/flight-bookings.rout
 import paymentAccountRoutes from "../modules/payment-accounts/payment-accounts.routes.js";
 import paymentAccountPublicRoutes from "../modules/payment-accounts/payment-accounts.public.routes.js";
 import umrahGroupRoutes from "../modules/umrah-groups/umrah-groups.routes.js";
+import staffDepartmentRoutes from "../modules/staff-departments/staff-departments.routes.js";
 import financeRoutes from "../modules/finance/finance.routes.js";
 import homepageRoutes from "../modules/homepage/homepage.routes.js";
 import themeRoutes from "../modules/theme/theme.routes.js";
@@ -82,6 +83,7 @@ router.use("/site-assets", siteAssetRoutes);
 router.use("/flights", flightRoutes);
 router.use("/flight-bookings", flightBookingRoutes);
 router.use("/umrah-groups", umrahGroupRoutes);
+router.use("/staff-departments", staffDepartmentRoutes);
 router.use("/finance", financeRoutes);
 router.use("/homepage", homepageRoutes);
 router.use("/theme", themeRoutes);
