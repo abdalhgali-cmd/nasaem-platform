@@ -14,6 +14,9 @@ import { createNotification } from "../../utils/notifications.js";
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
+import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
+import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
+import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 
 const ACTIVE_ORDER_STATUSES = ["NEW", "UNDER_REVIEW", "WAITING_DOCUMENTS", "PAYMENT_PENDING", "PROCESSING", "APPROVED"];
 
@@ -153,9 +156,14 @@ export async function listMyCoupons(customerId) {
 export async function createSelfOrder(customerId, { serviceId, visaTypeId, quantity, couponCode }) {
   const service = await prisma.service.findUnique({ where: { id: serviceId } });
   if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
+  // Self-checkout uses the same category gate as contact-request intake.
+  // Refuse before creating an order or consuming a coupon.
+  const flagKey = SERVICE_CATEGORY_FEATURE_FLAGS[service.category];
+  if (flagKey && !(await isFeatureEnabled(flagKey))) return { error: "FEATURE_DISABLED" };
 
   let unitPrice = service.basePrice;
   let currency = service.currency;
+  let priceItem = service;
 
   if (visaTypeId) {
     const visaType = await prisma.visaType.findUnique({ where: { id: visaTypeId } });
@@ -164,6 +172,18 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
     }
     unitPrice = visaType.basePrice;
     currency = visaType.currency;
+    priceItem = visaType;
+  }
+
+  // A quoted service must collect its checklist through ContactRequest intake
+  // and receive the agency's quote. Its catalog amount is not a checkout price
+  // (including 0, which means no announced price, not a free confirmed order).
+  // Resolve the selected visa only after checking it belongs to this service.
+  if (catalogPricing(priceItem).mode !== "FIXED") {
+    return { error: "SERVICE_REQUIRES_INTAKE", details: {
+      serviceId: service.id, code: service.code, category: service.category, pricingMode: "QUOTE",
+      ...(visaTypeId ? { visaTypeId } : {}),
+    } };
   }
 
   const actorUserId = await getSystemActorId();
@@ -177,7 +197,27 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
         couponCode: couponCode || null,
         visaTypeId: visaTypeId || null,
       },
-      actorUserId
+        actorUserId,
+        null,
+        { validateCatalog: async (tx) => {
+          // Locks stay held through order creation and coupon redemption.
+          await tx.$queryRaw`SELECT id FROM "Service" WHERE id = ${serviceId} FOR SHARE`;
+          if (visaTypeId) await tx.$queryRaw`SELECT id FROM "VisaType" WHERE id = ${visaTypeId} FOR SHARE`;
+          const currentService = await tx.service.findUnique({ where: { id: serviceId } });
+          const refuse = (code) => { throw Object.assign(new Error(code), { checkoutRefusal: code }); };
+          if (!currentService?.active) refuse("SERVICE_NOT_FOUND");
+          const currentFlagKey = SERVICE_CATEGORY_FEATURE_FLAGS[currentService.category];
+          if (currentFlagKey) {
+            await tx.$queryRaw`SELECT key FROM "FeatureFlag" WHERE key = ${currentFlagKey} FOR SHARE`;
+            const flag = await tx.featureFlag.findUnique({ where: { key: currentFlagKey } });
+            if (flag && !flag.enabled) refuse("FEATURE_DISABLED");
+          }
+          const currentItem = visaTypeId ? await tx.visaType.findUnique({ where: { id: visaTypeId } }) : currentService;
+          if (!currentItem?.active || (visaTypeId && currentItem.serviceId !== serviceId)) refuse("VISA_TYPE_NOT_FOUND");
+          if (catalogPricing(currentItem).mode !== "FIXED") refuse("SERVICE_REQUIRES_INTAKE");
+          if (String(currentItem.basePrice) !== String(unitPrice) || currentItem.currency !== currency
+            || currentService.category !== service.category) refuse("CATALOG_CHANGED");
+        } }
     );
     await createNotification({
       customerId,
@@ -188,6 +228,7 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
     });
     return { order };
   } catch (error) {
+    if (error.checkoutRefusal) return { error: error.checkoutRefusal };
     if (error.statusCode === 400) return { error: "COUPON_ERROR", message: error.message };
     throw error;
   }

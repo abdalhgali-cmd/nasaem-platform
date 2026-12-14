@@ -20,6 +20,7 @@ describe("customer data isolation (IDOR/BOLA)", () => {
       name: `Isolation Test Service ${suffix}`,
       category: "qa-isolation-test",
       basePrice: 50,
+      pricingMode: "FIXED",
       currency: "SAR",
     });
     assert.equal(res.status, 201);

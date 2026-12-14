@@ -200,7 +200,7 @@ async function createOrderWithOptionalCoupon(tx, { orderData, couponCode, custom
   });
 }
 
-export async function createOrder(data, actorUserId = null, expectedOrganizationId = null) {
+export async function createOrder(data, actorUserId = null, expectedOrganizationId = null, { validateCatalog } = {}) {
   const orderNumber = await generateOrderNumber();
   const creatorUserId = actorUserId || data.assignedUserId;
   if (!creatorUserId) throw new Error("A valid user is required to create an order history entry");
@@ -220,8 +220,9 @@ export async function createOrder(data, actorUserId = null, expectedOrganization
   });
   const totalAmount = items.reduce((sum, item) => sum.plus(item.total), new Prisma.Decimal(0));
 
-  return prisma.$transaction((tx) =>
-    createOrderWithOptionalCoupon(tx, {
+  return prisma.$transaction(async (tx) => {
+    if (validateCatalog) await validateCatalog(tx);
+    return createOrderWithOptionalCoupon(tx, {
       orderData: {
         orderNumber,
         organizationId: customer.organizationId,
@@ -248,8 +249,8 @@ export async function createOrder(data, actorUserId = null, expectedOrganization
       visaTypeId: data.visaTypeId || null,
       originalAmount: totalAmount,
       creatorUserId,
-    })
-  );
+    });
+  });
 }
 
 function customerStatusMessage(order, status) {
