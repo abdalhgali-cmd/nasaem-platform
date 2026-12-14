@@ -436,6 +436,7 @@ model User {
   caseTasksCreated                   CaseTask[]                  @relation("CaseTaskCreatedBy")
   caseNotesAuthored                  CaseNote[]                  @relation("CaseNoteAuthor")
   revokedTokens                      RevokedStaffToken[]
+  serviceQualifications              StaffServiceQualification[]
 
   @@index([role])
   @@index([status])
@@ -2233,4 +2234,26 @@ model ContactRequestRefund {
   contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
 
   @@index([contactRequestId])
+}
+
+// Phase 9 — automatic assignment. Which EMPLOYEE may receive which kind of
+// request automatically on submission (serviceKind: UMRAH | EGYPT_CLEARANCE,
+// validated in code like Service.category). Set by a manager; `active` false
+// keeps the row (and its history) but stops auto-assignment. lastAssignedAt is
+// when this employee last received a request of this kind automatically: the
+// tie-break between equally loaded employees (null = never, goes first).
+model StaffServiceQualification {
+  id              String    @id @default(cuid())
+  organizationId  String
+  userId          String
+  serviceKind     String
+  active          Boolean   @default(true)
+  lastAssignedAt  DateTime?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, serviceKind])
+  @@index([organizationId, serviceKind, active])
 }

@@ -13,12 +13,19 @@ const BACKEND_DIR = path.resolve(__dirname, "../../backend");
 // backend's own DATABASE_URL (its .env) to be reachable from here, which
 // it is — same Postgres instance the running dev backend uses.
 export function readTrackingLoginCode(phoneNormalized: string): string {
+  // Callers read right after clicking «إرسال رمز التحقق»; the request-code
+  // POST may not have been stored yet on a slow CI runner, so wait for the
+  // row (up to 15 s) instead of failing on the first empty read.
   const script = `
     import("./src/config/database.js").then(async ({ default: prisma }) => {
-      const row = await prisma.contactRequestLoginCode.findFirst({
-        where: { phone: ${JSON.stringify(phoneNormalized)}, consumedAt: null },
-        orderBy: { createdAt: "desc" },
-      });
+      let row = null;
+      for (const deadline = Date.now() + 15000; !row && Date.now() < deadline; ) {
+        row = await prisma.contactRequestLoginCode.findFirst({
+          where: { phone: ${JSON.stringify(phoneNormalized)}, consumedAt: null },
+          orderBy: { createdAt: "desc" },
+        });
+        if (!row) await new Promise((resolve) => setTimeout(resolve, 200));
+      }
       if (!row) { console.error("no unconsumed login code found"); process.exit(1); }
       process.stdout.write(row.code);
       await prisma.$disconnect();

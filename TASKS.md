@@ -774,3 +774,9 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 ## Umrah completion PR-4 — documents history, visa details — 2026-12-13
 - Branch `feat/umrah-documents-visas-20261213`, stacked on PR-3 (#221). See `docs/UMRAH_DOCUMENTS_VISAS-PR4.md`.
 - VERIFIED (local): umrahVisaDetails 2/2, RBAC + umrah visa-state/journey 22/22; Playwright admin-umrah-visa-state, admin-umrah-workspace, umrah-acceptance 11/11; tsc + eslint clean.
+
+## Umrah completion PR-6 — automatic assignment (phase 9) — 2026-12-14
+- Branch `claude/project-thread-un3y0h`, stacked on #224. Owner decision 2026-12-14.
+- IMPLEMENTED: `StaffServiceQualification` (additive migration); on submission (form and draft), a new UMRAH / EGYPT_CLEARANCE request goes to the qualified ACTIVE EMPLOYEE of the same organization with the fewest open requests, tie → longest since last automatic assignment; org-wide advisory lock; audited `CONTACT_REQUEST_AUTO_ASSIGNED` + employee notification. Nobody qualified → stays unassigned (claim unchanged). Managers/accountants never chosen. Manager API `GET/PUT /api/staff-qualifications` + section on `/admin/assignments`.
+- VERIFIED (local, synthetic): autoAssignment 6/6 (eligibility, Egypt vs Umrah, 3/3/3 under 12 concurrent calls, open-vs-closed load, tie-break, API RBAC/tenant, submission + manager reassign), rbacMatrix, umrahAssignment/journeys/contactRequests/egypt intake 38/38; web tsc + eslint clean.
+- NOT TESTED: Playwright for the new admin section; full CI pending on the PR.
