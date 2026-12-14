@@ -15,27 +15,42 @@ import { umrahPackageKind } from "../src/modules/umrah/umrah-packages.js";
 //     currency, check the inclusions and requirements, then publish it.
 // Other Umrah packages and existing requests are never touched.
 const VISA_ONLY_CODE = "SVC-UMRAH-VISA";
-const NOT_INCLUDED = ["EXCLUDED: السكن", "EXCLUDED: النقل داخل السعودية"];
+const VISA_NOT_INCLUDED = ["EXCLUDED: تذاكر السفر", "EXCLUDED: السكن", "EXCLUDED: النقل داخل السعودية"];
+const SERVICES_INCLUDED = ["INCLUDED: السكن", "INCLUDED: التنقلات داخل المملكة"];
+const SERVICES_NOT_INCLUDED = ["EXCLUDED: الإعاشة (الوجبات)"];
+const LEGACY_SERVICES_NOT_INCLUDED = ["EXCLUDED: السكن", "EXCLUDED: النقل داخل السعودية"];
 
 export const UMRAH_PACKAGE_TYPES = [
   {
     code: VISA_ONLY_CODE,
     name: "تأشيرة عمرة فقط",
-    features: ["KIND: VISA_ONLY", "INCLUDED: إصدار تأشيرة العمرة", "EXCLUDED: تذاكر السفر", ...NOT_INCLUDED],
+    features: ["KIND: VISA_ONLY", "INCLUDED: إصدار تأشيرة العمرة", ...VISA_NOT_INCLUDED],
   },
   {
     code: "SVC-UMRAH-AIR",
     name: "عمرة مع خدمات الطيران",
-    features: ["KIND: AIR", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر الطيران", ...NOT_INCLUDED],
+    features: ["KIND: AIR", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر الطيران ذهاباً وعودة", ...SERVICES_INCLUDED, ...SERVICES_NOT_INCLUDED],
   },
   {
     code: "SVC-UMRAH-SEA",
     name: "عمرة مع خدمات البحر",
-    features: ["KIND: SEA", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر العبّارة", ...NOT_INCLUDED],
+    features: ["KIND: SEA", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر العبّارة", ...SERVICES_INCLUDED, ...SERVICES_NOT_INCLUDED],
   },
 ];
 
 const hasDetails = (features) => features.some((feature) => typeof feature === "string" && /^(INCLUDED|EXCLUDED):/.test(feature));
+
+// Only replace the two exact obsolete service-package defaults. Agency-edited
+// descriptions and unrelated packages are preserved; staff can still customize
+// every inclusion through the Umrah admin screen.
+export function migrateLegacyUmrahInclusions(code, features) {
+  if (!Array.isArray(features) || !["SVC-UMRAH-AIR", "SVC-UMRAH-SEA"].includes(code)) return null;
+  const kind = code === "SVC-UMRAH-AIR" ? "AIR" : "SEA";
+  const ticket = kind === "AIR" ? "INCLUDED: تذاكر الطيران" : "INCLUDED: تذاكر العبّارة";
+  const oldDefaults = ["KIND: " + kind, "INCLUDED: إصدار تأشيرة العمرة", ticket, ...LEGACY_SERVICES_NOT_INCLUDED];
+  if (features.length !== oldDefaults.length || !oldDefaults.every((entry, index) => entry === features[index])) return null;
+  return UMRAH_PACKAGE_TYPES.find((item) => item.code === code).features;
+}
 
 // `db` is the Prisma client or a transaction (the staging activation route
 // runs this inside its own transaction, so setup and prices land together).
@@ -51,6 +66,12 @@ export async function ensureUmrahPackageTypes(db = prisma, { quiet = false } = {
     if (existing) {
       await ensureUmrahPassportRequirement(db, existing.id);
       const features = Array.isArray(existing.features) ? existing.features : [];
+      const corrected = migrateLegacyUmrahInclusions(type.code, features);
+      if (corrected) {
+        await db.service.update({ where: { id: existing.id }, data: { features: corrected } });
+        changed.push(`${type.code} (legacy inclusions corrected)`);
+        continue;
+      }
       if (umrahPackageKind(features)) continue;
       const kind = type.features.filter((feature) => feature.startsWith("KIND:"));
       const details = hasDetails(features) ? [] : type.features.filter((feature) => !feature.startsWith("KIND:"));
