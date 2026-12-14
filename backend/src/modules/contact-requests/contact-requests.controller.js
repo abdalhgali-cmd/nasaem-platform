@@ -1,4 +1,6 @@
 import { CONFIRMATION_CHANNELS, confirmationOutlook, listCustomerMessages, sendRequestConfirmation } from "../customer-messages/customer-messages.service.js";
+import { resendStatusMessage } from "../customer-messages/status-outbox.js";
+import { logActivity } from "../../utils/activityLog.js";
 import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import prisma from "../../config/database.js";
 import {
@@ -683,6 +685,30 @@ export async function getCustomerMessages(req, res, next) {
   try {
     if (!(await findStaffCase(req))) return res.status(404).json({ success: false, message: "Contact request not found" });
     return res.status(200).json({ success: true, data: await listCustomerMessages(req.params.id) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+const RESEND_REFUSALS = {
+  NOT_FOUND: [404, "الرسالة غير موجودة لهذا الطلب."],
+  ALREADY_ACCEPTED: [409, "قبل مزود واتساب هذه الرسالة من قبل؛ لا تُعاد."],
+  SENDING: [409, "الرسالة قيد الإرسال الآن؛ حدّث الصفحة بعد قليل."],
+  NO_RECIPIENT: [409, "لا يوجد رقم واتساب صالح لهذا الطلب."],
+};
+
+// Staff re-send of one WhatsApp status message (failed, skipped or uncertain).
+export async function resendCustomerStatusMessage(req, res, next) {
+  try {
+    const found = await prisma.contactRequest.findFirst({ where: { id: req.params.id, organizationId: req.user.organizationId }, select: { id: true, organizationId: true } });
+    if (!found) return res.status(404).json({ success: false, message: "Contact request not found" });
+    const result = await resendStatusMessage(found.id, req.params.messageId);
+    if (result.error) {
+      const [status, message] = RESEND_REFUSALS[result.error];
+      return res.status(status).json({ success: false, code: result.error, message });
+    }
+    logActivity({ userId: req.user.id, action: "CUSTOMER_STATUS_MESSAGE_RESENT", entity: "ContactRequest", entityId: found.id, organizationId: found.organizationId, oldValue: { messageId: req.params.messageId, status: result.previous }, newValue: { status: result.delivery?.status } });
+    return res.status(200).json({ success: true, data: result.delivery });
   } catch (error) {
     next(error);
   }

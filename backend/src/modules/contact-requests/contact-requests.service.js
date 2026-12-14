@@ -1,4 +1,5 @@
 import path from "path";
+import { queueStatusWhatsApp } from "../customer-messages/status-outbox.js";
 import { findDuplicateReferences } from "../payment-settlement/transfer-reference.js";
 import prismaPackage from "@prisma/client";
 import { withMaskedTravelers } from "../../utils/passportMask.js";
@@ -1020,10 +1021,11 @@ export async function updateContactRequestStatus(id, { status, outcome, outcomeN
     // module — never let a slow/unreachable WhatsApp API delay the staff
     // response, and this silently no-ops when WHATSAPP_* env vars aren't
     // set (dev/test).
-    sendWhatsAppMessage(
-      updated.phoneNormalized,
-      `تحديث بخصوص طلبك (${describeRequest(updated)}):\n${label}\nيمكنك متابعة كل التفاصيل عبر صفحة تتبع الطلب.`
-    );
+    queueStatusWhatsApp(updated, {
+      event: "STATUS_CHANGED",
+      key: `${updated.status}-${updated.outcome || ""}-${Date.now()}`,
+      text: `تحديث بخصوص طلبك (${describeRequest(updated)}):\n${label}\nيمكنك متابعة كل التفاصيل عبر صفحة تتبع الطلب.`,
+    });
   }
 
   return updated;
@@ -1050,7 +1052,7 @@ export async function completeIfDone(tx, request, { userId = null } = {}) {
 
 export async function announceCompletion(updated) {
   await notifyRequestCustomer(updated, { title: "تحديث على طلبك", message: OUTCOME_LABELS.COMPLETED, type: "CONTACT_REQUEST_STATUS_CHANGED" });
-  sendWhatsAppMessage(updated.phoneNormalized, `${OUTCOME_LABELS.COMPLETED} — ${describeRequest(updated)}.\nشكرًا لثقتك بنا!`);
+  queueStatusWhatsApp(updated, { event: "COMPLETED", key: updated.closedAt ? new Date(updated.closedAt).getTime() : undefined, text: `${OUTCOME_LABELS.COMPLETED} — ${describeRequest(updated)}.\nشكرًا لثقتك بنا!` });
 }
 
 // Creates the first quote for a ContactRequest, or reissues one after the
@@ -1093,10 +1095,11 @@ export async function createOrUpdateInvoice(contactRequestId, data, userId) {
   });
   // Not awaited: a slow/unreachable WhatsApp API must never delay the
   // response, and this silently no-ops when WHATSAPP_* env vars aren't set.
-  sendWhatsAppMessage(
-    result.contactRequest.phoneNormalized,
-    `تم تحديد سعر لطلبك: ${data.amount} ${data.currency}\nيمكنك مراجعته والموافقة عليه عبر صفحة تتبع الطلب.`
-  );
+  queueStatusWhatsApp(result.contactRequest, {
+    event: "INVOICE_SET",
+    key: `${result.invoice?.id || ""}-${result.invoice?.version ?? Date.now()}`,
+    text: `تم تحديد سعر لطلبك: ${data.amount} ${data.currency}\nيمكنك مراجعته والموافقة عليه عبر صفحة تتبع الطلب.`,
+  });
   return { invoice: result.invoice };
 }
 
@@ -1122,10 +1125,11 @@ export async function createOffer(contactRequestId, data, userId) {
     message: `أضافت الوكالة عرضًا (${data.carrier}): ${data.amount} ${data.currency}.`,
     type: "CONTACT_REQUEST_OFFER_ADDED",
   });
-  sendWhatsAppMessage(
-    result.contactRequest.phoneNormalized,
-    `تمت إضافة عرض سعر جديد لطلبك (${data.carrier}): ${data.amount} ${data.currency}\nيمكنك مراجعة كل العروض واختيار الأنسب لك عبر صفحة تتبع الطلب.`
-  );
+  queueStatusWhatsApp(result.contactRequest, {
+    event: "OFFER_ADDED",
+    key: result.offer?.id,
+    text: `تمت إضافة عرض سعر جديد لطلبك (${data.carrier}): ${data.amount} ${data.currency}\nيمكنك مراجعة كل العروض واختيار الأنسب لك عبر صفحة تتبع الطلب.`,
+  });
   return { offer: result.offer };
 }
 
@@ -1193,7 +1197,7 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     message: `تم قبول دفعك لطلبك (${describeRequest(updated)}). طلبك الآن بانتظار بدء التنفيذ، وسنخبرك عند بدئه.`,
     type: "CONTACT_REQUEST_PAYMENT_CONFIRMED",
   });
-  sendWhatsAppMessage(updated.phoneNormalized, `تم تأكيد استلام تحويلك لطلبك (${describeRequest(updated)}). طلبك بانتظار بدء التنفيذ.`);
+  queueStatusWhatsApp(updated, { event: "PAYMENT_CONFIRMED", key: updated.paymentConfirmedAt ? new Date(updated.paymentConfirmedAt).getTime() : undefined, text: `تم تأكيد استلام تحويلك لطلبك (${describeRequest(updated)}). طلبك بانتظار بدء التنفيذ.` });
   return { contactRequest: updated };
 }
 
@@ -1232,10 +1236,10 @@ export async function rejectContactRequestPayment(contactRequestId, userId, reas
     message: `لم تقبل الوكالة إيصال الدفع لطلبك (${describeRequest(updated)}). السبب: ${reason}. ارفع إيصالًا صحيحًا من صفحة الطلب.`,
     type: "CONTACT_REQUEST_PAYMENT_REJECTED",
   });
-  sendWhatsAppMessage(
-    updated.phoneNormalized,
-    `لم يتم قبول إيصال الدفع لطلبك (${describeRequest(updated)}).\nالسبب: ${reason}\nيرجى رفع إيصال صحيح عبر صفحة تتبع الطلب.`
-  );
+  queueStatusWhatsApp(updated, {
+    event: "PAYMENT_REJECTED",
+    text: `لم يتم قبول إيصال الدفع لطلبك (${describeRequest(updated)}).\nالسبب: ${reason}\nيرجى رفع إيصال صحيح عبر صفحة تتبع الطلب.`,
+  });
   return { contactRequest: updated };
 }
 
@@ -1265,7 +1269,7 @@ export async function startContactRequestExecution(contactRequestId, organizatio
 
   await refreshCaseTasks(contactRequestId);
   await notifyRequestCustomer(updated, { title: "بدأ تنفيذ طلبك", message: `${progress.label} (${describeRequest(updated)}).`, type: "CONTACT_REQUEST_EXECUTION_STARTED" });
-  sendWhatsAppMessage(updated.phoneNormalized, `${progress.label} لطلبك (${describeRequest(updated)}).`);
+  queueStatusWhatsApp(updated, { event: "EXECUTION_STARTED", key: updated.executionStartedAt ? new Date(updated.executionStartedAt).getTime() : undefined, text: `${progress.label} لطلبك (${describeRequest(updated)}).` });
   const { documents, deliverables, travelers, offers, invoice, ...row } = updated;
   return { contactRequest: { ...row, progress } };
 }

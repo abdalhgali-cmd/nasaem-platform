@@ -380,6 +380,8 @@ h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus {outline:none;}
 .umrah-badge-delayed {background:var(--warn-bg);color:var(--warn-text);}
 .umrah-badge-rejected {background:var(--danger);color:#fff;}
 .umrah-visa-reason {margin:6px 0 0;font-size:.85rem;line-height:1.6;}
+.umrah-visa-number, .umrah-trip {margin:6px 0 0;font-size:.85rem;line-height:1.6;color:var(--muted, #5b6470);}
+.umrah-visa-number bdi, .umrah-trip bdi {direction:ltr;unicode-bidi:isolate;}
 .umrah-files {display:grid;gap:6px;}
 .umrah-files-empty {margin:6px 0 0;color:var(--text-faint);font-size:.8rem;}
 

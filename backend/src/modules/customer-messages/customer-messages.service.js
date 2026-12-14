@@ -2,6 +2,7 @@ import prisma from "../../config/database.js";
 import fs from "fs";
 import { sendWhatsAppMessage, whatsAppAvailability } from "../../utils/whatsapp.js";
 import { isValidRecipient, sendCustomerEmail } from "../../utils/providerEmail.js";
+import { processPendingStatusMessages } from "./status-outbox.js";
 import { EMAIL, PAYMENT_RECEIPT, generateReceiptPdf, getReceiptFile } from "../payment-receipts/payment-receipts.service.js";
 
 // Customer-facing transactional messages with a delivery record: the "we
@@ -252,6 +253,8 @@ export function startConfirmationReconciler({ intervalMs = 60_000 } = {}) {
     try {
       const result = await processPendingConfirmations();
       if (result.processed || result.uncertain || result.expired) console.log("[customer-messages] reconcile", JSON.stringify(result));
+      const statuses = await processPendingStatusMessages();
+      if (statuses.processed || statuses.uncertain || statuses.expired) console.log("[customer-messages] status messages", JSON.stringify(statuses));
       const receipts = await processPendingReceipts();
       if (receipts.pdfs || receipts.processed || receipts.uncertain) console.log("[customer-messages] receipts", JSON.stringify(receipts));
     } catch (error) {
@@ -273,7 +276,7 @@ export async function listCustomerMessages(contactRequestId) {
   return prisma.customerMessageDelivery.findMany({
     where: { contactRequestId },
     orderBy: { createdAt: "asc" },
-    select: { id: true, kind: true, channel: true, status: true, attempts: true, providerMessageId: true, lastError: true, lastAttemptAt: true, nextAttemptAt: true, createdAt: true },
+    select: { id: true, kind: true, channel: true, body: true, status: true, attempts: true, providerMessageId: true, lastError: true, lastAttemptAt: true, nextAttemptAt: true, createdAt: true },
   });
 }
 

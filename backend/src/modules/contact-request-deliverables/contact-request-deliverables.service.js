@@ -1,6 +1,6 @@
 import path from "path";
+import { queueStatusWhatsApp } from "../customer-messages/status-outbox.js";
 import prisma from "../../config/database.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { announceCompletion, completeIfDone, describeRequest } from "../contact-requests/contact-requests.service.js";
 import { ACTIONS, checkAction, checkCoverage } from "../contact-request-workflow/workflow-policy.js";
@@ -91,10 +91,11 @@ async function announceUmrahPublished(request, deliverable, notify = notifyReque
 async function announcePublished(request, deliverable, completed) {
   if (isUmrahRequest(request)) {
     // Its in-app notification was already written with the publish itself.
-    sendWhatsAppMessage(
-      request.phoneNormalized,
-      `أصبح الملف "${deliverable.label}" جاهزًا لطلبك (${describeRequest(request)}).\nيمكنك تحميله من «رحلتي إلى الحرمين».`
-    );
+    queueStatusWhatsApp(request, {
+      event: "FILE_READY",
+      key: deliverable.id,
+      text: `أصبح الملف "${deliverable.label}" جاهزًا لطلبك (${describeRequest(request)}).\nيمكنك تحميله من «رحلتي إلى الحرمين».`,
+    });
     if (completed) await announceCompletion(completed);
     return;
   }
@@ -104,10 +105,11 @@ async function announcePublished(request, deliverable, completed) {
     type: "CONTACT_REQUEST_DELIVERABLE_READY",
   });
   // Not awaited: never let a slow/unreachable WhatsApp API delay the staff response.
-  sendWhatsAppMessage(
-    request.phoneNormalized,
-    `أصبح الملف "${deliverable.label}" جاهزًا لطلبك (${describeRequest(request)}).\nيمكنك تحميله عبر صفحة تتبع الطلب.`
-  );
+  queueStatusWhatsApp(request, {
+    event: "FILE_READY",
+    key: deliverable.id,
+    text: `أصبح الملف "${deliverable.label}" جاهزًا لطلبك (${describeRequest(request)}).\nيمكنك تحميله عبر صفحة تتبع الطلب.`,
+  });
   if (completed) await announceCompletion(completed);
 }
 

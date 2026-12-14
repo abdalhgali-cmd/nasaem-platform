@@ -40,6 +40,8 @@ export type UmrahJourney = {
     visaIssuedAt?: string | null;
     services?: "DELIVERED" | "PREPARING" | "PENDING";
     serviceFiles?: JourneyFile[];
+    // The trip the agency confirmed, shown once this pilgrim's tickets are published.
+    travel?: { carrier: string | null; tripNumber: string; bookingRef: string | null; from: string | null; to: string | null; departureAt: string; returnAt: string | null };
   }[];
   now: {
     stepKey: string | null;
@@ -162,6 +164,13 @@ function FileLinks({ requestId, files, channel }: { requestId: string; files: Jo
       )}
     </>
   );
+}
+
+// Trips are booked in Saudi time; shown as YYYY-MM-DD HH:mm (KSA).
+function saudiTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Date(date.getTime() + 3 * 3_600_000).toISOString().slice(0, 16).replace("T", " ") + " (السعودية)";
 }
 
 export function UmrahJourneySection({ requestId, journey, onActionComplete, channel = "tracking" }: { requestId: string; journey: UmrahJourney; onActionComplete?: () => void; channel?: JourneyChannel }) {
@@ -308,6 +317,15 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
                   <span className="text-xs text-muted-foreground" data-testid="umrah-visa-number">
                     رقم التأشيرة: <span dir="ltr" className="font-bold text-foreground">{pilgrim.visaNumber}</span>
                     {pilgrim.visaIssuedAt ? <> — صدرت <span dir="ltr">{String(pilgrim.visaIssuedAt).slice(0, 10)}</span></> : null}
+                  </span>
+                ) : null}
+                {pilgrim.travel ? (
+                  <span className="text-xs text-muted-foreground" data-testid="umrah-pilgrim-travel">
+                    الرحلة: <span className="font-bold text-foreground">{pilgrim.travel.carrier} <span dir="ltr">{pilgrim.travel.tripNumber}</span></span>
+                    {pilgrim.travel.from || pilgrim.travel.to ? <> ({pilgrim.travel.from || "—"} ← {pilgrim.travel.to || "—"})</> : null}
+                    {" "}— المغادرة <span dir="ltr">{saudiTime(pilgrim.travel.departureAt)}</span>
+                    {pilgrim.travel.returnAt ? <> — العودة <span dir="ltr">{saudiTime(pilgrim.travel.returnAt)}</span></> : null}
+                    {pilgrim.travel.bookingRef ? <> — رقم الحجز <span dir="ltr" className="font-bold text-foreground">{pilgrim.travel.bookingRef}</span></> : null}
                   </span>
                 ) : null}
                 {pilgrim.services ? (

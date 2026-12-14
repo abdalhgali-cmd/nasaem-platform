@@ -1483,6 +1483,18 @@ model Traveler {
   passportExpiry     DateTime?
   visaNumber         String?
   visaIssuedAt       DateTime?
+  // Umrah, a package with flight or sea services (phase 8): the travel staff
+  // confirmed for this pilgrim. Shown to the customer beside this pilgrim
+  // once their service documents are published (umrah/umrah-pilgrim-travel.js).
+  tripCarrier        String?
+  tripNumber         String?
+  tripBookingRef     String?
+  tripFrom           String?
+  tripTo             String?
+  tripDepartureAt    DateTime?
+  tripReturnAt       DateTime?
+  tripUpdatedAt      DateTime?
+  tripUpdatedBy      String?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
@@ -1846,6 +1858,10 @@ model CustomerMessageDelivery {
   kind              String
   channel           String
   recipient         String
+  // The text of a status message (kind STATUS:*), stored so a retry sends
+  // exactly what was queued. Null for the confirmation and receipt kinds,
+  // whose text is built when sent.
+  body              String?
   status            String    @default("PENDING")
   attempts          Int       @default(0)
   providerMessageId String?

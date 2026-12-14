@@ -1,3 +1,4 @@
+import { customerPilgrimTravel } from "./umrah-pilgrim-travel.js";
 import { evaluateReadiness } from "../contact-request-workflow/workflow-policy.js";
 import { refundState, umrahLifecycleStage } from "./umrah-lifecycle.js";
 import { evaluateUmrahDelivery, isUmrahRequest, umrahTicketBooking } from "./umrah-delivery.js";
@@ -57,6 +58,8 @@ function journeyStages(steps) {
   });
 }
 
+const withTravel = (travel) => (travel ? { travel } : {});
+
 export function umrahJourney(request, progress) {
   if (!isUmrahRequest(request) || !progress) return null;
   const delivery = evaluateUmrahDelivery(request);
@@ -83,6 +86,8 @@ export function umrahJourney(request, progress) {
     ...(delivery.services
       ? { services: servicesCovered.has(traveler.id) ? "DELIVERED" : started ? "PREPARING" : "PENDING", serviceFiles: filesFor(delivery.services.files, traveler.id) }
       : {}),
+    // The trip staff confirmed for this pilgrim, once their tickets are published.
+    ...(delivery.services ? withTravel(customerPilgrimTravel(traveler, servicesCovered.has(traveler.id))) : {}),
   }));
 
   const steps = progress.steps || [];

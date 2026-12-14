@@ -29,8 +29,25 @@ function mockWhatsApp() {
     return { ok: true, text: async () => "" };
   };
 
+  // Status messages go through the outbox (customer-messages/status-outbox.js):
+  // queued after the staff response and sent in the background. Wait until
+  // nothing is queued or being sent, and no new call arrived, before counting.
+  async function settled() {
+    let seen = -1;
+    for (let i = 0; i < 100; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const busy = await prisma.customerMessageDelivery.count({
+        where: { kind: { startsWith: "STATUS:" }, OR: [{ status: "SENDING" }, { status: "PENDING", attempts: 0 }] },
+      });
+      if (!busy && calls.length === seen) return calls;
+      seen = calls.length;
+    }
+    throw new Error("status messages did not settle");
+  }
+
   return {
     calls,
+    settled,
     restore: () => {
       globalThis.fetch = originalFetch;
     },
@@ -145,7 +162,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     await advanceToAwaitingConfirmation(superAdminAgent, customerAgent, contactRequestId);
 
     // The file is prepared before payment: a draft, not announced.
-    let beforeCalls = whatsapp.calls.length;
+    let beforeCalls = (await whatsapp.settled()).length;
     const draftRes = await attachPdf(
       superAdminAgent
         .post(`/api/contact-requests/${contactRequestId}/deliverables`)
@@ -153,33 +170,34 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     );
     assert.equal(draftRes.status, 201, JSON.stringify(draftRes.body));
     assert.equal(draftRes.body.data.publishedAt, null);
-    assert.equal(whatsapp.calls.length - beforeCalls, 0, "a draft is never announced");
+    assert.equal((await whatsapp.settled()).length - beforeCalls, 0, "a draft is never announced");
 
     let found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.notEqual(found.status, "CLOSED", "must not close before payment is confirmed (item 1)");
 
     // Payment confirmed: still open (execution not recorded, file not published).
-    beforeCalls = whatsapp.calls.length;
+    beforeCalls = (await whatsapp.settled()).length;
     const confirmRes = await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/confirm-payment`).send({ reason: "تمت المطابقة مع كشف البنك" });
     assert.equal(confirmRes.status, 200, JSON.stringify(confirmRes.body));
     assert.notEqual(confirmRes.body.data.status, "CLOSED", "payment + draft is not completion");
-    let newCalls = whatsapp.calls.slice(beforeCalls);
+    let newCalls = (await whatsapp.settled()).slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("تم تأكيد استلام تحويلك"));
 
     assert.equal((await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/start-execution`).send({})).status, 200);
 
     // Publishing the prepared file is the step that completes the request.
-    beforeCalls = whatsapp.calls.length;
+    beforeCalls = (await whatsapp.settled()).length;
     const publishRes = await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/deliverables/${draftRes.body.data.id}/publish`).send({});
     assert.equal(publishRes.status, 200, JSON.stringify(publishRes.body));
     assert.equal(publishRes.body.completed, true);
-    newCalls = whatsapp.calls.slice(beforeCalls);
+    newCalls = (await whatsapp.settled()).slice(beforeCalls);
     // "your file is ready" + "your request is complete" — two distinct real
     // events, not a duplicate of the same one.
     assert.equal(newCalls.length, 2, JSON.stringify(newCalls));
-    assert.ok(newCalls[0].body.text.body.includes("أصبح الملف"));
-    assert.ok(newCalls[1].body.text.body.includes("تم إنجاز طلبك بنجاح"));
+    // Two outbox messages sent independently: each exactly once, in either order.
+    assert.equal(newCalls.filter((c) => c.body.text.body.includes("أصبح الملف")).length, 1, JSON.stringify(newCalls));
+    assert.equal(newCalls.filter((c) => c.body.text.body.includes("تم إنجاز طلبك بنجاح")).length, 1, JSON.stringify(newCalls));
 
     found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.equal(found.status, "CLOSED");
@@ -188,7 +206,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
 
     // Item 4: the closed request is read-only: a further final file is
     // refused, closedAt does not move, nothing is sent.
-    beforeCalls = whatsapp.calls.length;
+    beforeCalls = (await whatsapp.settled()).length;
     const secondDeliverableRes = await attachPdf(
       superAdminAgent
         .post(`/api/contact-requests/${contactRequestId}/deliverables`)
@@ -198,7 +216,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal(secondDeliverableRes.status, 409);
     found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.equal(found.closedAt, closedAtFirst, "closedAt must not change");
-    assert.equal(whatsapp.calls.length - beforeCalls, 0);
+    assert.equal((await whatsapp.settled()).length - beforeCalls, 0);
   });
 
   // Covers: (2) a file with no payment confirmed at all -> NOT CLOSED, and
@@ -207,7 +225,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const phone = `0941${uniqueSuffix()}`;
     const contactRequestId = await submitContactRequest(phone);
 
-    const beforeCalls = whatsapp.calls.length;
+    const beforeCalls = (await whatsapp.settled()).length;
     const deliverableRes = await attachPdf(
       superAdminAgent
         .post(`/api/contact-requests/${contactRequestId}/deliverables`)
@@ -218,7 +236,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.notEqual(found.status, "CLOSED");
     assert.equal(found.paymentStatus, "NOT_REQUIRED");
-    assert.equal(whatsapp.calls.length - beforeCalls, 0, "a draft is never announced");
+    assert.equal((await whatsapp.settled()).length - beforeCalls, 0, "a draft is never announced");
 
     const published = await attachPdf(
       superAdminAgent
@@ -252,7 +270,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal(early.status, 409, "publishing before the recorded start of execution is refused");
     assert.equal((await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/start-execution`).send({})).status, 200);
 
-    const beforeDeliverableCalls = whatsapp.calls.length;
+    const beforeDeliverableCalls = (await whatsapp.settled()).length;
     const deliverableRes = await attachPdf(
       superAdminAgent
         .post(`/api/contact-requests/${contactRequestId}/deliverables`)
@@ -265,10 +283,11 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal(found.status, "CLOSED");
     assert.equal(found.outcome, "COMPLETED");
 
-    const newCalls = whatsapp.calls.slice(beforeDeliverableCalls);
+    const newCalls = (await whatsapp.settled()).slice(beforeDeliverableCalls);
     assert.equal(newCalls.length, 2, JSON.stringify(newCalls));
-    assert.ok(newCalls[0].body.text.body.includes("أصبح الملف"));
-    assert.ok(newCalls[1].body.text.body.includes("تم إنجاز طلبك بنجاح"));
+    // Two outbox messages sent independently: each exactly once, in either order.
+    assert.equal(newCalls.filter((c) => c.body.text.body.includes("أصبح الملف")).length, 1, JSON.stringify(newCalls));
+    assert.equal(newCalls.filter((c) => c.body.text.body.includes("تم إنجاز طلبك بنجاح")).length, 1, JSON.stringify(newCalls));
   });
 
   // Covers: (7) a real status change fires exactly one notification, (8) a
@@ -283,22 +302,22 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const customerAgent = await loginTrackingAgent(phone);
 
     // (7) NEW -> CONTACTED is a real change: exactly one notification.
-    let beforeCalls = whatsapp.calls.length;
+    let beforeCalls = (await whatsapp.settled()).length;
     const changeRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/status`)
       .send({ status: "CONTACTED" });
     assert.equal(changeRes.status, 200);
-    let newCalls = whatsapp.calls.slice(beforeCalls);
+    let newCalls = (await whatsapp.settled()).slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("تم التواصل معك"));
 
     // (8) CONTACTED -> CONTACTED (no-op): zero notifications.
-    beforeCalls = whatsapp.calls.length;
+    beforeCalls = (await whatsapp.settled()).length;
     const noopRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/status`)
       .send({ status: "CONTACTED" });
     assert.equal(noopRes.status, 200);
-    newCalls = whatsapp.calls.slice(beforeCalls);
+    newCalls = (await whatsapp.settled()).slice(beforeCalls);
     assert.equal(newCalls.length, 0, JSON.stringify(newCalls));
 
     const uploadRes = await attachPng(
@@ -310,12 +329,12 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const documentId = uploadRes.body.data.id;
 
     // (9) Accepted -> one notification.
-    beforeCalls = whatsapp.calls.length;
+    beforeCalls = (await whatsapp.settled()).length;
     const acceptRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/documents/${documentId}/status`)
       .send({ status: "ACCEPTED" });
     assert.equal(acceptRes.status, 200);
-    newCalls = whatsapp.calls.slice(beforeCalls);
+    newCalls = (await whatsapp.settled()).slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("تم قبول أحد مستندات طلبك"));
 
@@ -328,12 +347,12 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     );
     const secondDocumentId = secondUploadRes.body.data.id;
 
-    beforeCalls = whatsapp.calls.length;
+    beforeCalls = (await whatsapp.settled()).length;
     const rejectRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/documents/${secondDocumentId}/status`)
       .send({ status: "REJECTED", reviewNote: "الصورة غير واضحة" });
     assert.equal(rejectRes.status, 200);
-    newCalls = whatsapp.calls.slice(beforeCalls);
+    newCalls = (await whatsapp.settled()).slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     // Outside the platform: the fact and the reference only; the file and
     // the reviewer's reason are read after signing in (in-app notification).
