@@ -35,6 +35,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # A PR's APK is built from the PR head commit itself (not GitHub's
+          # temporary merge commit), so the artifact matches the reviewed SHA.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -134,16 +138,40 @@ jobs:
             exit 1
           fi
 
+      - name: Verify the APK talks to QA only
+        working-directory: mobile/android
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          CONFIG="$(unzip -p "$APK" assets/public/js/config.js)"
+          echo "$CONFIG" | grep -E "apiBaseUrl|environment"
+          echo "$CONFIG" | grep -qF 'apiBaseUrl: "https://qa-backend-qa-ae86.up.railway.app/api"' || { echo "::error::the APK's API is not the QA backend"; exit 1; }
+          # No other backend host anywhere in the shipped bundle.
+          if unzip -p "$APK" 'assets/public/js/*.js' 2>/dev/null | grep -oE 'https://[a-z0-9.-]+\.(up\.railway\.app|vercel\.app)' | grep -v '^https://qa-backend-qa-ae86\.up\.railway\.app$' | grep -q .; then
+            echo "::error::the APK references another backend host"; exit 1
+          fi
+
       - name: Collect APK
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk dist/Nasaem-AlHaramain-release.apk
+          # What this APK was built from, for whoever installs it.
+          {
+            echo "source_sha=$(git rev-parse HEAD)"
+            echo "pr_head_sha=${{ github.event.pull_request.head.sha || '' }}"
+            echo "run=${{ github.run_id }} version=0.3.${{ github.run_number }}"
+            echo "api=$(node -e 'import("./www/js/config.js").then(m => console.log(m.CONFIG.apiBaseUrl))')"
+            echo "sha256=$(sha256sum dist/Nasaem-AlHaramain-release.apk | cut -d' ' -f1)"
+            echo "distribution=NOT DISTRIBUTED — QA testing only, needs the owner's approval"
+          } > dist/BUILD-INFO.txt
+          cat dist/BUILD-INFO.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Nasaem-AlHaramain-release-apk
-          path: mobile/dist/Nasaem-AlHaramain-release.apk
+          path: |
+            mobile/dist/Nasaem-AlHaramain-release.apk
+            mobile/dist/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 30
 
