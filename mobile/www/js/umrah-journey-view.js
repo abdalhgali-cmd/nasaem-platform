@@ -26,6 +26,22 @@ function formatDate(value) {
   return date.toLocaleString("ar", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 }
 
+// Flight/sea packages: the trip the agency arranged (backend
+// umrah-travel-plan.js). Absent for visa-only; null until staff add it.
+const TRIP_ROWS = [
+  ["carrier", "الناقل"], ["tripNumber", "رقم الرحلة", "ltr"], ["departureCity", "مدينة المغادرة"], ["departurePlace", "مكان المغادرة"],
+  ["departureAt", "موعد المغادرة", "when"], ["returnAt", "موعد العودة", "when"], ["makkahHotel", "فندق مكة"], ["madinahHotel", "فندق المدينة"],
+  ["transport", "النقل"], ["meetingPoint", "نقطة التجمع"], ["contactNumbers", "أرقام التواصل", "ltr"],
+];
+
+export function travelPlanHtml(plan, esc) {
+  if (plan === undefined) return "";
+  const body = !plan
+    ? `<p>ستضيف الوكالة تفاصيل الرحلة (الناقل والفنادق ونقطة التجمع) هنا عند اعتمادها.</p>`
+    : `<dl class="umrah-facts">${TRIP_ROWS.filter(([key]) => plan[key]).map(([key, label, kind]) => `<div><dt>${esc(label)}</dt><dd>${kind === "when" ? esc(formatDate(plan[key])) : kind === "ltr" ? `<bdi>${esc(plan[key])}</bdi>` : esc(plan[key])}</dd></div>`).join("")}</dl>${plan.instructions ? `<p class="umrah-trip-instructions">${esc(plan.instructions)}</p>` : ""}`;
+  return `<div class="detail-block" id="umrahTravelPlan"><h4>تفاصيل الرحلة</h4>${body}</div>`;
+}
+
 function fileButtons(files, esc, icon) {
   return files.map((file) => `<button type="button" class="secondary deliverable-btn umrah-file-btn" data-id="${esc(file.id)}">${icon("download", { size: 16 })} ${esc(file.label || "تحميل")}</button>`).join("");
 }
@@ -58,6 +74,8 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
           <p>خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز.</p>
           ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : `<button type="button" class="secondary" id="umrahTicketsBtn">طلب حجز تذاكر ${journey.ticketBooking.mode === "SEA" ? "البحر" : "الطيران"} من الوكالة</button>`}
         </div>` : ""}
+
+      ${travelPlanHtml(journey.travelPlan, esc)}
 
       <ol class="umrah-stages" aria-label="مراحل رحلتك">
         ${journey.stages.map((stage) => `

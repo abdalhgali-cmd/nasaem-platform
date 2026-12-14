@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Circle, CircleDot, FileText, ShieldCheck, Users } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, CircleDot, FileText, Plane, ShieldCheck, Users } from "lucide-react";
 import { API_URL } from "@/lib/api-url";
 import { formatAmount, formatDay, paymentLabel } from "@/components/admin/operations/ops-model";
 import { SignalBadge, btn, cx } from "@/components/admin/operations/ops-ui";
@@ -10,6 +10,7 @@ import { isGuarantorResidenceDocument } from "./guarantor";
 import { VisaStateControl, type VisaStateValue } from "./visa-state-control";
 import { GuarantorsEditor, type CaseGuarantor } from "./guarantors-editor";
 import { VisaDetailsControl } from "./visa-details-control";
+import { TravelPlanEditor } from "./travel-plan-editor";
 import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrahRowSignal, type UmrahListRow } from "./umrah-model";
 
 // The Umrah view of a case, inside /admin/cases (tab «العمرة»). Read-only
@@ -249,6 +250,12 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
           })}
         </ul>
       </Section>
+
+      {kind.kind !== "VISA_ONLY" ? (
+        <Section title="تفاصيل الرحلة" icon={<Plane className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-travel-plan">
+          <TravelPlanEditor requestId={caseRow.id} readOnly={!canWork || caseRow.status === "CLOSED"} />
+        </Section>
+      ) : null}
 
       {canWork && caseRow.status !== "CLOSED" && (caseRow.requirementsSnapshot || []).length ? (
         <Section title="طلب مستند محدد من العميل" icon={<FileText className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-request-document">

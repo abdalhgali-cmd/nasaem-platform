@@ -55,7 +55,48 @@ export type UmrahJourney = {
   // The 13-stage lifecycle (backend umrah-lifecycle.js) and any refund recorded.
   lifecycle?: { key: string; label: string };
   refund?: { paid: number; refunded: number; remaining: number; fullyRefunded: boolean };
+  // Flight/sea packages only: the trip the agency arranged (null until added).
+  travelPlan?: TravelPlan | null;
 };
+
+type TravelPlan = {
+  carrier: string | null; tripNumber: string | null; departureCity: string | null; departurePlace: string | null;
+  departureAt: string | null; returnAt: string | null; makkahHotel: string | null; madinahHotel: string | null;
+  transport: string | null; meetingPoint: string | null; instructions: string | null; contactNumbers: string | null;
+};
+
+const TRIP_ROWS: { key: keyof TravelPlan; label: string; when?: boolean; ltr?: boolean }[] = [
+  { key: "carrier", label: "الناقل" },
+  { key: "tripNumber", label: "رقم الرحلة", ltr: true },
+  { key: "departureCity", label: "مدينة المغادرة" },
+  { key: "departurePlace", label: "مكان المغادرة" },
+  { key: "departureAt", label: "موعد المغادرة", when: true },
+  { key: "returnAt", label: "موعد العودة", when: true },
+  { key: "makkahHotel", label: "فندق مكة" },
+  { key: "madinahHotel", label: "فندق المدينة" },
+  { key: "transport", label: "النقل" },
+  { key: "meetingPoint", label: "نقطة التجمع" },
+  { key: "contactNumbers", label: "أرقام التواصل", ltr: true },
+];
+
+function TripDetails({ plan }: { plan: TravelPlan | null }) {
+  if (!plan) return <p className="text-sm text-muted-foreground" data-testid="umrah-travel-plan-pending">ستضيف الوكالة تفاصيل الرحلة (الناقل والفنادق ونقطة التجمع) هنا عند اعتمادها.</p>;
+  const rows = TRIP_ROWS.filter((row) => plan[row.key]);
+  const fmt = (value: string) => new Date(value).toLocaleString("ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-2 gap-2 text-sm">
+        {rows.map((row) => (
+          <div key={row.key} className="rounded-lg bg-muted/60 p-2">
+            <dt className="text-xs text-muted-foreground">{row.label}</dt>
+            <dd className="font-bold" dir={row.ltr ? "ltr" : undefined} data-testid={`umrah-trip-${row.key}`}>{row.when ? fmt(plan[row.key] as string) : plan[row.key]}</dd>
+          </div>
+        ))}
+      </dl>
+      {plan.instructions ? <p className="whitespace-pre-line rounded-lg border border-border p-2 text-sm" data-testid="umrah-trip-instructions">{plan.instructions}</p> : null}
+    </div>
+  );
+}
 
 const VISA_STATE = { ISSUED: "صدرت التأشيرة", IN_PROGRESS: "قيد الإجراءات", PENDING: "لم تبدأ بعد", DELAYED: "تأشيرة متأخرة", REJECTED: "تأشيرة مرفوضة" } as const;
 const SERVICE_STATE = { DELIVERED: "سُلّمت الخدمات", PREPARING: "قيد التجهيز", PENDING: "لم تبدأ بعد" } as const;
@@ -237,6 +278,13 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
         {journey.refund && journey.refund.refunded > 0 ? <div className="col-span-2 rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30"><dt className="text-xs text-muted-foreground">الاسترداد</dt><dd className="font-bold" data-testid="umrah-refund">استُرد {journey.refund.refunded.toLocaleString("en-US")} من {journey.refund.paid.toLocaleString("en-US")}</dd></div> : null}
         {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
       </dl>
+
+      {journey.travelPlan !== undefined ? (
+        <section aria-label="تفاصيل الرحلة" className="space-y-2" data-testid="umrah-travel-plan">
+          <h3 className="text-sm font-bold">تفاصيل الرحلة</h3>
+          <TripDetails plan={journey.travelPlan ?? null} />
+        </section>
+      ) : null}
 
       <ol className="grid" aria-label="مراحل رحلتك" data-testid="umrah-stages">
         {journey.stages.map((stage, index) => (

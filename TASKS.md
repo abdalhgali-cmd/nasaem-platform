@@ -763,3 +763,10 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 ## Umrah completion PR-4 — documents history, visa details — 2026-12-13
 - Branch `feat/umrah-documents-visas-20261213`, stacked on PR-3 (#221). See `docs/UMRAH_DOCUMENTS_VISAS-PR4.md`.
 - VERIFIED (local): umrahVisaDetails 2/2, RBAC + umrah visa-state/journey 22/22; Playwright admin-umrah-visa-state, admin-umrah-workspace, umrah-acceptance 11/11; tsc + eslint clean.
+
+## Umrah completion PR-5 — package details, seats, travel plan — 2026-12-14
+- Branch `feat/umrah-travel-details-20261213`, stacked on PR-4 (#222, includes its fix 1f43fb9). See `docs/UMRAH_TRAVEL-PR5.md`.
+- Migration `20261213160000_umrah_package_details` (additive; NOT applied to any live DB).
+- VERIFIED (local): umrahTravelPlan 4/4; full backend 1495/1497 (public-field allowlist then extended and re-run green; rate-limiter = known local dev.env limit); Playwright Umrah specs 16/16; mobile 176/176; tsc + eslint clean.
+- NOT TESTED: a dedicated Playwright spec for the travel-plan editor (backend + mobile unit cover it; planned in PR-8).
+- NEXT: PR-6 departments/auto-assignment; PR-7 notifications outbox; PR-8 screens/APK.

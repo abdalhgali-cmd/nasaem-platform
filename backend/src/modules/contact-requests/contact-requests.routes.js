@@ -3,6 +3,7 @@ import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
 import { postRefund } from "../umrah/umrah-refunds.js";
 import { getDocumentHistory, patchPilgrimVisaDetails } from "../umrah/umrah-visa-details.js";
+import { getTravelPlan, putTravelPlan } from "../umrah/umrah-travel-plan.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -252,6 +253,9 @@ router.post("/:id/refunds", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), re
 // Umrah: a pilgrim's visa number and issue date; a document's versions and reviews.
 router.patch("/:id/travelers/:travelerId/visa-details", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchPilgrimVisaDetails);
 router.get("/:id/documents/:documentId/history", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getDocumentHistory);
+// Umrah flight/sea travel details (umrah-travel-plan.js); visa-only requests have none.
+router.get("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getTravelPlan);
+router.put("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putTravelPlan);
 router.patch(
   "/:id/assign",
   requireAuth,

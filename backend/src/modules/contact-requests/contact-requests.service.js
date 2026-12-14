@@ -19,6 +19,7 @@ import { arrangeUmrahQueue, UMRAH_QUEUE_CAP, UMRAH_QUEUE_SORTS } from "../umrah/
 import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AGE_MS, QUEUE_HEAL_BATCH, QUEUE_STALE_BATCH, queueOrderBy, sameEntry, UMRAH_FOCUS } from "../umrah/umrah-queue-index.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
 import { attachGuarantorsAtSubmission, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
+import { holdSeatsOrThrow, releasePackageSeats, SeatsUnavailableError } from "../umrah/umrah-packages.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
@@ -418,6 +419,8 @@ async function createContactRequestOnce(data, req, files) {
           // Umrah: the guarantors and the pilgrims' links, before the files
           // so a per-guarantor file is created already linked.
           const guarantorIds = umrahGuarantors ? await attachGuarantorsAtSubmission(tx, created, umrahGuarantors, created.travelers) : [];
+          // Flight/sea package: one seat per pilgrim, or nothing is created.
+          await holdSeatsOrThrow(tx, created, umrahPackage);
           const requirementScope = new Map((requirementsSnapshot || []).map((r) => [r.id, r.scope]));
           const fileGuarantorId = (index) => {
             if (!guarantorIds.length || requirementScope.get(documentRequirementIds[index]) !== "GUARANTOR") return null;
@@ -447,7 +450,11 @@ async function createContactRequestOnce(data, req, files) {
           }
 
           return created;
+        }).catch((error) => {
+          if (error instanceof SeatsUnavailableError) return { seatsUnavailable: error.details };
+          throw error;
         });
+  if (contactRequest.seatsUnavailable) return { error: "SEATS_UNAVAILABLE", details: contactRequest.seatsUnavailable };
 
   await announceNewContactRequest(contactRequest, { documentCount: files.length, req, customerId: req.customer?.id });
   // Egypt: "book my flight through Nasaem" opens the linked booking inquiry.
@@ -576,6 +583,7 @@ const CONTACT_REQUEST_CASE_INCLUDE = {
   // Umrah guarantors (several per request, up to seven pilgrims each).
   guarantors: { orderBy: { sortOrder: "asc" } },
   refunds: { orderBy: { createdAt: "asc" } },
+  umrahTravelPlan: true,
   // Selected fields only — staff need the human-readable name/category
   // for a Service Intake submission, not the full catalog row.
   serviceRef: { select: { id: true, name: true, category: true, features: true } },
@@ -990,6 +998,10 @@ export async function updateContactRequestStatus(id, { status, outcome, outcomeN
           : { status, outcome: null, outcomeNote: null, closedAt: null },
     });
     const reopened = existing.status === "CLOSED" && updated.status !== "CLOSED";
+    // A cancelled/rejected flight or sea request gives its seats back. A
+    // reopened one does not take them again automatically (staff re-check).
+    const seatsReleased = status === "CLOSED" && (outcome === "CANCELLED" || outcome === "REJECTED")
+      ? await releasePackageSeats(tx, id) : 0;
     // Egypt travel reminders: a closed request gets none; a reopened one is
     // scheduled again from its travel date.
     if (existing.status !== updated.status) await syncTravelReminders(tx, { ...existing, ...updated });
@@ -999,7 +1011,7 @@ export async function updateContactRequestStatus(id, { status, outcome, outcomeN
       entityId: id,
       organizationId: existing.organizationId,
       oldValue: { status: existing.status, outcome: existing.outcome, outcomeNote: existing.outcomeNote },
-      newValue: { status: updated.status, outcome: updated.outcome, outcomeNote: updated.outcomeNote, ...(reopened ? { reason } : {}) },
+      newValue: { status: updated.status, outcome: updated.outcome, outcomeNote: updated.outcomeNote, ...(reopened ? { reason } : {}), ...(seatsReleased ? { seatsReleased } : {}) },
     });
     return { existing, updated };
   });

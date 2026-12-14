@@ -34,7 +34,9 @@ describe("service intake — public catalog", () => {
       "category",
       "code",
       "currency",
+      "departureDate",
       "description",
+      "durationDays",
       "features",
       "fxRateToSdg",
       "heroImageKey",
@@ -50,6 +52,12 @@ describe("service intake — public catalog", () => {
       "priceUnit",
       "pricingMode",
       "processingTime",
+      "returnDate",
+      // Package facts (umrah PR-5): public on purpose — dates, duration, terms,
+      // and seats (total/reserved) so the card shows seats left.
+      "seatsReserved",
+      "seatsTotal",
+      "terms",
       "updatedAt",
     ]);
     // Explicit pricing configuration (fixed price vs agency quote), never

@@ -133,6 +133,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       travelers: { orderBy: { sortOrder: "asc" } },
       guarantors: { orderBy: { sortOrder: "asc" } },
       refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+      umrahTravelPlan: true,
       serviceRef: { select: { id: true, name: true, category: true, features: true } },
       visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
       // For the completion policy only (Egypt travel tasks); not sent to the customer.

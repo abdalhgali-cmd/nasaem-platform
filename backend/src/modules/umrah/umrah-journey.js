@@ -3,6 +3,7 @@ import { refundState, umrahLifecycleStage } from "./umrah-lifecycle.js";
 import { evaluateUmrahDelivery, isUmrahRequest, umrahTicketBooking } from "./umrah-delivery.js";
 import { umrahObligations } from "./umrah-packages.js";
 import { visaCountText } from "./umrah-visa-count.js";
+import { travelPlanApplies, travelPlanView } from "./umrah-travel-plan.js";
 
 // «رحلتي إلى الحرمين»: everything the customer's Umrah screen shows, derived
 // on the server from the same facts as the progress steps (request-progress.js),
@@ -127,5 +128,7 @@ export function umrahJourney(request, progress) {
     // The 13-stage lifecycle (umrah-lifecycle.js), derived from the same facts.
     lifecycle: umrahLifecycleStage(request),
     ...(request.refunds?.length ? { refund: refundState(request) } : {}),
+    // Flight/sea only: the trip the agency arranged (null until staff add it).
+    ...(travelPlanApplies(request) ? { travelPlan: travelPlanView(request.umrahTravelPlan) } : {}),
   };
 }

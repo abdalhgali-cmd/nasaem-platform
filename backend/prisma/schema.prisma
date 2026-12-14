@@ -555,6 +555,17 @@ model Service {
   pricingMode                String   @default("QUOTE")
   priceUnit                  String   @default("PER_REQUEST")
   paymentAfterDocumentReview Boolean  @default(false)
+  // Umrah packages (owner brief 2026-12-13, phases 1 and 8): the trip's
+  // length, dates and terms shown on the package, and its seats. A flight/sea
+  // request reserves one seat per pilgrim at submission, under a conditional
+  // update, so a package is never oversold; a cancelled/rejected request
+  // gives its seats back. seatsTotal null = no seat limit.
+  durationDays               Int?
+  departureDate              DateTime?
+  returnDate                 DateTime?
+  terms                      String?
+  seatsTotal                 Int?
+  seatsReserved              Int      @default(0)
   createdAt                  DateTime @default(now())
   updatedAt                  DateTime @updatedAt
 
@@ -1421,6 +1432,9 @@ model ContactRequest {
   travelers              Traveler[]
   guarantors             UmrahGuarantor[]
   refunds                ContactRequestRefund[]
+  umrahTravelPlan        UmrahTravelPlan?
+  // Seats this request holds on its package (flight/sea); 0 once released.
+  seatsHeld              Int                     @default(0)
   providerSubmissions    ProviderSubmission[]
   tasks                  CaseTask[]
   notes                  CaseNote[]
@@ -2217,4 +2231,28 @@ model ContactRequestRefund {
   contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
 
   @@index([contactRequestId])
+}
+
+// The trip details staff record for a flight/sea Umrah request (owner brief
+// 2026-12-13, phase 8). Never for a visa-only package. Shown to the customer.
+model UmrahTravelPlan {
+  id               String    @id @default(cuid())
+  contactRequestId String    @unique
+  carrier          String?
+  tripNumber       String?
+  departureCity    String?
+  departurePlace   String?
+  departureAt      DateTime?
+  returnAt         DateTime?
+  makkahHotel      String?
+  madinahHotel     String?
+  transport        String?
+  meetingPoint     String?
+  instructions     String?
+  contactNumbers   String?
+  updatedByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
 }

@@ -24,6 +24,12 @@ type PackageService = {
   processingTime?: string | null;
   features?: string[] | null;
   imageKey?: string | null;
+  durationDays?: number | null;
+  departureDate?: string | null;
+  returnDate?: string | null;
+  terms?: string | null;
+  seatsTotal?: number | null;
+  seatsReserved?: number;
 } & Partial<PricingFields>;
 
 type PackageForm = PricingFields & {
@@ -40,6 +46,11 @@ type PackageForm = PricingFields & {
   kind: "" | UmrahPackageKind;
   included: string;
   excluded: string;
+  durationDays: string;
+  departureDate: string;
+  returnDate: string;
+  terms: string;
+  seatsTotal: string;
   active: boolean;
 };
 
@@ -57,6 +68,11 @@ const empty: PackageForm = {
   kind: "",
   included: "",
   excluded: "",
+  durationDays: "",
+  departureDate: "",
+  returnDate: "",
+  terms: "",
+  seatsTotal: "",
   active: true,
   ...emptyPricing,
 };
@@ -84,6 +100,11 @@ function formFromPackage(item: PackageService): PackageForm {
     kind: umrahPackageDetails(item.features).kind ?? "",
     included: splitFeatures(item.features, "INCLUDED"),
     excluded: splitFeatures(item.features, "EXCLUDED"),
+    durationDays: item.durationDays ? String(item.durationDays) : "",
+    departureDate: item.departureDate ? item.departureDate.slice(0, 10) : "",
+    returnDate: item.returnDate ? item.returnDate.slice(0, 10) : "",
+    terms: item.terms ?? "",
+    seatsTotal: item.seatsTotal === null || item.seatsTotal === undefined ? "" : String(item.seatsTotal),
     active: item.active,
     ...pricingFrom(item),
   };
@@ -161,6 +182,13 @@ export function UmrahPackageManager() {
         pricingMode: form.pricingMode,
         priceUnit: form.priceUnit,
         paymentAfterDocumentReview: form.paymentAfterDocumentReview,
+        // Package facts (dates, duration, terms, seats). Empty = not set; no
+        // seat count = unlimited.
+        durationDays: form.durationDays ? Number(form.durationDays) : null,
+        departureDate: form.departureDate || null,
+        returnDate: form.returnDate || null,
+        terms: form.terms || null,
+        seatsTotal: form.seatsTotal === "" ? null : Number(form.seatsTotal),
       });
       const payload = editingId
         ? await adminRequest<{ data: PackageService }>(`/services/${editingId}`, { method: "PATCH", body })
@@ -230,10 +258,15 @@ export function UmrahPackageManager() {
       <label className="text-sm font-bold">عدد الليالي<input value={form.nights} onChange={(e) => setForm({ ...form, nights: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
       <label className="text-sm font-bold">النقل<input value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
       <label className="text-sm font-bold">التأشيرة<input value={form.visa} onChange={(e) => setForm({ ...form, visa: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
+      <label className="text-sm font-bold">عدد الأيام<input data-testid="umrah-package-duration-days" type="number" min="1" max="120" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
+      <label className="text-sm font-bold">تاريخ المغادرة<input data-testid="umrah-package-departure" type="date" value={form.departureDate} onChange={(e) => setForm({ ...form, departureDate: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" dir="ltr" /></label>
+      <label className="text-sm font-bold">تاريخ العودة<input data-testid="umrah-package-return" type="date" value={form.returnDate} onChange={(e) => setForm({ ...form, returnDate: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" dir="ltr" /></label>
+      <label className="text-sm font-bold">عدد المقاعد<input data-testid="umrah-package-seats" type="number" min="0" placeholder="بلا حد" value={form.seatsTotal} onChange={(e) => setForm({ ...form, seatsTotal: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /><span className="mt-1 block text-xs font-normal text-muted-foreground">لباقات الطيران والبحر: مقعد لكل معتمر عند الإرسال. اتركه فارغًا لعدم التحديد.</span></label>
       <label className="text-sm font-bold">العملة<select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal"><option value="SAR">SAR</option><option value="USD">USD</option><option value="AED">AED</option><option value="EUR">EUR</option></select></label>
       <PricingModeFields value={pricingFrom(form)} onChange={(next) => setForm({ ...form, ...next })} />
       <label className="flex items-center gap-2 self-end text-sm font-bold"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />ظاهرة للعملاء</label>
       <label className="sm:col-span-2 lg:col-span-3 text-sm font-bold">الوصف<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="mt-2 min-h-20 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
+      <label className="sm:col-span-2 lg:col-span-3 text-sm font-bold">شروط الباقة<textarea data-testid="umrah-package-terms" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} className="mt-2 min-h-20 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
       <label className="text-sm font-bold">الخدمات المشمولة<textarea placeholder="سطر لكل خدمة" value={form.included} onChange={(e) => setForm({ ...form, included: e.target.value })} className="mt-2 min-h-24 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
       <label className="text-sm font-bold">الخدمات غير المشمولة<textarea placeholder="سطر لكل خدمة" value={form.excluded} onChange={(e) => setForm({ ...form, excluded: e.target.value })} className="mt-2 min-h-24 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
       <div className="flex items-end gap-2"><Button type="submit" disabled={working}>{working ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{editingId ? "حفظ التعديلات" : "حفظ الباقة"}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>إلغاء</Button> : null}</div>
@@ -241,7 +274,7 @@ export function UmrahPackageManager() {
     <div className="grid gap-3 md:grid-cols-2">
       {loading ? <p className="py-8 text-center text-muted-foreground">جاري التحميل...</p> : null}
       {!loading && packages.length === 0 ? <p className="py-8 text-center text-muted-foreground">لا توجد باقات بعد.</p> : null}
-      {packages.map((item, index) => <div key={item.id} className="rounded-2xl border border-border p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-black">{item.name}</p><p className="font-mono text-xs text-muted-foreground" dir="ltr">{item.code}</p></div><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">{Number(item.basePrice).toLocaleString("en-US")} {item.currency}</span></div>{item.imageKey && assetUrl(item.imageKey) ? <img src={assetUrl(item.imageKey)!} alt={item.name} className="mt-3 h-28 w-full rounded-xl object-cover" /> : null}<p className="mt-3 text-sm text-muted-foreground">{item.description || "بدون وصف"}</p><div className="mt-4 flex flex-wrap items-center gap-2"><span className={`rounded-full px-3 py-1 text-xs font-bold ${item.active ? "bg-emerald-500/10 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{item.active ? "نشطة" : "غير نشطة"}</span><Button type="button" size="sm" variant="outline" onClick={() => startEdit(item)}><Edit3 className="size-3" />تعديل</Button><label className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-bold text-primary hover:bg-primary/10"><ImagePlus className="size-3" />صورة<input type="file" accept="image/*" className="sr-only" disabled={working} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadImage(item, file); e.currentTarget.value = ""; }} /></label><Button type="button" size="sm" variant="ghost" disabled={working || index === 0} aria-label={`رفع ${item.name}`} onClick={() => void move(item, -1)}><ArrowUp className="size-3" /></Button><Button type="button" size="sm" variant="ghost" disabled={working || index === packages.length - 1} aria-label={`خفض ${item.name}`} onClick={() => void move(item, 1)}><ArrowDown className="size-3" /></Button></div></div>)}
+      {packages.map((item, index) => <div key={item.id} className="rounded-2xl border border-border p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-black">{item.name}</p><p className="font-mono text-xs text-muted-foreground" dir="ltr">{item.code}</p></div><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">{Number(item.basePrice).toLocaleString("en-US")} {item.currency}</span></div>{item.imageKey && assetUrl(item.imageKey) ? <img src={assetUrl(item.imageKey)!} alt={item.name} className="mt-3 h-28 w-full rounded-xl object-cover" /> : null}<p className="mt-3 text-sm text-muted-foreground">{item.description || "بدون وصف"}</p><div className="mt-4 flex flex-wrap items-center gap-2">{item.seatsTotal !== null && item.seatsTotal !== undefined ? <span data-testid="umrah-package-seats-left" className="rounded-full bg-amber-500/10 px-3 py-1 text-xs font-bold text-amber-700">المقاعد: {Math.max(item.seatsTotal - (item.seatsReserved ?? 0), 0)} متبقية من {item.seatsTotal}</span> : null}<span className={`rounded-full px-3 py-1 text-xs font-bold ${item.active ? "bg-emerald-500/10 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{item.active ? "نشطة" : "غير نشطة"}</span><Button type="button" size="sm" variant="outline" onClick={() => startEdit(item)}><Edit3 className="size-3" />تعديل</Button><label className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-bold text-primary hover:bg-primary/10"><ImagePlus className="size-3" />صورة<input type="file" accept="image/*" className="sr-only" disabled={working} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadImage(item, file); e.currentTarget.value = ""; }} /></label><Button type="button" size="sm" variant="ghost" disabled={working || index === 0} aria-label={`رفع ${item.name}`} onClick={() => void move(item, -1)}><ArrowUp className="size-3" /></Button><Button type="button" size="sm" variant="ghost" disabled={working || index === packages.length - 1} aria-label={`خفض ${item.name}`} onClick={() => void move(item, 1)}><ArrowDown className="size-3" /></Button></div></div>)}
     </div>
   </section>;
 }

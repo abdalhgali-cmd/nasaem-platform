@@ -115,3 +115,16 @@ test("the Umrah screen offers only the three approved package types", async () =
   assert.equal(isApprovedUmrahPackage({ category: "UMRAH_PACKAGE", code: "SVC-UMRAH-GROUP", features: [] }), false, "an older package without a type");
   assert.equal(isApprovedUmrahPackage({ category: "family", features: ["KIND: AIR"] }), false);
 });
+
+test("travel plan: shown for flight/sea (escaped), a placeholder until added, nothing for visa-only", () => {
+  const plan = { carrier: "طيران <تجربة>", tripNumber: "TS 1", departureCity: null, departurePlace: null, departureAt: "2027-02-01T08:00:00.000Z", returnAt: null,
+    makkahHotel: "فندق مكة", madinahHotel: null, transport: null, meetingPoint: "مكتب الوكالة", instructions: "احضر مبكرًا", contactNumbers: "+249 1" };
+  const html = umrahJourneyHtml(journey({ travelPlan: plan }), esc, icon);
+  assert.match(html, /id="umrahTravelPlan"/);
+  assert.match(html, /طيران &lt;تجربة&gt;/);
+  assert.match(html, /فندق مكة/);
+  assert.match(html, /احضر مبكرًا/);
+  assert.doesNotMatch(html, /فندق المدينة/, "empty rows are left out");
+  assert.match(umrahJourneyHtml(journey({ travelPlan: null }), esc, icon), /ستضيف الوكالة تفاصيل الرحلة/);
+  assert.doesNotMatch(umrahJourneyHtml(journey({ packageKind: "VISA_ONLY" }), esc, icon), /umrahTravelPlan/);
+});

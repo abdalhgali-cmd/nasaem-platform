@@ -78,6 +78,7 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   FILE_TOO_LARGE: "One of the uploaded files exceeds the maximum size allowed for its requirement",
   MAX_FILES_REACHED: "Too many files were uploaded for one of the requirements",
   FEATURE_DISABLED: "This service is currently unavailable",
+  SEATS_UNAVAILABLE: "لا توجد مقاعد كافية متبقية في هذه الباقة",
   // Smart Case Operations — Release A.
   TRAVELER_NOT_FOUND: "One of the uploaded documents references a traveler that wasn't submitted",
   SUBMISSION_KEY_CONFLICT: "تعذر إكمال الإرسال، يرجى المحاولة مرة أخرى",
@@ -125,7 +126,7 @@ export async function storeContactRequest(req, res, next) {
       });
     }
     if (contactRequest?.error) {
-      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : contactRequest.error === "SUBMISSION_KEY_CONFLICT" || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" ? 409 : 400;
+      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : contactRequest.error === "SUBMISSION_KEY_CONFLICT" || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" || contactRequest.error === "SEATS_UNAVAILABLE" ? 409 : 400;
       return res.status(status).json({
         success: false,
         message: UPLOAD_REQUIREMENT_ERROR_MESSAGES[contactRequest.error] || "Validation failed",
