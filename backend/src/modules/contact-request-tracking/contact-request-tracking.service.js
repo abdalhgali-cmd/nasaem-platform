@@ -20,7 +20,7 @@ import { ACTIONS, allowedActions, checkAction, paymentLockReasons, publishedDeli
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { egyptOverview, isApprovalIssued } from "../egypt-clearance/egypt-approval-rules.js";
 import { loadSettlementAccounts, payableOf, resolveSettlement, settlementOptions } from "../payment-settlement/payment-settlement.service.js";
-import { findDuplicateReferences, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
+import { classifyTransferReference, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "./customer-checklist.js";
 
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -269,7 +269,10 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
         refuseWith({ status: 400, code: "TRANSFER_REFERENCE_INVALID", message: "الرقم المرجعي للتحويل غير صحيح. أدخله كما يظهر في إشعار البنك (أحرف وأرقام، 4 إلى 40)." });
       }
       const settlementAccountId = resolved.settlement?.accountId ?? null;
-      const duplicates = await findDuplicateReferences(tx, { contactRequestId, settlementAccountId, transferReference });
+      // Exact (same account) and ambiguous (another account or service) matches
+      // are both flagged to the accountant; confirmation applies the rules.
+      const matches = await classifyTransferReference(tx, { contactRequestId, organizationId: request.organizationId, settlementAccountId, transferReference });
+      const duplicates = [...matches.exact, ...matches.ambiguous];
       const document = await tx.contactRequestDocument.create({
         data: {
           contactRequestId,
@@ -296,7 +299,7 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
         newValue: {
           paymentStatus: "UNDER_REVIEW", documentId: document.id, amount: request.invoice ? String(request.invoice.amount) : null, currency: request.invoice?.currency ?? null, settlement: resolved.settlement,
           transferReference: transferReference ?? null,
-          ...(duplicates.length ? { duplicateReferenceOf: duplicates.map((d) => d.contactRequestId) } : {}),
+          ...(duplicates.length ? { duplicateReferenceOf: duplicates.map((d) => d.contactRequestId || `payment:${d.paymentId}`) } : {}),
         },
       });
       return { document, request, duplicates };

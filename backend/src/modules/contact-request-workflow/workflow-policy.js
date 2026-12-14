@@ -270,7 +270,20 @@ export function evaluateDelivery(request) {
 export function executionBlockers(request) {
   if (isClosed(request)) return [{ code: "REQUEST_CLOSED", message: CLOSED_MESSAGE }];
   if (request.executionStartedAt) return [{ code: "ALREADY_STARTED", message: "تم تسجيل بدء التنفيذ لهذا الطلب مسبقًا." }];
-  return [...evaluatePayment(request).reasons, ...evaluateReadiness(request).reasons];
+  return [...evaluatePayment(request).reasons, ...umrahFullPaymentReasons(request), ...evaluateReadiness(request).reasons];
+}
+
+// Umrah (owner review 2026-12-14): full payment before execution, for every
+// package. The payment is confirmed in full (there is no partial
+// confirmation); a refund recorded before execution starts means the request
+// is no longer fully paid, so execution waits until the payment is settled
+// again. A refund after execution has started does not touch what is done.
+function umrahFullPaymentReasons(request) {
+  if (!isUmrahRequest(request) || request.paymentStatus !== "CONFIRMED") return [];
+  const refunded = (request.refunds || []).reduce((sum, refund) => sum + Number(refund.amount || 0), 0);
+  return refunded > 0
+    ? [{ code: "PAYMENT_NOT_FULL", message: "سُجّل استرداد على هذا الطلب؛ لا يبدأ تنفيذ العمرة إلا بعد سداد كامل المبلغ." }]
+    : [];
 }
 
 // What a request is. Recorded at submission (requestKind); never inferred

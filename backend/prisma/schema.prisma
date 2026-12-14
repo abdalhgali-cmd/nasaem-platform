@@ -566,6 +566,7 @@ model Service {
   departureDate              DateTime?
   returnDate                 DateTime?
   terms                      String?
+  // Unused since 2026-12-14 (owner: no automatic seat holds); kept, not dropped.
   seatsTotal                 Int?
   seatsReserved              Int      @default(0)
   createdAt                  DateTime @default(now())
@@ -1537,6 +1538,7 @@ model UmrahGuarantor {
 
   @@unique([contactRequestId, iqamaNumber])
   @@index([contactRequestId])
+  @@index([organizationId, iqamaNumber])
 }
 
 enum UmrahVisaState {

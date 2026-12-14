@@ -133,6 +133,10 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
   // may still confirm, with a written reason (the server checks the role).
   const [duplicateReference, setDuplicateReference] = React.useState(false);
   const [overrideReason, setOverrideReason] = React.useState("");
+  // The same reference on another account / in another service: the
+  // confirmer writes what the bank statement shows (any finance role).
+  const [referenceReview, setReferenceReview] = React.useState(false);
+  const [reviewNote, setReviewNote] = React.useState("");
   const [pendingPublish, setPendingPublish] = React.useState<PendingPublish | null>(null);
   const deliverableForm = React.useRef<HTMLFormElement | null>(null);
   // The confirmation on screen now; a late preview response checks it.
@@ -168,6 +172,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر تنفيذ العملية");
       setDuplicateReference((err as { code?: string })?.code === "DUPLICATE_TRANSFER_REFERENCE");
+      setReferenceReview((err as { code?: string })?.code === "TRANSFER_REFERENCE_NEEDS_REVIEW");
     } finally {
       await load();
       setBusy(false);
@@ -278,6 +283,17 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
               if (!hasReceipt && reason.length < 5) return setError("اكتب سبب تأكيد الدفع بدون إيصال (5 أحرف على الأقل).");
               void run(() => postJson(`${base}/confirm-payment`, hasReceipt ? {} : { reason }), "تم قبول الدفع.");
             }}>قبول الدفع</Button>
+            {referenceReview ? (
+              <div className="flex w-full flex-wrap items-end gap-2 rounded-lg border border-amber-500/60 bg-amber-50 p-2 dark:bg-amber-950/30" data-testid="reference-review">
+                <label className="flex flex-col text-xs font-bold text-amber-900 dark:text-amber-200">
+                  ظهر الرقم المرجعي في عملية أخرى (حساب آخر أو خدمة أخرى). ماذا يُظهر كشف الحساب البنكي؟ (يُسجَّل)
+                  <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} className="mt-1 h-9 w-72 rounded-lg border bg-background px-2 text-sm font-normal text-foreground" data-testid="reference-review-note" />
+                </label>
+                <Button type="button" size="sm" variant="outline" disabled={busy || reviewNote.trim().length < 5} onClick={() => {
+                  void run(() => postJson(`${base}/confirm-payment`, { referenceReviewNote: reviewNote.trim() }), "تم قبول الدفع بعد المراجعة، وسُجّلت الملاحظة.");
+                }}>تأكيد بعد مراجعة الكشف</Button>
+              </div>
+            ) : null}
             {duplicateReference ? (
               <div className="flex w-full flex-wrap items-end gap-2 rounded-lg border border-amber-500/60 bg-amber-50 p-2 dark:bg-amber-950/30" data-testid="duplicate-reference-override">
                 <label className="flex flex-col text-xs font-bold text-amber-900 dark:text-amber-200">

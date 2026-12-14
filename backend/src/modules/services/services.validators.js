@@ -24,12 +24,11 @@ export const createServiceSchema = z.object({
   motionEnabled: z.coerce.boolean().optional(),
   features: featuresSchema,
   processingTime: z.string().trim().max(100).optional().nullable(),
-  // Umrah package details and seats (services.service.js packageDetails).
+  // Umrah package details (services.service.js packageDetails); no seats.
   durationDays: z.coerce.number().int().min(1).max(120).optional().nullable(),
   departureDate: dayField,
   returnDate: dayField,
   terms: z.string().trim().max(2000).optional().nullable(),
-  seatsTotal: z.union([z.coerce.number().int().min(0).max(100000), z.null()]).optional(),
 });
 
 // PATCH must not apply creation defaults to omitted fields (Zod 4).

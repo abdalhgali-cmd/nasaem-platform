@@ -12,8 +12,8 @@ import { validateUmrahPassports } from "../requirements/umrah-passport.js";
 import { validateServiceIntakeProfile } from "../requirements/service-intake-profiles.js";
 import { isUmrahServiceCategory } from "../requirements/umrah-guarantor.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, resolveEgyptRoute } from "../egypt-clearance/egypt-clearance-variants.js";
-import { buildUmrahPackageSnapshot, holdSeatsOrThrow, resolveUmrahContacts, resolveUmrahTravel, SeatsUnavailableError } from "../umrah/umrah-packages.js";
-import { attachGuarantorsAtSubmission, submissionGuarantors } from "../umrah/umrah-guarantors.js";
+import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
+import { attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { announceNewContactRequest } from "../contact-requests/contact-requests.service.js";
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
 import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
@@ -519,7 +519,6 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
 
     // Umrah guarantors and the pilgrims' links (before the files are moved).
     const guarantorIds = umrahGuarantors ? await attachGuarantorsAtSubmission(tx, created, umrahGuarantors, created.travelers) : [];
-    await holdSeatsOrThrow(tx, created, umrahPackage);
 
     for (const document of draft.documents) {
       // A ref is the traveler's index in the submitted list (unnamed ones
@@ -552,11 +551,11 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   }).catch((error) => {
     if (error instanceof DraftAlreadySubmitted) return null;
     if (error instanceof DraftChanged) return "CHANGED";
-    if (error instanceof SeatsUnavailableError) return { seatsUnavailable: error.details };
+    if (error instanceof GuarantorLimitError) return { guarantorLimit: error.details };
     throw error;
   });
   if (contactRequest === "CHANGED") return { error: "DRAFT_CHANGED" };
-  if (contactRequest?.seatsUnavailable) return { error: "SEATS_UNAVAILABLE", details: contactRequest.seatsUnavailable };
+  if (contactRequest?.guarantorLimit) return { error: "GUARANTOR_PILGRIM_LIMIT_ACROSS", details: contactRequest.guarantorLimit };
   if (!contactRequest) return { error: "ALREADY_SUBMITTED" };
 
   await announceNewContactRequest(contactRequest, { documentCount: draft.documents.length, customerId: contactRequest.customerId || null });

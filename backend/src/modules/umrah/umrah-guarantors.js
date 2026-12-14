@@ -198,6 +198,8 @@ export async function replaceGuarantors(db, contactRequestId, input, { actor = n
     }
     const checked = validateGuarantors(input.guarantors, travelers, { now });
     if (checked.error) return checked;
+    const over = await checkGuarantorLoad(tx, { organizationId: request.organizationId, contactRequestId, loads: loadsOf(checked.guarantors, checked.assignment) });
+    if (over) return { error: "GUARANTOR_PILGRIM_LIMIT_ACROSS", details: over };
 
     // Free the iqama numbers first so a swap between two guarantors does not
     // trip the unique index mid-update.
@@ -236,6 +238,57 @@ export async function replaceGuarantors(db, contactRequestId, input, { actor = n
   });
 }
 
+// ---- The seven-pilgrim limit across requests (owner review 2026-12-14)
+//
+// A guarantor (one iqama number) covers at most seven pilgrims across all of
+// the organization's open (not closed) requests, not only within one request.
+// Each check takes a transaction-scoped advisory lock per iqama number (in a
+// fixed order, so two requests sharing guarantors cannot deadlock): two
+// simultaneous submissions for the same guarantor are counted one after the
+// other, and the second sees the first's pilgrims. Guarantors without an
+// iqama number (older requests) cannot be matched and are not counted.
+
+export class GuarantorLimitError extends Error {
+  constructor(details) { super("GUARANTOR_PILGRIM_LIMIT_ACROSS"); this.details = details; }
+}
+
+/**
+ * `loads`: [{ iqamaNumber, pilgrims }] this request would put on each guarantor.
+ * Returns null when every guarantor stays within the limit, otherwise the
+ * first problem { iqama (masked), otherRequests, adding, max }.
+ */
+export async function checkGuarantorLoad(tx, { organizationId, contactRequestId = null, loads }) {
+  const byIqama = new Map();
+  for (const load of loads || []) {
+    if (!load?.iqamaNumber || !load.pilgrims) continue;
+    byIqama.set(load.iqamaNumber, (byIqama.get(load.iqamaNumber) || 0) + load.pilgrims);
+  }
+  const iqamas = [...byIqama.keys()].sort();
+  for (const iqama of iqamas) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`umrah-guarantor:${organizationId}:${iqama}`}, 0))`;
+  }
+  for (const iqama of iqamas) {
+    const otherRequests = await tx.traveler.count({
+      where: {
+        guarantor: { organizationId, iqamaNumber: iqama },
+        ...(contactRequestId ? { contactRequestId: { not: contactRequestId } } : {}),
+        contactRequest: { status: { not: "CLOSED" } },
+      },
+    });
+    const adding = byIqama.get(iqama);
+    if (otherRequests + adding > MAX_PILGRIMS_PER_GUARANTOR) {
+      return { iqama: maskIqama(iqama), otherRequests, adding, max: MAX_PILGRIMS_PER_GUARANTOR };
+    }
+  }
+  return null;
+}
+
+function loadsOf(guarantors, assignment) {
+  const counts = new Array(guarantors.length).fill(0);
+  for (const index of assignment || []) if (index !== undefined && index !== null && counts[index] !== undefined) counts[index] += 1;
+  return guarantors.map((g, i) => ({ iqamaNumber: g.iqamaNumber || null, pilgrims: counts[i] }));
+}
+
 /**
  * At submission (direct or from a draft), inside the request's creation
  * transaction: creates the validated guarantors, links each created pilgrim
@@ -243,6 +296,9 @@ export async function replaceGuarantors(db, contactRequestId, input, { actor = n
  * `fileGuarantorIndex(documentId)` gives a file's guarantor index or null.
  */
 export async function attachGuarantorsAtSubmission(tx, request, { guarantors, assignment }, createdTravelers, documents = [], fileGuarantorIndex = () => null) {
+  // Across the organization's open requests (throws: the whole submission rolls back).
+  const over = await checkGuarantorLoad(tx, { organizationId: request.organizationId, contactRequestId: request.id, loads: loadsOf(guarantors, assignment) });
+  if (over) throw new GuarantorLimitError(over);
   const ids = [];
   for (const g of guarantors) {
     const row = await tx.umrahGuarantor.create({
@@ -279,6 +335,7 @@ export const GUARANTOR_ERROR_MESSAGES = Object.freeze({
   GUARANTOR_REQUIRED: "أضف ضامنًا واحدًا على الأقل لطلب العمرة.",
   GUARANTOR_LIMIT_EXCEEDED: `عدد الضامنين أكبر من المسموح (${MAX_GUARANTORS}).`,
   GUARANTOR_PILGRIM_LIMIT: `لا يمكن ربط أكثر من ${MAX_PILGRIMS_PER_GUARANTOR} معتمرين بضامن واحد. أضف ضامنًا آخر أو انقل بعض المعتمرين إليه.`,
+  GUARANTOR_PILGRIM_LIMIT_ACROSS: `هذا الضامن مرتبط بمعتمرين في طلبات أخرى مفتوحة، ولا يمكن أن يتجاوز مجموعهم ${MAX_PILGRIMS_PER_GUARANTOR}. أضف ضامنًا آخر.`,
   GUARANTOR_NOT_SELECTED: "اختر الضامن لكل معتمر.",
   GUARANTOR_NOT_FOUND: "الضامن المختار لا يتبع هذا الطلب.",
   GUARANTOR_PHONE_INVALID: "رقم هاتف الضامن غير صحيح.",

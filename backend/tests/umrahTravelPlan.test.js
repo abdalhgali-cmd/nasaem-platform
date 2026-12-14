@@ -1,7 +1,6 @@
 // Umrah flight/sea packages (owner brief 2026-12-13, phases 1 and 8): package
-// dates, duration, terms and seats; a submission holds one seat per pilgrim and
-// the last seat goes to exactly one of two simultaneous submissions; a
-// cancelled request gives its seats back; staff record the trip (carrier,
+// dates, duration and terms; no seat counter (owner decision 2026-12-14:
+// requests are never held or refused on seats); staff record the trip (carrier,
 // hotels, meeting point …) for flight/sea requests only, and the customer sees
 // it in «رحلتي إلى الحرمين». Synthetic data only.
 import "./env.js";
@@ -52,64 +51,41 @@ async function submit(service, pilgrims, agent) {
   return req.attach("documents", PDF(), { filename: "res.pdf", contentType: "application/pdf" });
 }
 
-const reserved = async (service) => (await prisma.service.findUnique({ where: { id: service.id }, select: { seatsReserved: true } })).seatsReserved;
-
 describe("package details", () => {
-  test("dates, duration, terms and seats are stored and public; a return before departure or seats below the reserved ones are refused", async () => {
+  test("dates, duration and terms are stored and public; a return before departure is refused", async () => {
     const bad = await createPackage("AIR", { departureDate: inDays(40), returnDate: inDays(30) });
     assert.equal(bad.status, 400);
     assert.equal(bad.body.code, "INVALID_PACKAGE_DETAILS");
 
-    const created = await createPackage("AIR", { departureDate: inDays(30), returnDate: inDays(44), durationDays: 14, terms: "TEST شروط الباقة", seatsTotal: 2 });
+    const created = await createPackage("AIR", { departureDate: inDays(30), returnDate: inDays(44), durationDays: 14, terms: "TEST شروط الباقة" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const service = created.body.data;
-    assert.equal(service.seatsTotal, 2);
     assert.equal(service.durationDays, 14);
-
-    const { agent } = await registerCustomer();
-    assert.equal((await submit(service, 2, agent)).status, 201);
-    const lowered = await admin.patch(`/api/services/${service.id}`).send({ seatsTotal: 1 });
-    assert.equal(lowered.status, 400, JSON.stringify(lowered.body));
-    assert.equal(lowered.body.code, "INVALID_PACKAGE_DETAILS");
     const reversed = await admin.patch(`/api/services/${service.id}`).send({ returnDate: inDays(10) });
     assert.equal(reversed.body.code, "INVALID_PACKAGE_DETAILS", "the stored departure date is compared too");
+    // Disabling and re-enabling the package keeps working.
+    assert.equal((await admin.patch(`/api/services/${service.id}`).send({ active: false })).status, 200);
+    assert.equal((await admin.patch(`/api/services/${service.id}`).send({ active: true })).status, 200);
   });
 });
 
-describe("seats", () => {
-  test("one seat per pilgrim; the last seat goes to exactly one of two simultaneous submissions; a cancellation gives the seats back", async () => {
-    const service = (await createPackage("AIR", { seatsTotal: 3 })).body.data;
+describe("no seat counter (owner decision 2026-12-14)", () => {
+  test("a seat count sent by the admin is ignored; requests are never held, deducted or refused on seats", async () => {
+    const created = await createPackage("AIR", { seatsTotal: 1 });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const service = created.body.data;
+    assert.equal(service.seatsTotal ?? null, null, "the sent seat count is not stored");
     const { agent } = await registerCustomer();
-    const first = await submit(service, 2, agent);
-    assert.equal(first.status, 201, JSON.stringify(first.body));
-    assert.equal(await reserved(service), 2);
-    assert.equal((await prisma.contactRequest.findUnique({ where: { id: first.body.data.id } })).seatsHeld, 2);
-
-    const [a, b] = await Promise.all([submit(service, 1, (await registerCustomer()).agent), submit(service, 1, (await registerCustomer()).agent)]);
-    assert.deepEqual([a.status, b.status].sort(), [201, 409], `${a.status} ${b.status}`);
-    const refused = a.status === 409 ? a : b;
-    assert.equal(refused.body.code, "SEATS_UNAVAILABLE");
-    assert.equal(refused.body.details.seatsLeft, 0);
-    assert.equal(await reserved(service), 3, "never oversold");
-
-    const cancelled = await admin.patch(`/api/contact-requests/${first.body.data.id}/status`).send({ status: "CLOSED", outcome: "CANCELLED", outcomeNote: "TEST إلغاء" });
+    const [a, b] = await Promise.all([submit(service, 3, agent), submit(service, 2, (await registerCustomer()).agent)]);
+    assert.deepEqual([a.status, b.status], [201, 201], `${JSON.stringify(a.body)} ${JSON.stringify(b.body)}`);
+    const row = await prisma.service.findUnique({ where: { id: service.id }, select: { seatsTotal: true, seatsReserved: true } });
+    assert.deepEqual(row, { seatsTotal: null, seatsReserved: 0 }, "nothing stored, nothing deducted");
+    const held = await prisma.contactRequest.findMany({ where: { id: { in: [a.body.data.id, b.body.data.id] } }, select: { seatsHeld: true } });
+    assert.deepEqual(held.map((r) => r.seatsHeld), [0, 0]);
+    // Cancelling changes nothing on the package either.
+    const cancelled = await admin.patch(`/api/contact-requests/${a.body.data.id}/status`).send({ status: "CLOSED", outcome: "CANCELLED", outcomeNote: "TEST إلغاء" });
     assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
-    assert.equal(await reserved(service), 1);
-    const audit = await prisma.activityLog.findFirst({ where: { entityId: first.body.data.id, action: "CONTACT_REQUEST_STATUS_CHANGED" }, orderBy: { createdAt: "desc" } });
-    assert.equal(audit.newValue.seatsReleased, 2);
-    assert.equal((await submit(service, 2, agent)).status, 201, "the released seats can be taken again");
-  });
-
-  test("a package without a seat count is unlimited and holds nothing; a visa-only package never holds seats", async () => {
-    const open = (await createPackage("SEA")).body.data;
-    const visaOnly = (await createPackage("VISA_ONLY", { seatsTotal: 1 })).body.data;
-    const { agent } = await registerCustomer();
-    const sea = await submit(open, 3, agent);
-    assert.equal(sea.status, 201, JSON.stringify(sea.body));
-    assert.equal(await reserved(open), 0);
-    const visa = await submit(visaOnly, 2, agent);
-    assert.equal(visa.status, 201, JSON.stringify(visa.body));
-    assert.equal(await reserved(visaOnly), 0);
+    assert.equal((await prisma.service.findUnique({ where: { id: service.id }, select: { seatsReserved: true } })).seatsReserved, 0);
   });
 });
 

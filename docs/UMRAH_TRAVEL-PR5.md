@@ -58,3 +58,13 @@ table. Not applied to any live database.
   refused. `contactRequestIntake.test.js` public-field allowlist extended.
 - Mobile `umrah-journey-view.test.mjs`: travel plan rendered, escaped,
   placeholder, absent for visa-only.
+
+## Update after the owner's review (2026-12-14) — seats removed
+The seat hold described above is **removed** (branch `fix/umrah-review-20261214`):
+no seat is held, deducted or released, and no request is refused on a seat
+count (`SEATS_UNAVAILABLE` no longer exists). The admin form, the public card
+and the app no longer show or accept a seat count. Dates, duration, terms,
+the travel plan (carrier, hotels, meeting point …) and activating /
+deactivating a package are kept. The `Service.seatsTotal/seatsReserved` and
+`ContactRequest.seatsHeld` columns stay in the schema, unused (no destructive
+migration).

@@ -789,3 +789,11 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - VERIFIED (local): mobile unit 185/185, mobile syntax check; Playwright admin-umrah-travel-plan 1/1, mobile-app Umrah 4/5 + service-journeys Umrah 1/1 (the 1 = known local data pollution, line 808, passes in CI); tsc + eslint clean.
 - QA APK: built by CI on this PR (artifact `Nasaem-AlHaramain-release-apk`, QA backend); NOT distributed (publish-qa-link not run).
 - BLOCKED (owner): merge order and approvals, production backup/restore, Meta WhatsApp credentials, Tabby/Tamara, Absher samples, real-device checks.
+
+## Umrah owner review fixes — 2026-12-14
+- Branch `fix/umrah-review-20261214`, stacked on #229. See `docs/UMRAH_REVIEW_FIXES-2026-12-14-ar.md`.
+- Seats: hold/deduct/refuse removed (columns kept unused); dates, travel plan, activate/deactivate kept.
+- Guarantor ≤ 7 pilgrims across the organization's open requests (advisory lock per iqama; direct, draft, edits); migration `20261214160000_guarantor_iqama_index` (additive; NOT applied live).
+- Transfer reference: exact (same account) → admin override; ambiguous (other account / order payment) → written review note; never across organizations. Umrah refund before execution blocks start (PAYMENT_NOT_FULL).
+- APK: PR builds check out the PR head SHA; CI fails unless the APK's API is QA only; BUILD-INFO.txt with the source SHA. Not distributed.
+- VERIFIED (local): backend 1517/1518 (rate limiter: env-only, proven by isolated run), targeted 18+6+4+3+129; mobile 187/187; Playwright web 16/16, app Umrah 5/6 (line 808: polluted local DB, passes twice on a fresh DB); tsc + eslint clean.

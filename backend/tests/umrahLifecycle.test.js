@@ -145,6 +145,26 @@ describe("transitions and refunds (API)", () => {
     assert.equal(await prisma.activityLog.count({ where: { entityId: id, action: "CONTACT_REQUEST_REFUND_RECORDED" } }), 2);
   });
 
+  test("full payment before execution (owner review 2026-12-14): the receipt is the full price; a refund before execution blocks it; the refund audit names who, how much and why", async () => {
+    const id = await paidRequest();
+    const receipt = await prisma.paymentReceipt.findUnique({ where: { contactRequestId: id } });
+    assert.equal(Number(receipt.amount), PRICE, "confirmed at the full accepted total");
+    assert.equal(receipt.currency, "SAR");
+
+    const refunded = await admin.post(`/api/contact-requests/${id}/refunds`).send({ amount: 25, currency: "SAR", reason: "خصم قبل التنفيذ" });
+    assert.equal(refunded.status, 201, JSON.stringify(refunded.body));
+    const audit = await prisma.activityLog.findFirst({ where: { entityId: id, action: "CONTACT_REQUEST_REFUND_RECORDED" }, include: { user: { select: { role: true } } } });
+    assert.equal(audit.user?.role, "ADMIN", "the administrator who recorded it");
+    assert.equal(Number(audit.newValue.amount), 25);
+    assert.equal(audit.newValue.currency, "SAR");
+    assert.match(audit.newValue.reason, /قبل التنفيذ/);
+
+    const blocked = await admin.post(`/api/contact-requests/${id}/start-execution`).send({});
+    assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+    assert.ok(JSON.stringify(blocked.body).includes("PAYMENT_NOT_FULL"), JSON.stringify(blocked.body));
+    assert.equal((await prisma.contactRequest.findUnique({ where: { id } })).executionStartedAt, null);
+  });
+
   test("the request's stage follows its facts on the staff detail", async () => {
     const id = await paidRequest();
     const detail = await stageOf(id);

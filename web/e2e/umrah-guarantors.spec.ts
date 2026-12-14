@@ -36,15 +36,15 @@ test("two guarantors: the 7-per-guarantor limit in the form, one permit each, st
     await page.getByPlaceholder("+249 9XX XXX XXX").fill(`+2499${stamp}`);
     await page.getByTestId("umrah-guarantor-phone").fill("+966 50 111 2222");
     await page.getByTestId("umrah-guarantor-name-0").fill("ضامن أول اختبار");
-    await page.getByTestId("umrah-guarantor-iqama-0").fill("2100000001");
+    await page.getByTestId("umrah-guarantor-iqama-0").fill(`21${stamp}`);
     await page.getByTestId("umrah-guarantor-expiry-0").fill(inAYear());
     await page.getByTestId("umrah-guarantor-add").click();
     await page.getByTestId("umrah-guarantor-name-1").fill("ضامن ثان اختبار");
     // The same iqama number twice is refused in the form.
-    await page.getByTestId("umrah-guarantor-iqama-1").fill("2100000001");
+    await page.getByTestId("umrah-guarantor-iqama-1").fill(`21${stamp}`);
     await page.getByTestId("umrah-guarantor-expiry-1").fill(inAYear());
     await expect(page.getByTestId("umrah-guarantor-error")).toHaveText("رقم الإقامة مكرر لضامنين في نفس الطلب.");
-    await page.getByTestId("umrah-guarantor-iqama-1").fill("2100000002");
+    await page.getByTestId("umrah-guarantor-iqama-1").fill(`22${stamp}`);
     await expect(page.getByTestId("umrah-guarantor-error")).toHaveCount(0);
 
     for (let i = 0; i < 8; i += 1) {
@@ -67,7 +67,7 @@ test("two guarantors: the 7-per-guarantor limit in the form, one permit each, st
     }
     await page.getByRole("button", { name: "التالي" }).click();
 
-    await expect(page.getByTestId("review-guarantor-0")).toContainText("2100000001");
+    await expect(page.getByTestId("review-guarantor-0")).toContainText(`21${stamp}`);
     await expect(page.getByTestId("review-guarantor-0")).toContainText("7 معتمرين");
     await expect(page.getByTestId("review-guarantor-1")).toContainText("1 معتمرين");
     await page.getByTestId("confirm-fixed-total").check();
@@ -78,7 +78,7 @@ test("two guarantors: the 7-per-guarantor limit in the form, one permit each, st
     const requestId = (await response.json()).data.id as string;
 
     const detail = (await (await admin.get(`${BACKEND}/api/contact-requests/${requestId}`)).json()).data;
-    expect(detail.guarantors.map((g: { iqamaNumber: string }) => g.iqamaNumber)).toEqual(["2100000001", "2100000002"]);
+    expect(detail.guarantors.map((g: { iqamaNumber: string }) => g.iqamaNumber)).toEqual([`21${stamp}`, `22${stamp}`]);
     const [first, second] = detail.guarantors as Array<{ id: string }>;
     expect(detail.travelers.filter((t: { guarantorId: string }) => t.guarantorId === first.id)).toHaveLength(7);
     expect(detail.travelers.filter((t: { guarantorId: string }) => t.guarantorId === second.id)).toHaveLength(1);

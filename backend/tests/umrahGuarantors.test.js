@@ -19,7 +19,11 @@ let service;
 let passport;
 let residence;
 
-const IQAMA = (n) => `2${String(n).padStart(9, "0")}`;
+// Unique per run: the seven-pilgrim limit counts a guarantor across all open
+// requests, so a fixed number would accumulate over repeated local runs.
+const RUN = String(Date.now()).slice(-6);
+const IQAMA = (n) => `2${RUN}${String(n).padStart(3, "0")}`;
+const arabicDigits = (value) => value.replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[Number(d)]);
 const inAYear = () => new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10);
 
 before(async () => {
@@ -114,7 +118,7 @@ describe("submission", () => {
   test("two guarantors with 7 pilgrims each: stored with their iqama, pilgrims and residence permits linked to the right one", async () => {
     const guarantors = [
       { fullName: "TEST ضامن أول", phone: "+966 50 000 2222", iqamaNumber: IQAMA(11), iqamaExpiry: inAYear() },
-      { fullName: "TEST ضامن ثان", phone: "+966 50 000 3333", iqamaNumber: "٢٠٠٠٠٠٠٠١٢", iqamaExpiry: inAYear() },
+      { fullName: "TEST ضامن ثان", phone: "+966 50 000 3333", iqamaNumber: arabicDigits(IQAMA(12)), iqamaExpiry: inAYear() },
     ];
     const travelers = names(14).map((fullName, i) => ({ fullName, guarantorIndex: i < 7 ? 0 : 1 }));
     const res = await submission({ travelers, guarantors, guarantorPhone: null });
@@ -307,5 +311,66 @@ describe("draft submission", () => {
     const refused = await request(app).post(`/api/intake-drafts/${token2}/submit`).send({ acceptedTotal: String(PRICE * 8), acceptedCurrency: "SAR", submissionKey: randomUUID(), guarantorPhone: "+966 50 000 7777" });
     assert.equal(refused.status, 400, JSON.stringify(refused.body));
     assert.equal(refused.body.code, "GUARANTOR_PILGRIM_LIMIT");
+  });
+});
+
+describe("the seven-pilgrim limit across open requests (owner review 2026-12-14)", () => {
+  const one = (iqamaNumber) => [{ fullName: "TEST ضامن مشترك", phone: "+966 50 000 7777", iqamaNumber, iqamaExpiry: inAYear() }];
+  const pilgrims = (count) => names(count).map((fullName) => ({ fullName, guarantorIndex: 0 }));
+
+  test("a guarantor already covering 4 pilgrims in another open request can take 3 more, not 4; a closed request frees its pilgrims", async () => {
+    const iqama = IQAMA(201);
+    const first = await submission({ travelers: pilgrims(4), guarantors: one(iqama), guarantorPhone: null });
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    const over = await submission({ travelers: pilgrims(4), guarantors: one(iqama), guarantorPhone: null });
+    assert.equal(over.status, 409, JSON.stringify(over.body));
+    assert.equal(over.body.code, "GUARANTOR_PILGRIM_LIMIT_ACROSS");
+    assert.equal(over.body.details.otherRequests, 4);
+    assert.equal(over.body.details.iqama, "••••••" + iqama.slice(-4), "only the last four digits");
+    const three = await submission({ travelers: pilgrims(3), guarantors: one(iqama), guarantorPhone: null });
+    assert.equal(three.status, 201, JSON.stringify(three.body));
+
+    // Closing the first request frees its four pilgrims.
+    const closed = await admin.patch(`/api/contact-requests/${first.body.data.id}/status`).send({ status: "CLOSED", outcome: "CANCELLED", outcomeNote: "TEST إلغاء" });
+    assert.equal(closed.status, 200, JSON.stringify(closed.body));
+    assert.equal((await submission({ travelers: pilgrims(4), guarantors: one(iqama), guarantorPhone: null })).status, 201);
+  });
+
+  test("two simultaneous requests for the same guarantor: exactly one passes, never more than seven", async () => {
+    const iqama = IQAMA(202);
+    const [a, b] = await Promise.all([
+      submission({ travelers: pilgrims(4), guarantors: one(iqama), guarantorPhone: null }),
+      submission({ travelers: pilgrims(4), guarantors: one(iqama), guarantorPhone: null }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [201, 409], `${a.status} ${b.status}`);
+    const covered = await prisma.traveler.count({ where: { guarantor: { iqamaNumber: iqama }, contactRequest: { status: { not: "CLOSED" } } } });
+    assert.equal(covered, 4);
+  });
+
+  test("a staff edit that moves a request onto a guarantor already full elsewhere is refused", async () => {
+    const full = IQAMA(203);
+    assert.equal((await submission({ travelers: pilgrims(6), guarantors: one(full), guarantorPhone: null })).status, 201);
+    const other = await submission({ travelers: pilgrims(2), guarantors: one(IQAMA(204)), guarantorPhone: null });
+    assert.equal(other.status, 201, JSON.stringify(other.body));
+    const current = await loadRequest(other.body.data.id);
+    const edit = await admin.put(`/api/contact-requests/${other.body.data.id}/umrah/guarantors`).send({
+      guarantors: [{ id: current.guarantors[0].id, fullName: "TEST ضامن مشترك", phone: "+966 50 000 7777", iqamaNumber: full, iqamaExpiry: inAYear() }],
+    });
+    assert.equal(edit.status, 409, JSON.stringify(edit.body));
+    assert.equal(edit.body.code, "GUARANTOR_PILGRIM_LIMIT_ACROSS");
+    assert.equal((await loadRequest(other.body.data.id)).guarantors[0].iqamaNumber, IQAMA(204), "nothing changed");
+  });
+
+  test("another organization's requests are not counted", async () => {
+    const iqama = IQAMA(205);
+    const org = await createOrganization("guarantor-limit");
+    const foreign = await prisma.contactRequest.create({
+      data: { name: "TEST", phone: "+249900000000", message: "TEST", organizationId: org.id,
+        travelers: { create: names(7).map((fullName, i) => ({ fullName, sortOrder: i })) } },
+      include: { travelers: true },
+    });
+    const g = await prisma.umrahGuarantor.create({ data: { contactRequestId: foreign.id, organizationId: org.id, iqamaNumber: iqama, fullName: "TEST" } });
+    await prisma.traveler.updateMany({ where: { contactRequestId: foreign.id }, data: { guarantorId: g.id } });
+    assert.equal((await submission({ travelers: pilgrims(7), guarantors: one(iqama), guarantorPhone: null })).status, 201);
   });
 });

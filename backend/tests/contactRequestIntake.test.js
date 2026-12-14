@@ -53,10 +53,7 @@ describe("service intake — public catalog", () => {
       "pricingMode",
       "processingTime",
       "returnDate",
-      // Package facts (umrah PR-5): public on purpose — dates, duration, terms,
-      // and seats (total/reserved) so the card shows seats left.
-      "seatsReserved",
-      "seatsTotal",
+      // Package facts (umrah PR-5): public on purpose — dates, duration, terms.
       "terms",
       "updatedAt",
     ]);
