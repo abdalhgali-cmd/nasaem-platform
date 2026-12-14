@@ -57,6 +57,12 @@ async function fillData(page: Page, { name, phone, travelers }: { name: string; 
   await page.fill('[name="phone"]', phone);
   // Umrah asks for the guarantor's phone (required).
   if (await page.locator('[name="guarantorPhone"]').count()) await page.fill('[name="guarantorPhone"]', "+966501234567");
+  // …and, per guarantor, the name, iqama number and expiry (synthetic).
+  if (await page.locator('[name="g_name_0"]').count()) {
+    await page.fill('[name="g_name_0"]', "ضامن تجريبي");
+    await page.fill('[name="g_iqama_0"]', `2${String(Date.now()).slice(-9)}`);
+    await page.fill('[name="g_expiry_0"]', `${new Date().getFullYear() + 1}-12-31`);
+  }
   // Egypt land variant: the entry point (the air route has editable defaults).
   if (await page.locator('[name="entryPort"]').count()) await page.fill('[name="entryPort"]', "أرقين");
   await answerAgencyQuestions(page);

@@ -159,3 +159,16 @@ export function validateUmrahContacts({ guarantorPhone, extraContactName, extraC
   if ((name || phone) && !isContactPhone(phone)) messages.push("أدخل رقم هاتف صحيحًا لجهة الاتصال الإضافية أو اترك الحقلين فارغين.");
   return messages;
 }
+
+// Package dates, duration and seats (flight/sea packages; set by the agency).
+// Seats left are what the catalog says now; the seat is held only when the
+// request is sent (the server refuses with SEATS_UNAVAILABLE otherwise).
+export function umrahTripFacts(pkg) {
+  const day = (value) => (value ? String(value).slice(0, 10) : "");
+  const facts = [];
+  if (Number(pkg?.durationDays) > 0) facts.push(`المدة: ${pkg.durationDays} يومًا`);
+  if (pkg?.departureDate) facts.push(`المغادرة: ${day(pkg.departureDate)}${pkg.returnDate ? ` · العودة: ${day(pkg.returnDate)}` : ""}`);
+  const total = pkg?.seatsTotal;
+  const seatsLeft = total === null || total === undefined ? null : Math.max(Number(total) - Number(pkg.seatsReserved || 0), 0);
+  return { facts, seatsLeft, soldOut: seatsLeft === 0 };
+}

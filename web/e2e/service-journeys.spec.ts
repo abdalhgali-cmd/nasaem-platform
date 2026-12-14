@@ -256,6 +256,12 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
     await app.fill('[name="phone"]', phone);
     // Umrah asks for the guarantor's phone (required).
     if (await app.locator('[name="guarantorPhone"]').count()) await app.fill('[name="guarantorPhone"]', "+966501234567");
+    // …and the guarantor's name, iqama number and expiry (synthetic).
+    if (await app.locator('[name="g_name_0"]').count()) {
+      await app.fill('[name="g_name_0"]', "ضامن تجريبي");
+      await app.fill('[name="g_iqama_0"]', `2${String(Date.now()).slice(-9)}`);
+      await app.fill('[name="g_expiry_0"]', `${new Date().getFullYear() + 1}-12-31`);
+    }
     // Umrah with flight/sea services also needs the preferred (provisional) travel date.
     if (await app.locator('[name="preferredTravelDate"][required]').count()) {
       await app.fill('[name="preferredTravelDate"]', new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));

@@ -190,9 +190,22 @@ export function selectedSettlementAccount(root) {
 
 // The multipart body of a receipt: the chosen account and the invoice version
 // shown first, then the file.
-export function receiptFormData(file, { accountId, invoiceVersion, label } = {}) {
+// The bank's transfer/operation number (optional), as the server keeps it:
+// other characters dropped, upper-case, 4–40 letters/digits (backend
+// payment-settlement/transfer-reference.js). "" when empty; null when invalid.
+export function normalizeTransferReference(value) {
+  if (!String(value || "").trim()) return "";
+  const text = String(value)
+    .replace(/[٠-٩۰-۹]/g, (d) => String((d.charCodeAt(0) & 0xf) % 10))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
+  return text.length >= 4 && text.length <= 40 ? text : null;
+}
+
+export function receiptFormData(file, { accountId, invoiceVersion, label, transferReference } = {}) {
   const form = new FormData();
   if (accountId) form.set("settlementAccountId", accountId);
+  if (transferReference) form.set("transferReference", transferReference);
   if (invoiceVersion !== undefined && invoiceVersion !== null && invoiceVersion !== "") form.set("invoiceVersion", String(invoiceVersion));
   if (label) form.set("label", label);
   form.append("file", file);
