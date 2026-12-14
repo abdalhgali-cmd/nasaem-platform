@@ -6,7 +6,8 @@
 - Phase 10: WhatsApp status messages through the outbox (additive migration `20261214100000_customer_message_body`, retry/back-off, UNCERTAIN never auto re-sent, staff re-send audited, staff panel list). Content unchanged (event + reference only).
 - Phase 11: Android Umrah journey shows each pilgrim's visa number and confirmed trip.
 - VERIFIED locally (PostgreSQL 16, NODE_ENV=test, clean DB): backend full suite 1498/1501 before fixing the 3 auto-completion tests that counted direct sends; those now wait for the outbox (5 consecutive green runs). Mobile 176/176. Web tsc + eslint clean.
-- NOT TESTED: Playwright on this branch (CI), real WhatsApp delivery (no approved number/templates; owner decision), physical Android device.
+- VERIFIED locally: Playwright `umrah-pilgrim-travel` 2/2 (staff trip form for 2 pilgrims then 1, per-pilgrim summary, WhatsApp list never says «وصلت»; customer sees the trip only after that pilgrim's ticket is published) and the neighbouring Umrah specs 15/15. Owner QA checklist: `docs/UMRAH_PART5_QA_CHECKLIST-ar.md`.
+- NOT TESTED: real WhatsApp delivery (no approved number/templates; owner decision), physical Android device.
 - NEXT: CI on #224's final SHA; #222's 3 Playwright failures re-run (unrelated specs); owner decisions: official WhatsApp number, templates, spending limits.
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
