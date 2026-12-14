@@ -100,6 +100,9 @@ export async function storeService(req, res, next) {
 
     const pricingError = pricingConfigError(parsed.data);
     if (pricingError) return res.status(400).json({ success: false, code: "INVALID_PRICING", message: pricingError });
+    if (parsed.data.departureDate && parsed.data.returnDate && parsed.data.returnDate < parsed.data.departureDate) {
+      return res.status(400).json({ success: false, code: "INVALID_PACKAGE_DETAILS", message: "تاريخ العودة قبل تاريخ المغادرة." });
+    }
     const service = await createService(parsed.data);
     logActivity({ userId: req.user?.id, action: "SERVICE_CREATED", entity: "Service", entityId: service.id, req, newValue: service });
 
@@ -136,6 +139,7 @@ export async function patchService(req, res, next) {
       });
     }
     if (service.error === "INVALID_PRICING") return res.status(400).json({ success: false, code: "INVALID_PRICING", message: service.message });
+    if (service.error === "INVALID_PACKAGE_DETAILS") return res.status(400).json({ success: false, code: "INVALID_PACKAGE_DETAILS", message: service.message });
     if (service.error === "CODE_IN_USE") return res.status(409).json({ success: false, code: "CODE_IN_USE", message: "هذا الرمز مستخدم في طلبات أو طلبات مالية قائمة ولا يمكن تغييره. أنشئ عنصرًا جديدًا بالرمز الجديد بدلًا من ذلك." });
 
     logActivity({ userId: req.user?.id, action: "SERVICE_UPDATED", entity: "Service", entityId: service.id, req, oldValue: before, newValue: service });

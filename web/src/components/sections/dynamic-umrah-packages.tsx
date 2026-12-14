@@ -23,7 +23,24 @@ type PublicPackage = {
   imageKey: string | null;
   features: string[] | null;
   processingTime: string | null;
+  durationDays?: number | null;
+  departureDate?: string | null;
+  returnDate?: string | null;
+  terms?: string | null;
+  seatsTotal?: number | null;
+  seatsReserved?: number;
 };
+
+// Package dates and seats (flight/sea packages). Seats left are what the
+// catalog says now; the seat itself is held only when the request is sent.
+function tripFacts(pkg: PublicPackage) {
+  const day = (value?: string | null) => (value ? value.slice(0, 10) : "");
+  const facts: string[] = [];
+  if (pkg.durationDays) facts.push(`المدة: ${pkg.durationDays} يومًا`);
+  if (pkg.departureDate) facts.push(`المغادرة: ${day(pkg.departureDate)}${pkg.returnDate ? ` · العودة: ${day(pkg.returnDate)}` : ""}`);
+  const left = pkg.seatsTotal === null || pkg.seatsTotal === undefined ? null : Math.max(pkg.seatsTotal - (pkg.seatsReserved ?? 0), 0);
+  return { facts, left };
+}
 
 type PackageCard = PublicPackage & {
   included: string[];
@@ -104,6 +121,7 @@ export function DynamicUmrahPackages({ selectedPackageCode }: { selectedPackageC
         </div>
         <div className="mt-5 flex items-start gap-3"><Package className={cn("mt-0.5 size-7 shrink-0", isHighlighted ? "text-accent" : "text-primary dark:text-secondary")} /><div><h3 className="text-xl font-bold">{pkg.name}</h3><p className={cn("mt-2 text-sm leading-relaxed", isHighlighted ? "text-white/75" : "text-muted-foreground")}>{pkg.description || "باقة عمرة متكاملة قابلة للتخصيص."}</p></div></div>
         <div className="mt-6"><div className="flex items-baseline gap-2"><span className="text-sm">يبدأ من</span><span className="text-3xl font-extrabold">{Number(pkg.basePrice).toLocaleString("en-US")}</span><span className={cn("text-xs", isHighlighted ? "text-white/70" : "text-muted-foreground")}>{pkg.currency}</span></div>{pkg.currency !== "SDG" && pkg.priceSdg != null ? <p className={cn("mt-1 text-xs font-bold", isHighlighted ? "text-white/75" : "text-muted-foreground")}>يعادل {Math.round(pkg.priceSdg).toLocaleString("en-US")} جنيه سوداني · سعر الصرف {Number(pkg.fxRateToSdg).toLocaleString("en-US")}</p> : null}</div>
+        {(() => { const { facts, left } = tripFacts(pkg); return facts.length || left !== null ? <div data-testid="umrah-package-trip" className={cn("mt-4 space-y-1 text-xs font-bold", isHighlighted ? "text-white/80" : "text-muted-foreground")}>{facts.map((fact) => <p key={fact}>{fact}</p>)}{left !== null ? <p data-testid="umrah-package-seats-left" className={left === 0 ? "text-destructive" : ""}>{left === 0 ? "اكتملت المقاعد" : `المقاعد المتبقية: ${left}`}</p> : null}</div> : null; })()}
         {features.length ? <ul className="mt-6 flex-1 space-y-3">{features.map((feature) => <li key={feature} className="flex items-start gap-2.5 text-sm"><Check className={cn("mt-0.5 size-4 shrink-0", isHighlighted ? "text-accent" : "text-success")} /><span className={isHighlighted ? "text-white/90" : "text-foreground/80"}>{feature}</span></li>)}</ul> : <div className="flex-1" />}
         <Button asChild variant={isHighlighted ? "gold" : "primary"} size="lg" className="mt-8 w-full"><a href={`/packages?package=${encodeURIComponent(pkg.code)}#book`}>اطلب هذه الباقة</a></Button>
       </article>;

@@ -250,6 +250,7 @@ const CUSTOMER_REQUEST_INCLUDE = {
   travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true, visaState: true, visaStateReason: true, visaFollowUpAt: true, visaNumber: true, visaIssuedAt: true }, orderBy: { sortOrder: "asc" } },
   guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
   refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+  umrahTravelPlan: true,
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).
