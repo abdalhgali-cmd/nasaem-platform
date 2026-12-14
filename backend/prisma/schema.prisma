@@ -1868,6 +1868,13 @@ model CustomerMessageDelivery {
   lastError         String?
   lastAttemptAt     DateTime?
   nextAttemptAt     DateTime?
+  // Request events (kind "EVENT:<name>:<ref>"): the text to send, kept for
+  // retries. The confirmation and receipt build theirs from the request.
+  body              String?
+  // What the provider's status webhook said after ACCEPTED (sent, delivered,
+  // read, failed). Only this may be shown as «وصلت»; ACCEPTED alone is not.
+  deliveryStatus    String?
+  deliveredAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -1876,6 +1883,7 @@ model CustomerMessageDelivery {
   @@unique([contactRequestId, kind, channel])
   @@index([status])
   @@index([status, nextAttemptAt])
+  @@index([providerMessageId])
 }
 
 // Staff tokens revoked by logout. Keyed by the token's jti (or a SHA-256 of
