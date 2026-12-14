@@ -1,5 +1,5 @@
 import path from "path";
-import { findDuplicateReferences } from "../payment-settlement/transfer-reference.js";
+import { classifyTransferReference } from "../payment-settlement/transfer-reference.js";
 import prismaPackage from "@prisma/client";
 import { withMaskedTravelers } from "../../utils/passportMask.js";
 import { validateEgyptIntake } from "../egypt-clearance/egypt-intake-validation.js";
@@ -18,8 +18,7 @@ import { deriveRequestProgress } from "../contact-request-progress/request-progr
 import { arrangeUmrahQueue, UMRAH_QUEUE_CAP, UMRAH_QUEUE_SORTS } from "../umrah/umrah-queue-list.js";
 import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AGE_MS, QUEUE_HEAL_BATCH, QUEUE_STALE_BATCH, queueOrderBy, sameEntry, UMRAH_FOCUS } from "../umrah/umrah-queue-index.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
-import { attachGuarantorsAtSubmission, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
-import { holdSeatsOrThrow, releasePackageSeats, SeatsUnavailableError } from "../umrah/umrah-packages.js";
+import { attachGuarantorsAtSubmission, GuarantorLimitError, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { autoAssignRequest } from "../staff-departments/auto-assign.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
@@ -421,8 +420,6 @@ async function createContactRequestOnce(data, req, files) {
           // Umrah: the guarantors and the pilgrims' links, before the files
           // so a per-guarantor file is created already linked.
           const guarantorIds = umrahGuarantors ? await attachGuarantorsAtSubmission(tx, created, umrahGuarantors, created.travelers) : [];
-          // Flight/sea package: one seat per pilgrim, or nothing is created.
-          await holdSeatsOrThrow(tx, created, umrahPackage);
           const requirementScope = new Map((requirementsSnapshot || []).map((r) => [r.id, r.scope]));
           const fileGuarantorId = (index) => {
             if (!guarantorIds.length || requirementScope.get(documentRequirementIds[index]) !== "GUARANTOR") return null;
@@ -453,10 +450,10 @@ async function createContactRequestOnce(data, req, files) {
 
           return created;
         }).catch((error) => {
-          if (error instanceof SeatsUnavailableError) return { seatsUnavailable: error.details };
+          if (error instanceof GuarantorLimitError) return { guarantorLimit: error.details };
           throw error;
         });
-  if (contactRequest.seatsUnavailable) return { error: "SEATS_UNAVAILABLE", details: contactRequest.seatsUnavailable };
+  if (contactRequest.guarantorLimit) return { error: "GUARANTOR_PILGRIM_LIMIT_ACROSS", details: contactRequest.guarantorLimit };
 
   await announceNewContactRequest(contactRequest, { documentCount: files.length, req, customerId: req.customer?.id });
   // Egypt: "book my flight through Nasaem" opens the linked booking inquiry.
@@ -1005,10 +1002,6 @@ export async function updateContactRequestStatus(id, { status, outcome, outcomeN
           : { status, outcome: null, outcomeNote: null, closedAt: null },
     });
     const reopened = existing.status === "CLOSED" && updated.status !== "CLOSED";
-    // A cancelled/rejected flight or sea request gives its seats back. A
-    // reopened one does not take them again automatically (staff re-check).
-    const seatsReleased = status === "CLOSED" && (outcome === "CANCELLED" || outcome === "REJECTED")
-      ? await releasePackageSeats(tx, id) : 0;
     // Egypt travel reminders: a closed request gets none; a reopened one is
     // scheduled again from its travel date.
     if (existing.status !== updated.status) await syncTravelReminders(tx, { ...existing, ...updated });
@@ -1018,7 +1011,7 @@ export async function updateContactRequestStatus(id, { status, outcome, outcomeN
       entityId: id,
       organizationId: existing.organizationId,
       oldValue: { status: existing.status, outcome: existing.outcome, outcomeNote: existing.outcomeNote },
-      newValue: { status: updated.status, outcome: updated.outcome, outcomeNote: updated.outcomeNote, ...(reopened ? { reason } : {}), ...(seatsReleased ? { seatsReleased } : {}) },
+      newValue: { status: updated.status, outcome: updated.outcome, outcomeNote: updated.outcomeNote, ...(reopened ? { reason } : {}) },
     });
     return { existing, updated };
   });
@@ -1150,7 +1143,7 @@ export async function createOffer(contactRequestId, data, userId) {
 // the other is refused (PAYMENT_NOT_UNDER_REVIEW), and only the winner is
 // audited and announced. Accepting the payment also accepts its pending
 // receipts; it means "awaiting execution", nothing more.
-export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, canOverrideDuplicate = false } = {}) {
+export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, referenceReviewNote, canOverrideDuplicate = false } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.CONFIRM_PAYMENT, contactRequest) || confirmWithoutReceiptRefusal(contactRequest, reason);
     if (refusal) refuseWith(refusal);
@@ -1159,10 +1152,24 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     // are still caught. Only an administrator may confirm anyway, with a
     // written reason (audited); the accountant cannot.
     const receiptDocument = currentReceiptDocument(contactRequest);
-    const duplicates = await findDuplicateReferences(tx, {
-      contactRequestId, settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null,
+    const matches = await classifyTransferReference(tx, {
+      contactRequestId, organizationId: contactRequest.organizationId,
+      settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null,
     });
+    const duplicates = matches.exact;
     const override = String(duplicateOverrideReason || "").trim();
+    // The same reference on another account or in another service may be a
+    // different bank operation: a person checks the statement and writes what
+    // they found (any confirmer; an administrator's override note counts).
+    const reviewNote = String(referenceReviewNote || "").trim() || (canOverrideDuplicate ? override : "");
+    if (!duplicates.length && matches.ambiguous.length && reviewNote.length < 5) {
+      refuseWith({
+        status: 409,
+        code: "TRANSFER_REFERENCE_NEEDS_REVIEW",
+        message: "الرقم المرجعي لهذا التحويل ظهر في عملية أخرى (حساب آخر أو خدمة أخرى). راجع كشف الحساب البنكي، ثم اكتب ما تحققت منه (5 أحرف على الأقل) وأكّد.",
+        details: { transferReference: receiptDocument.transferReference, matches: matches.ambiguous.map((m) => ({ source: m.source, reference: m.reference, paymentStatus: m.paymentStatus, receiptStatus: m.receiptStatus })) },
+      });
+    }
     if (duplicates.length && !(canOverrideDuplicate && override.length >= 5)) {
       refuseWith({
         status: 409,
@@ -1191,6 +1198,7 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
       ...(withoutReceipt ? { withoutReceipt: true, reason: String(reason).trim().slice(0, 500) } : {}),
       ...(receiptDocument?.transferReference ? { transferReference: receiptDocument.transferReference } : {}),
       ...(duplicates.length ? { duplicateReferenceOverride: { reason: override.slice(0, 500), otherRequests: duplicates.map((d) => d.contactRequestId) } } : {}),
+      ...(matches.ambiguous.length ? { referenceReview: { note: reviewNote.slice(0, 500), matches: matches.ambiguous.map((m) => ({ source: m.source, id: m.contactRequestId || m.paymentId })) } } : {}),
     };
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_CONFIRMED", entityId: contactRequestId, organizationId: contactRequest.organizationId, ...(Object.keys(newValue).length ? { newValue } : {}) });
     return { updated, receipt };

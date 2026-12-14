@@ -76,9 +76,8 @@ test("transfer reference: as the server keeps it; empty is fine; too short is re
   assert.equal(normalizeTransferReference("ab"), null);
 });
 
-test("package facts: duration, dates and seats left; sold out", () => {
-  const facts = umrahTripFacts({ durationDays: 14, departureDate: "2027-02-01T00:00:00.000Z", returnDate: "2027-02-15T00:00:00.000Z", seatsTotal: 10, seatsReserved: 4 });
-  assert.deepEqual(facts, { facts: ["المدة: 14 يومًا", "المغادرة: 2027-02-01 · العودة: 2027-02-15"], seatsLeft: 6, soldOut: false });
-  assert.equal(umrahTripFacts({ seatsTotal: 3, seatsReserved: 3 }).soldOut, true);
-  assert.deepEqual(umrahTripFacts({}), { facts: [], seatsLeft: null, soldOut: false });
+test("package facts: duration and dates only — no seat counter", () => {
+  const facts = umrahTripFacts({ durationDays: 14, departureDate: "2027-02-01T00:00:00.000Z", returnDate: "2027-02-15T00:00:00.000Z", seatsTotal: 1, seatsReserved: 1 });
+  assert.deepEqual(facts, { facts: ["المدة: 14 يومًا", "المغادرة: 2027-02-01 · العودة: 2027-02-15"] });
+  assert.deepEqual(umrahTripFacts({}), { facts: [] });
 });

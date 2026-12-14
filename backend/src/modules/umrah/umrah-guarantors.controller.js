@@ -19,7 +19,7 @@ const guarantorsBody = z.object({
   assignments: z.record(z.string().min(1).max(60), z.coerce.number().int().min(0).max(19)).optional(),
 });
 
-const STATUS = { NOT_FOUND: 404, UMRAH_GUARANTORS_LOCKED: 409, GUARANTOR_HAS_DOCUMENTS: 409 };
+const STATUS = { NOT_FOUND: 404, UMRAH_GUARANTORS_LOCKED: 409, GUARANTOR_HAS_DOCUMENTS: 409, GUARANTOR_PILGRIM_LIMIT_ACROSS: 409 };
 
 function answer(res, result) {
   if (result.error) {

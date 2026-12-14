@@ -1,7 +1,10 @@
 // Transfer receipts carry the bank reference (owner brief 2026-12-13, phase 5):
 // normalized and stored with the account paid into; the same transfer
-// presented for another request blocks confirmation, which only an
-// administrator may override with a written reason; confirmation stays a
+// presented for another request on the same account blocks confirmation,
+// which only an administrator may override with a written reason; the same
+// reference on another account or in another service (an order payment) needs
+// the confirmer's written check of the bank statement (owner review
+// 2026-12-14); never across organizations; confirmation stays a
 // finance action, decided once under the request's lock. Synthetic data.
 import "./env.js";
 import "./helpers/journeyLimits.js";
@@ -109,20 +112,57 @@ describe("transfer reference", () => {
     assert.match(audit.newValue.duplicateReferenceOverride.reason, /كشف البنك/);
   });
 
-  test("not a duplicate: another account, or the other receipt was rejected", async () => {
-    const reference = `UNQ${uniqueSuffix().slice(-8)}`;
+  test("the same reference on another account: ambiguous — the confirmer must write what the bank statement shows", async () => {
+    const reference = `AMB${uniqueSuffix().slice(-8)}`;
     const a = await newRequest();
     const b = await newRequest();
     assert.equal((await uploadReceipt(a, { transferReference: reference })).status, 201);
     assert.equal((await uploadReceipt(b, { accountId: accountB.id, transferReference: reference })).status, 201);
-    const confirmB = await accountant.post(`/api/contact-requests/${b.id}/confirm-payment`).send({});
-    assert.equal(confirmB.status, 200, `another account is another transfer: ${JSON.stringify(confirmB.body)}`);
+    const flagged = await prisma.notification.findFirst({ where: { contactRequestId: b.id, type: "CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED" }, orderBy: { createdAt: "desc" } });
+    assert.match(flagged.message, /مستخدم في طلب آخر/, "flagged to the accountant at upload");
+    const blind = await accountant.post(`/api/contact-requests/${b.id}/confirm-payment`).send({});
+    assert.equal(blind.status, 409, JSON.stringify(blind.body));
+    assert.equal(blind.body.code, "TRANSFER_REFERENCE_NEEDS_REVIEW");
+    assert.equal(blind.body.details.matches[0].source, "CONTACT_REQUEST");
+    assert.equal((await prisma.contactRequest.findUnique({ where: { id: b.id } })).paymentStatus, "UNDER_REVIEW");
+    const reviewed = await accountant.post(`/api/contact-requests/${b.id}/confirm-payment`).send({ referenceReviewNote: "كشف بنك الحساب B يُظهر عملية منفصلة بنفس الرقم" });
+    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.body));
+    const audit = await prisma.activityLog.findFirst({ where: { entityId: b.id, action: "CONTACT_REQUEST_PAYMENT_CONFIRMED" }, orderBy: { createdAt: "desc" } });
+    assert.match(audit.newValue.referenceReview.note, /عملية منفصلة/);
+    assert.deepEqual(audit.newValue.referenceReview.matches, [{ source: "CONTACT_REQUEST", id: a.id }]);
+  });
 
-    const c = await newRequest();
-    assert.equal((await accountant.post(`/api/contact-requests/${a.id}/reject-payment`).send({ reason: "الإيصال غير واضح" })).status, 200);
-    assert.equal((await uploadReceipt(c, { transferReference: reference })).status, 201);
-    const confirmC = await accountant.post(`/api/contact-requests/${c.id}/confirm-payment`).send({});
-    assert.equal(confirmC.status, 200, `a rejected receipt does not count: ${JSON.stringify(confirmC.body)}`);
+  test("the same reference on an order payment (another service): ambiguous; a rejected receipt or payment, another organization: not counted", async () => {
+    const reference = `ORD${uniqueSuffix().slice(-8)}`;
+    const customer = await prisma.customer.create({ data: { customerNo: `C-REF-${uniqueSuffix()}`, fullName: "TEST عميل" } });
+    const order = await prisma.order.create({ data: { orderNumber: `ORD-REF-${uniqueSuffix()}`, customerId: customer.id, totalAmount: 10, currency: "SAR" } });
+    await prisma.payment.create({ data: { orderId: order.id, amount: 10, currency: "SAR", paymentMethod: "BANK_TRANSFER", referenceNumber: reference.toLowerCase().replace(/(\d{3})/, "$1-") } });
+    const r = await newRequest();
+    assert.equal((await uploadReceipt(r, { transferReference: reference })).status, 201);
+    const blind = await accountant.post(`/api/contact-requests/${r.id}/confirm-payment`).send({});
+    assert.equal(blind.body.code, "TRANSFER_REFERENCE_NEEDS_REVIEW", JSON.stringify(blind.body));
+    assert.equal(blind.body.details.matches[0].source, "ORDER_PAYMENT");
+    // The order payment is rejected: nothing left to review.
+    await prisma.payment.updateMany({ where: { orderId: order.id }, data: { reviewStatus: "REJECTED" } });
+    assert.equal((await accountant.post(`/api/contact-requests/${r.id}/confirm-payment`).send({})).status, 200);
+
+    // A rejected receipt on the same account does not count.
+    const fresh = `REJ${uniqueSuffix().slice(-8)}`;
+    const x = await newRequest();
+    const y = await newRequest();
+    assert.equal((await uploadReceipt(x, { transferReference: fresh })).status, 201);
+    assert.equal((await accountant.post(`/api/contact-requests/${x.id}/reject-payment`).send({ reason: "الإيصال غير واضح" })).status, 200);
+    assert.equal((await uploadReceipt(y, { transferReference: fresh })).status, 201);
+    assert.equal((await accountant.post(`/api/contact-requests/${y.id}/confirm-payment`).send({})).status, 200, "a rejected receipt does not count");
+
+    // Another organization's receipt with the same reference is never matched.
+    const otherOrg = await createOrganization("reference-isolation");
+    const foreign = await prisma.contactRequest.create({ data: { name: "TEST", phone: "+249900000001", message: "TEST", organizationId: otherOrg.id } });
+    const shared = `ISO${uniqueSuffix().slice(-8)}`;
+    await prisma.contactRequestDocument.create({ data: { contactRequestId: foreign.id, label: "إشعار", classification: "FINANCIAL_DOCUMENT", transferReference: shared, settlementAccountId: accountA.id, fileName: "r.pdf", storagePath: "x", mimeType: "application/pdf", sizeBytes: 1 } });
+    const z = await newRequest();
+    assert.equal((await uploadReceipt(z, { transferReference: shared })).status, 201);
+    assert.equal((await accountant.post(`/api/contact-requests/${z.id}/confirm-payment`).send({})).status, 200, "never across organizations");
   });
 
   test("confirmation: finance roles only, decided once when two accountants confirm together, the paid amount is the invoice", async () => {

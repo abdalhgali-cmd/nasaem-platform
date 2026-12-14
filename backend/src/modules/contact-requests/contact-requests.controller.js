@@ -78,7 +78,6 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   FILE_TOO_LARGE: "One of the uploaded files exceeds the maximum size allowed for its requirement",
   MAX_FILES_REACHED: "Too many files were uploaded for one of the requirements",
   FEATURE_DISABLED: "This service is currently unavailable",
-  SEATS_UNAVAILABLE: "لا توجد مقاعد كافية متبقية في هذه الباقة",
   // Smart Case Operations — Release A.
   TRAVELER_NOT_FOUND: "One of the uploaded documents references a traveler that wasn't submitted",
   SUBMISSION_KEY_CONFLICT: "تعذر إكمال الإرسال، يرجى المحاولة مرة أخرى",
@@ -126,7 +125,7 @@ export async function storeContactRequest(req, res, next) {
       });
     }
     if (contactRequest?.error) {
-      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : contactRequest.error === "SUBMISSION_KEY_CONFLICT" || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" || contactRequest.error === "SEATS_UNAVAILABLE" ? 409 : 400;
+      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : contactRequest.error === "SUBMISSION_KEY_CONFLICT" || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" || contactRequest.error === "GUARANTOR_PILGRIM_LIMIT_ACROSS" ? 409 : 400;
       return res.status(status).json({
         success: false,
         message: UPLOAD_REQUIREMENT_ERROR_MESSAGES[contactRequest.error] || "Validation failed",
@@ -492,6 +491,9 @@ export async function confirmPayment(req, res, next) {
       // A duplicate bank reference can be confirmed only by an administrator,
       // with a written reason (the accountant role cannot override it).
       duplicateOverrideReason: typeof req.body?.duplicateOverrideReason === "string" ? req.body.duplicateOverrideReason : undefined,
+      // The same reference on another account / in another service: the
+      // confirmer's written check of the bank statement (any confirmer role).
+      referenceReviewNote: typeof req.body?.referenceReviewNote === "string" ? req.body.referenceReviewNote : undefined,
       canOverrideDuplicate: ["ADMIN", "SUPER_ADMIN"].includes(req.user.role),
     });
     if (result.refusal) return sendRefusal(res, result.refusal);
