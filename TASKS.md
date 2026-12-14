@@ -781,4 +781,11 @@ Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18
 - Migration `20261214120000_customer_message_events` (nullable columns + index; NOT applied to any live DB).
 - VERIFIED (local): requestEventMessages 4/4, whatsappBotBoundaries 6/6, full backend 1512/1513 (rate-limiter = known local dev.env limit); Playwright Umrah/admin 18/18; tsc + eslint clean.
 - BLOCKED (owner): real WhatsApp sending needs Meta credentials + approved templates; until then every message is SKIPPED and shown as «واتساب غير مفعّل».
-- NEXT: PR-8 screens polish, customer end-to-end guide, QA APK build (not distributed).
+- CI on c2ae335 (#228): all green except Vercel (account blocked, external).
+
+## Umrah completion PR-8 — app screens, end-to-end guide, QA APK, final report — 2026-12-14
+- Branch `feat/umrah-screens-apk-20261214`, stacked on PR-7 (#228). Final report: `docs/UMRAH_COMPLETION_REPORT-2026-12-14-ar.md`; guide: `docs/UMRAH_E2E_GUIDE-AR.md`.
+- App: several guarantors (name, iqama, expiry, residence permit each; ≤ 7 pilgrims each; pilgrim → guarantor), transfer reference on the receipt, package duration/dates/seats (sold-out not selectable). Older installed apps keep working (single guarantorPhone).
+- VERIFIED (local): mobile unit 185/185, mobile syntax check; Playwright admin-umrah-travel-plan 1/1, mobile-app Umrah 4/5 + service-journeys Umrah 1/1 (the 1 = known local data pollution, line 808, passes in CI); tsc + eslint clean.
+- QA APK: built by CI on this PR (artifact `Nasaem-AlHaramain-release-apk`, QA backend); NOT distributed (publish-qa-link not run).
+- BLOCKED (owner): merge order and approvals, production backup/restore, Meta WhatsApp credentials, Tabby/Tamara, Absher samples, real-device checks.

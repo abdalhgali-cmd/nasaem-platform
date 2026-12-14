@@ -1,6 +1,6 @@
 import { esc, toast, skeletonList, confirmDialog } from "../ui.js";
 import { startingPrice, sdgText, sdgUnavailable, SDG_UNAVAILABLE_NOTICE, shortDescription, durationOf } from "../service-view.js";
-import { isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahPackageSummary, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
+import { umrahTripFacts, isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahPackageSummary, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
 import { icon } from "../icons.js";
 import { loadCatalog, loadPackages } from "../catalog.js";
 import { loadAgency, whatsappLink } from "../agency.js";
@@ -63,7 +63,7 @@ export async function renderUmrahScreen({ bodyEl, params }) {
     return;
   }
 
-  const bookable = packages.filter((pkg) => umrahPriceText(pkg));
+  const bookable = packages.filter((pkg) => umrahPriceText(pkg) && !umrahTripFacts(pkg).soldOut);
   if (!bookable.length) {
     // No package published, or published ones without a fixed price yet:
     // the published ones are still listed (not selectable) with the reason.
@@ -161,13 +161,17 @@ function packageCard(pkg) {
   const fixed = umrahPriceText(pkg);
   const price = startingPrice(pkg);
   const sdg = fixed && price ? sdgText(price) || (sdgUnavailable(price) ? SDG_UNAVAILABLE_NOTICE : "") : "";
+  const trip = umrahTripFacts(pkg);
+  const open = fixed && !trip.soldOut;
   return `
-    <button type="button" class="package-card${fixed ? "" : " package-unavailable"}" role="radio" aria-checked="false" data-id="${esc(pkg.id)}" aria-label="${esc(`${pkg.name}${fixed ? `، ${fixed}` : `، ${UMRAH_PRICE_MISSING}`}`)}" ${fixed ? "" : 'disabled aria-disabled="true"'}>
+    <button type="button" class="package-card${open ? "" : " package-unavailable"}" role="radio" aria-checked="false" data-id="${esc(pkg.id)}" aria-label="${esc(`${pkg.name}${!fixed ? `، ${UMRAH_PRICE_MISSING}` : trip.soldOut ? "، اكتملت المقاعد" : `، ${fixed}`}`)}" ${open ? "" : 'disabled aria-disabled="true"'}>
       <span class="package-radio" aria-hidden="true"></span>
       <div class="package-body">
         <span class="package-title-row"><b>${esc(pkg.name)}</b>${details.kindLabel ? `<span class="package-kind">${esc(details.kindLabel)}</span>` : ""}</span>
         ${shortDescription(pkg) ? `<span class="package-description">${esc(shortDescription(pkg, 82))}</span>` : ""}
         ${durationOf(pkg) ? `<span class="package-duration">${icon("clock", { size: 13 })} ${esc(durationOf(pkg))}</span>` : ""}
+        ${trip.facts.map((fact) => `<span class="package-duration">${icon("calendar", { size: 13 })} ${esc(fact)}</span>`).join("")}
+        ${trip.seatsLeft !== null ? `<span class="package-duration package-seats">${trip.soldOut ? "اكتملت المقاعد" : `المقاعد المتبقية: ${trip.seatsLeft}`}</span>` : ""}
         ${details.included.length ? `<span class="package-included"><i>${icon("check", { size: 13 })}</i><span><b>يشمل</b> ${esc(details.included.join("، "))}${details.moreIncluded ? `، و${details.moreIncluded} إضافية` : ""}</span></span>` : ""}
         ${details.excluded.length ? `<span class="package-excluded"><i>${icon("close", { size: 13 })}</i><span><b>لا يشمل</b> ${esc(details.excluded.join("، "))}${details.moreExcluded ? `، و${details.moreExcluded} إضافية` : ""}</span></span>` : ""}
       </div>

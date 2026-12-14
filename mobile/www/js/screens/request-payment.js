@@ -21,6 +21,7 @@ import {
   noSettlementAccountHtml,
   normalizeSettlementOptions,
   receiptFormData,
+  normalizeTransferReference,
   receiptPickerHtml,
   selectedSettlementAccount,
   settlementOptionsHtml,
@@ -125,6 +126,8 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
           ${settlementOptionsHtml(options, esc, { invoiceAmount: summary.amount, invoiceCurrency: summary.currency })}
           <form id="directReceiptForm" class="form" novalidate>
             ${receiptPickerHtml(esc, icon)}
+            <label class="field"><span>رقم العملية أو المرجع من البنك (اختياري)</span><input id="transferReference" name="transferReference" dir="ltr" maxlength="60" autocomplete="off" inputmode="text"></label>
+            <p class="field-hint">يساعد الوكالة على مطابقة تحويلك أسرع.</p>
             <button type="submit" class="primary" id="sendReceiptBtn">إرسال إشعار التحويل</button>
             <small>يؤكد موظف الوكالة استلام المبلغ، وحتى ذلك تكون حالة الدفع «بانتظار مراجعة الدفع». رفع الإشعار لا يعني أن الدفع تم.</small>
           </form>`
@@ -193,6 +196,11 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
       picker.showError("صوّر إشعار التحويل أو اختر صورته أو ملف PDF.");
       return;
     }
+    const transferReference = normalizeTransferReference(form.querySelector("#transferReference")?.value);
+    if (transferReference === null) {
+      picker.showError("رقم العملية يتكون من 4 إلى 40 حرفًا أو رقمًا. صحّحه أو اتركه فارغًا.");
+      return;
+    }
     picker.showError("");
     sending = true;
     // Leaving mid-upload would race the upload's own completion.
@@ -200,7 +208,7 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
     const button = form.querySelector("#sendReceiptBtn");
     setLoading(button, true, "جارٍ الإرسال…");
     picker.setBusy(true);
-    const payload = receiptFormData(file, { accountId, invoiceVersion: summary.invoiceVersion });
+    const payload = receiptFormData(file, { accountId, invoiceVersion: summary.invoiceVersion, transferReference });
     const done = (request) => {
       picker.dispose();
       toast("تم إرسال إشعار التحويل — بانتظار مراجعة الدفع");
