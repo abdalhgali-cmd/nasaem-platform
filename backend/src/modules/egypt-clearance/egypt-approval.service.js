@@ -7,9 +7,9 @@
 // changes; if the transaction then fails, the stored file is removed.
 // Customers are notified after commit.
 import fs from "fs";
+import { queueStatusWhatsApp } from "../customer-messages/status-outbox.js";
 import path from "path";
 import prisma from "../../config/database.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { describeRequest } from "../contact-requests/contact-requests.service.js";
 import { ACTIONS, checkAction, checkCoverage } from "../contact-request-workflow/workflow-policy.js";
@@ -95,7 +95,7 @@ async function refreshTravelPlan(tx, request) {
 async function announce(request, { title, message, type }) {
   await notifyRequestCustomer(request, { title, message, type });
   // Not awaited: a slow WhatsApp API never delays the staff response.
-  sendWhatsAppMessage(request.phoneNormalized, `${message}\nيمكنك التحميل من صفحة تتبع الطلب.`);
+  queueStatusWhatsApp(request, { event: type, text: `${message}\nيمكنك التحميل من صفحة تتبع الطلب.` });
 }
 
 function validIssueDate(value) {

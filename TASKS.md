@@ -1,5 +1,14 @@
 # Nasaem Platform — Release Tasks
 
+## Umrah part 5 — 2026-12-14 (branch `claude/project-thread-ucba6c`, draft PR #224 on #222)
+
+- Phase 8: each pilgrim's confirmed travel (additive migration `20261214090000_umrah_pilgrim_travel`, `PUT /contact-requests/:id/umrah/pilgrim-travel`, shown to the customer only after that pilgrim's tickets are published). VERIFIED: GitHub Actions Backend tests green on `824560a`.
+- Phase 10: WhatsApp status messages through the outbox (additive migration `20261214100000_customer_message_body`, retry/back-off, UNCERTAIN never auto re-sent, staff re-send audited, staff panel list). Content unchanged (event + reference only).
+- Phase 11: Android Umrah journey shows each pilgrim's visa number and confirmed trip.
+- VERIFIED locally (PostgreSQL 16, NODE_ENV=test, clean DB): backend full suite 1498/1501 before fixing the 3 auto-completion tests that counted direct sends; those now wait for the outbox (5 consecutive green runs). Mobile 176/176. Web tsc + eslint clean.
+- NOT TESTED: Playwright on this branch (CI), real WhatsApp delivery (no approved number/templates; owner decision), physical Android device.
+- NEXT: CI on #224's final SHA; #222's 3 Playwright failures re-run (unrelated specs); owner decisions: official WhatsApp number, templates, spending limits.
+
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 
 - Local integration of main `af5467c` and dev/naseem `6c32c8f`, preserving both service/customer work and Claude's learning center. Existing TASKS histories retained; no deployment branch updated.

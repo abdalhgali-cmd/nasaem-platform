@@ -26,6 +26,29 @@ function formatDate(value) {
   return date.toLocaleString("ar", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 }
 
+// Trips are booked in Saudi time: shown as YYYY-MM-DD HH:mm with the zone named.
+function saudiTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${new Date(date.getTime() + 3 * 3_600_000).toISOString().slice(0, 16).replace("T", " ")} (السعودية)`;
+}
+
+// The visa number (once the visa is published) and the trip the agency
+// confirmed (once that pilgrim's tickets are published): the server only
+// sends them then, so nothing here guesses.
+export function pilgrimFactsHtml(pilgrim, esc) {
+  const parts = [];
+  if (pilgrim.visaNumber) {
+    parts.push(`<p class="umrah-visa-number">رقم التأشيرة: <bdi>${esc(pilgrim.visaNumber)}</bdi>${pilgrim.visaIssuedAt ? ` — صدرت <bdi>${esc(String(pilgrim.visaIssuedAt).slice(0, 10))}</bdi>` : ""}</p>`);
+  }
+  const t = pilgrim.travel;
+  if (t && t.tripNumber && t.departureAt) {
+    const route = t.from || t.to ? ` (${esc(t.from || "—")} ← ${esc(t.to || "—")})` : "";
+    parts.push(`<p class="umrah-trip">الرحلة: <b>${esc(t.carrier || "")} <bdi>${esc(t.tripNumber)}</bdi></b>${route} — المغادرة <bdi>${esc(saudiTime(t.departureAt))}</bdi>${t.returnAt ? ` — العودة <bdi>${esc(saudiTime(t.returnAt))}</bdi>` : ""}${t.bookingRef ? ` — رقم الحجز <bdi>${esc(t.bookingRef)}</bdi>` : ""}</p>`);
+  }
+  return parts.join("");
+}
+
 function fileButtons(files, esc, icon) {
   return files.map((file) => `<button type="button" class="secondary deliverable-btn umrah-file-btn" data-id="${esc(file.id)}">${icon("download", { size: 16 })} ${esc(file.label || "تحميل")}</button>`).join("");
 }
@@ -90,6 +113,7 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
                 <span class="umrah-badge umrah-badge-${esc(pilgrim.visa.toLowerCase())}">${icon("visa", { size: 14 })} ${esc(VISA_STATE[pilgrim.visa] || pilgrim.visa)}</span>
                 ${pilgrim.services ? `<span class="umrah-badge umrah-badge-${esc(pilgrim.services.toLowerCase())}">${icon("package", { size: 14 })} ${esc(SERVICE_STATE[pilgrim.services] || pilgrim.services)}</span>` : ""}
               </div>
+              ${pilgrimFactsHtml(pilgrim, esc)}
               ${pilgrim.visa === "DELAYED" || pilgrim.visa === "REJECTED" ? `<p class="umrah-visa-reason" role="status">${pilgrim.visaReason ? `${esc(pilgrim.visaReason)}. ` : ""}${pilgrim.visa === "DELAYED" && pilgrim.visaFollowUpAt ? `المتابعة القادمة: <bdi>${esc(String(pilgrim.visaFollowUpAt).slice(0, 10))}</bdi>. ` : ""}ستتواصل معك الوكالة بالقرار؛ لا يُغلق الطلب قبل ذلك.</p>` : ""}${pilgrim.visaFiles?.length || pilgrim.serviceFiles?.length ? `<div class="umrah-files">${fileButtons(pilgrim.visaFiles || [], esc, icon)}${fileButtons(pilgrim.serviceFiles || [], esc, icon)}</div>` : ""}
             </li>`).join("")}
         </ul>

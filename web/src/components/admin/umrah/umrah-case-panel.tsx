@@ -10,6 +10,7 @@ import { isGuarantorResidenceDocument } from "./guarantor";
 import { VisaStateControl, type VisaStateValue } from "./visa-state-control";
 import { GuarantorsEditor, type CaseGuarantor } from "./guarantors-editor";
 import { VisaDetailsControl } from "./visa-details-control";
+import { CustomerMessagesList } from "./customer-messages-list";
 import { PilgrimTravelControl, tripSummary, type PilgrimTrip } from "./pilgrim-travel-control";
 import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrahRowSignal, type UmrahListRow } from "./umrah-model";
 
@@ -257,6 +258,10 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
           <PilgrimTravelControl requestId={caseRow.id} pilgrims={caseRow.travelers} mode={kind.kind === "SEA" ? "SEA" : kind.kind === "AIR" ? "AIR" : null} />
         </Section>
       ) : null}
+
+      <Section title="رسائل واتساب للعميل" icon={<FileText className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-customer-messages">
+        <CustomerMessagesList requestId={caseRow.id} />
+      </Section>
 
       {canWork && caseRow.status !== "CLOSED" && (caseRow.requirementsSnapshot || []).length ? (
         <Section title="طلب مستند محدد من العميل" icon={<FileText className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-request-document">

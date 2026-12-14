@@ -1858,6 +1858,10 @@ model CustomerMessageDelivery {
   kind              String
   channel           String
   recipient         String
+  // The text of a status message (kind STATUS:*), stored so a retry sends
+  // exactly what was queued. Null for the confirmation and receipt kinds,
+  // whose text is built when sent.
+  body              String?
   status            String    @default("PENDING")
   attempts          Int       @default(0)
   providerMessageId String?

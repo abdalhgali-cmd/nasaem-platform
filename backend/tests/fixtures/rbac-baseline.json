@@ -194,6 +194,7 @@
   "POST /api/contact-requests/:id/payment-receipt/resend": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/confirm-payment": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/customer-messages/confirmation": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/contact-requests/:id/customer-messages/:messageId/resend": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/deliverables": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/deliverables/:deliverableId/publish": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/egypt/approval": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],

@@ -1,10 +1,10 @@
 import path from "path";
+import { queueStatusWhatsApp } from "../customer-messages/status-outbox.js";
 import prisma from "../../config/database.js";
 import { ACTIONS, checkAction, documentCorrectionRefusal, paymentLockReasons } from "../contact-request-workflow/workflow-policy.js";
 import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { safeUserSelect } from "../../utils/safeSelects.js";
 import { logActivity } from "../../utils/activityLog.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { maybeRunPassportOcr } from "../passport-ocr/passport-ocr.service.js";
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
@@ -277,7 +277,7 @@ export async function updateContactRequestDocumentStatus(
     const invoice = result.request.invoice;
     const message = `تم اعتماد مستندات طلبك (${describeRequest(result.request)}). يمكنك الآن تحويل المبلغ المؤكد ${invoice ? `${Number(invoice.amount)} ${invoice.currency}` : ""} ورفع الإيصال.`;
     await notifyRequestCustomer(result.request, { title: "فُتح الدفع لطلبك", message, type: "CONTACT_REQUEST_PAYMENT_OPEN" });
-    sendWhatsAppMessage(result.request.phoneNormalized, message);
+    queueStatusWhatsApp(result.request, { event: "PAYMENT_OPEN", key: document.id, text: message });
   }
 
   // Release E: a review decision can complete "review documents" or open
@@ -310,7 +310,7 @@ export async function updateContactRequestDocumentStatus(
     });
     // Outside the platform only the fact and the reference: the file's name
     // and the reviewer's reason are read after signing in.
-    sendWhatsAppMessage(contactRequest.phoneNormalized, externalDocumentNotice(contactRequest, updated.status));
+    queueStatusWhatsApp(contactRequest, { event: "DOCUMENT_REVIEWED", key: `${updated.id}-${updated.status}`, text: externalDocumentNotice(contactRequest, updated.status) });
   }
 
   return { document: updated };
@@ -351,6 +351,6 @@ export async function requestContactRequestDocument(contactRequestId, { requirem
   const who = item.travelerName ? ` — ${item.travelerName}` : "";
   const message = `مطلوب منك رفع المستند "${item.label}${who}" لطلبك (${describeRequest(request)}).${reason ? ` ملاحظة الوكالة: ${reason}` : ""} ارفعه من صفحة الطلب.`;
   await notifyRequestCustomer(request, { title: "مطلوب مستند لطلبك", message, type: "CONTACT_REQUEST_DOCUMENT_REQUESTED", requirementId, travelerId: item.travelerId });
-  sendWhatsAppMessage(request.phoneNormalized, externalDocumentNotice(request, "REQUESTED"));
+  queueStatusWhatsApp(request, { event: "DOCUMENT_REQUESTED", text: externalDocumentNotice(request, "REQUESTED") });
   return { requested: { requirementId, travelerId: item.travelerId || null, label: item.label, state: item.state, note: reason || null } };
 }
