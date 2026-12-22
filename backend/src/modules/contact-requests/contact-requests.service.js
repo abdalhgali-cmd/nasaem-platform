@@ -24,9 +24,10 @@ import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import { reconcileBeforeConfirm } from "../payment-settlement/payment-reconciliation.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
 import { normalizePhone } from "../../utils/phone.js";
-import { normalize as normalizePassportNo } from "../case-intelligence/case-intelligence.service.js";
+import { hasDuplicatePassport } from "../case-intelligence/case-intelligence.service.js";
 import {
   OUTCOME_LABELS,
   STATUS_LABELS,
@@ -146,8 +147,7 @@ async function createContactRequestOnce(data, req, files) {
   // case/customer-scoped) — see the schema.prisma Traveler model comment.
   const travelers = data.travelers || [];
   // One passport, one traveler: the same number twice in a request is a slip.
-  const passports = travelers.map((t) => normalizePassportNo(t.passportNo)).filter(Boolean);
-  if (new Set(passports).size !== passports.length) return { error: "DUPLICATE_TRAVELER" };
+  if (hasDuplicatePassport(travelers)) return { error: "DUPLICATE_TRAVELER" };
   const documentTravelerIndexes = data.documentTravelerIndexes || [];
   const documentGuarantorIndexes = data.documentGuarantorIndexes || [];
   // Structured guarantors: the first one's phone is the request's guarantor
@@ -304,7 +304,7 @@ async function createContactRequestOnce(data, req, files) {
 
   // Fixed catalog price: recomputed here from the catalog and compared with
   // the total the customer confirmed; a mismatch creates nothing (409).
-  const pricing = await resolveSubmissionPricing(data, { travelers: travelers.length });
+  const pricing = await resolveSubmissionPricing(data, { travelers: travelers.length, travelerRows: travelers });
   if (pricing.error) return pricing;
 
   const passportError = validateUmrahPassports(umrahContacts ? "UMRAH_PACKAGE" : null, {
@@ -1082,10 +1082,10 @@ export async function createOrUpdateInvoice(contactRequestId, data, userId) {
     if (refusal) refuseWith(refusal);
     const invoice = await tx.invoice.upsert({
       where: { contactRequestId },
-      create: { contactRequestId, amount: data.amount, currency: data.currency, ...fx, description: data.description || null, createdByUserId: userId },
+      create: { contactRequestId, amount: data.amount, currency: data.currency, ...fx, description: data.description || null, internalNote: data.internalNote || null, lines: data.lines ?? undefined, createdByUserId: userId },
       // Every revision is a new version: a customer decision on the old one
       // is refused (workflow-policy.js APPROVE_QUOTE/REJECT_QUOTE).
-      update: { amount: data.amount, currency: data.currency, ...fx, description: data.description || null, status: "PENDING", decidedAt: null, createdByUserId: userId, version: { increment: 1 } },
+      update: { amount: data.amount, currency: data.currency, ...fx, description: data.description || null, internalNote: data.internalNote || null, lines: data.lines ?? Prisma.DbNull, rateConfirmedAt: null, status: "PENDING", decidedAt: null, createdByUserId: userId, version: { increment: 1 } },
     });
     // Publishing the price confirms that the agency has reviewed the request.
     await tx.contactRequest.updateMany({ where: { id: contactRequestId, status: "NEW" }, data: { status: "CONTACTED" } });
@@ -1123,7 +1123,7 @@ export async function createOffer(contactRequestId, data, userId) {
     const refusal = checkAction(ACTIONS.ADD_OFFER, contactRequest);
     if (refusal) refuseWith(refusal);
     const offer = await tx.contactRequestOffer.create({
-      data: { contactRequestId, carrier: data.carrier, description: data.description || null, amount: data.amount, currency: data.currency, ...fx, createdByUserId: userId },
+      data: { contactRequestId, carrier: data.carrier, description: data.description || null, internalNote: data.internalNote || null, amount: data.amount, currency: data.currency, ...fx, createdByUserId: userId },
     });
     await tx.contactRequest.updateMany({ where: { id: contactRequestId, status: "NEW" }, data: { status: "CONTACTED" } });
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_OFFER_ADDED", entityId: contactRequestId, organizationId: contactRequest.organizationId, newValue: { carrier: data.carrier, amount: data.amount, currency: data.currency } });
@@ -1147,10 +1147,14 @@ export async function createOffer(contactRequestId, data, userId) {
 // the other is refused (PAYMENT_NOT_UNDER_REVIEW), and only the winner is
 // audited and announced. Accepting the payment also accepts its pending
 // receipts; it means "awaiting execution", nothing more.
-export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, referenceReviewNote, canOverrideDuplicate = false } = {}) {
+export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, referenceReviewNote, canOverrideDuplicate = false, received = null } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.CONFIRM_PAYMENT, contactRequest) || confirmWithoutReceiptRefusal(contactRequest, reason);
     if (refusal) refuseWith(refusal);
+    // Less, more or another currency than owed: kept for reconciliation and
+    // nothing is confirmed (payment-reconciliation.js).
+    const mismatch = await reconcileBeforeConfirm(tx, contactRequest, { received, userId });
+    if (mismatch) return { mismatch };
     // The same bank transfer presented for another request: re-checked here,
     // under this request's lock, so two receipts uploaded at the same moment
     // are still caught. Only an administrator may confirm anyway, with a
@@ -1199,6 +1203,7 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     const withoutReceipt = !hasCurrentReceipt(contactRequest);
     const newValue = {
       ...(receipt?.receiptNo ? { receiptNo: receipt.receiptNo } : {}),
+      ...(received ? { received } : {}),
       ...(withoutReceipt ? { withoutReceipt: true, reason: String(reason).trim().slice(0, 500) } : {}),
       ...(receiptDocument?.transferReference ? { transferReference: receiptDocument.transferReference } : {}),
       ...(duplicates.length ? { duplicateReferenceOverride: { reason: override.slice(0, 500), otherRequests: duplicates.map((d) => d.contactRequestId) } } : {}),
@@ -1207,7 +1212,7 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_CONFIRMED", entityId: contactRequestId, organizationId: contactRequest.organizationId, ...(Object.keys(newValue).length ? { newValue } : {}) });
     return { updated, receipt };
   });
-  if (result.error || result.refusal) return result;
+  if (result.error || result.refusal || result.mismatch) return result;
   const { updated } = result;
   // Not awaited: a slow PDF or mail API never delays the staff response; the
   // reconciler retries whatever this does not finish.
@@ -1235,7 +1240,7 @@ function currentReceiptDocument(request) {
 // Staff reject the transfer receipt. Nothing is marked paid: the request goes
 // back to AWAITING_TRANSFER so the customer can send a correct receipt, and the
 // reason stays visible to them (paymentRejectionReason) until they do.
-export async function rejectContactRequestPayment(contactRequestId, userId, reason) {
+export async function rejectContactRequestPayment(contactRequestId, userId, reason, { notReceived = false } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.REJECT_PAYMENT, contactRequest);
     if (refusal) refuseWith(refusal);
@@ -1244,11 +1249,18 @@ export async function rejectContactRequestPayment(contactRequestId, userId, reas
       where: { id: contactRequestId },
       data: { paymentStatus: "AWAITING_TRANSFER", paymentRejectionReason: reason, paymentRejectedAt: now },
     });
+    // The money never arrived: the amount of this receipt is no longer kept,
+    // so a new payment follows the current exchange rate (payable-rate.js).
+    if (notReceived) {
+      for (const document of contactRequest.documents.filter((d) => d.classification === "FINANCIAL_DOCUMENT" && d.status === "PENDING" && d.paymentSettlement)) {
+        await tx.contactRequestDocument.update({ where: { id: document.id }, data: { paymentSettlement: { ...document.paymentSettlement, notReceived: true } } });
+      }
+    }
     await tx.contactRequestDocument.updateMany({
       where: { contactRequestId, classification: "FINANCIAL_DOCUMENT", status: "PENDING", supersededAt: null },
       data: { status: "REJECTED", reviewNote: reason, reviewedByUserId: userId, reviewedAt: now },
     });
-    await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_REJECTED", entityId: contactRequestId, organizationId: contactRequest.organizationId, newValue: { reason } });
+    await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_REJECTED", entityId: contactRequestId, organizationId: contactRequest.organizationId, newValue: { reason, ...(notReceived ? { notReceived: true } : {}) } });
     return { updated };
   });
   if (result.error || result.refusal) return result;

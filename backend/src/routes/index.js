@@ -1,3 +1,4 @@
+import servicePriceRoutes from "../modules/service-prices/service-prices.routes.js";
 import workingCalendarRoutes from "../modules/working-calendar/working-calendar.settings.js";
 import serviceChangeRoutes from "../modules/service-changes/service-changes.routes.js";
 import { Router } from "express";
@@ -86,6 +87,7 @@ router.use("/flights", flightRoutes);
 router.use("/flight-bookings", flightBookingRoutes);
 router.use("/umrah-groups", umrahGroupRoutes);
 router.use("/staff-departments", staffDepartmentRoutes);
+router.use("/service-prices", servicePriceRoutes);
 router.use("/working-calendar", workingCalendarRoutes);
 router.use("/service-changes", serviceChangeRoutes);
 router.use("/finance", financeRoutes);

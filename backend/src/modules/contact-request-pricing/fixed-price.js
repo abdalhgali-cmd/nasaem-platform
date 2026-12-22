@@ -16,9 +16,51 @@
 // charged that the customer has not seen; the agency quotes it as before.
 import prisma from "../../config/database.js";
 import { sdgSnapshot } from "../finance/fx-snapshot.js";
+import { money, multiply, sum } from "../../utils/money.js";
+import { publicOrganizationId } from "../../utils/publicOrganization.js";
 
 export const PRICING_MODES = Object.freeze(["QUOTE", "FIXED"]);
 export const PRICE_UNITS = Object.freeze(["PER_REQUEST", "PER_TRAVELER"]);
+
+// Services priced by rules (age, class, country, express …) rather than one
+// catalog amount register a calculator by the code of their visa type or
+// service. It returns:
+//   null                      no rule price: the agency quotes (QUOTE)
+//   { currency, lines, terms? }  lines: [{ key, label, quantity, unitPrice }]
+//   { error: "PRICE_UNAVAILABLE" }  a price exists but cannot be worked out
+//                             now (e.g. no exchange rate): nothing is created
+const calculators = new Map();
+export function registerPriceCalculator(codes, calculate) {
+  for (const code of [].concat(codes)) calculators.set(code, calculate);
+}
+
+export const PRICE_UNAVAILABLE_MESSAGE = "تعذّر تحديث السعر الآن، لذلك أوقفنا تأكيد الطلب والدفع. بياناتك محفوظة؛ أعد المحاولة بعد قليل.";
+
+/** Totals of a calculator's lines, exact to two decimals. */
+export function priceLines({ currency, lines, terms = null }) {
+  const priced = lines.map((line) => ({ key: line.key || null, label: line.label, quantity: line.quantity, unitPrice: String(money(line.unitPrice)), total: String(multiply(line.unitPrice, line.quantity)) }));
+  return { currency, lines: priced, total: String(sum(priced.map((line) => line.total))), terms };
+}
+
+/** The rule price of an item for these submission details; undefined when the item has no calculator. */
+export async function rulePrice(item, data, { travelers = [], organizationId = publicOrganizationId(), now = new Date(), db = prisma } = {}) {
+  const calculate = calculators.get(item?.code);
+  if (!calculate) return undefined;
+  const result = await calculate({ item, data, travelers, organizationId, now, db });
+  if (!result || result.error || !result.lines?.length) return result?.error ? result : null;
+  return priceLines(result);
+}
+
+// Same decision as a catalog price: nothing is recorded that the customer
+// did not confirm, amount and currency.
+function decideRulePricing(price, reference, { acceptedTotal, acceptedCurrency }, now) {
+  const confirmed = acceptedTotal !== undefined && acceptedTotal !== null && acceptedTotal !== "";
+  if (!price) return confirmed ? { error: "PRICING_MODE_CHANGED", details: { pricingMode: "QUOTE" } } : { mode: "QUOTE", snapshot: null };
+  const total = Number(price.total);
+  if (!confirmed) return { mode: "QUOTE", snapshot: { mode: "QUOTE", reason: "FIXED_PRICE_NOT_CONFIRMED", ...reference, lines: price.lines, total, currency: price.currency } };
+  if (!sameAmount(acceptedTotal, total) || acceptedCurrency !== price.currency) return { error: "PRICE_CHANGED", details: { pricingMode: "FIXED", total, currency: price.currency, lines: price.lines } };
+  return { mode: "FIXED", snapshot: { mode: "FIXED", ...reference, lines: price.lines, total, currency: price.currency, terms: price.terms, acceptedAt: now.toISOString() } };
+}
 
 const round2 = (value) => Math.round(Number(value) * 100) / 100;
 
@@ -110,7 +152,7 @@ export function decideSubmissionPricing(item, source, { acceptedTotal, acceptedC
 
 // Loads the referenced item (visa type first: its own configuration
 // applies) and decides. Adds the approved invoice data for FIXED.
-export async function resolveSubmissionPricing(data, { travelers = 0 } = {}) {
+export async function resolveSubmissionPricing(data, { travelers = 0, travelerRows = [], organizationId } = {}) {
   let item = null;
   let source = null;
   const select = { id: true, code: true, name: true, basePrice: true, currency: true, pricingMode: true, priceUnit: true, paymentAfterDocumentReview: true, active: true };
@@ -121,14 +163,19 @@ export async function resolveSubmissionPricing(data, { travelers = 0 } = {}) {
     item = await prisma.service.findUnique({ where: { id: data.serviceId }, select });
     source = "SERVICE";
   }
-  const decision = decideSubmissionPricing(item && item.active !== false ? item : null, source, {
-    acceptedTotal: data.acceptedTotal,
-    acceptedCurrency: data.acceptedCurrency,
-    travelers,
-    travelerCount: data.travelerCount,
-  });
+  const usable = item && item.active !== false ? item : null;
+  const price = usable ? await rulePrice(usable, data, { travelers: travelerRows, ...(organizationId ? { organizationId } : {}) }) : undefined;
+  if (price?.error) return price;
+  const decision = price !== undefined
+    ? decideRulePricing(price, { source, itemId: item.id, itemCode: item.code || null, itemName: item.name || null }, data, new Date())
+    : decideSubmissionPricing(usable, source, {
+      acceptedTotal: data.acceptedTotal,
+      acceptedCurrency: data.acceptedCurrency,
+      travelers,
+      travelerCount: data.travelerCount,
+    });
   if (decision.mode !== "FIXED") return decision;
-  const { total, currency } = decision.snapshot;
+  const { total, currency, lines, unitPrice, units, itemName } = decision.snapshot;
   const fx = await sdgSnapshot(currency, total);
   return {
     ...decision,
@@ -136,6 +183,7 @@ export async function resolveSubmissionPricing(data, { travelers = 0 } = {}) {
       amount: total,
       currency,
       ...fx,
+      lines: lines || [{ key: null, label: itemName || "الخدمة", quantity: units, unitPrice: String(money(unitPrice)), total: String(money(total)) }],
       description: `سعر ثابت من الكتالوج: ${decision.snapshot.itemName || ""}`.trim(),
       status: "APPROVED",
       decidedAt: new Date(decision.snapshot.acceptedAt),

@@ -17,7 +17,7 @@ import { WORKFLOW_INCLUDE } from "../contact-request-workflow/workflow-lock.js";
 import { paymentLockReasons } from "../contact-request-workflow/workflow-policy.js";
 import { deriveTrackingStatusLabel } from "../contact-request-tracking/contact-request-tracking.status.js";
 import { recordPaymentReceipt } from "../contact-request-tracking/contact-request-tracking.service.js";
-import { loadSettlementOptions } from "../payment-settlement/payment-settlement.service.js";
+import { loadSettlement } from "../payment-settlement/payment-settlement.service.js";
 
 export const PAYMENT_ACCESS_TTL_MS = 72 * 60 * 60 * 1000;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{40,64}$/;
@@ -65,6 +65,9 @@ export async function issuePaymentAccess(contactRequestId, now = new Date()) {
   return { token, expiresAt: expiresAt.toISOString() };
 }
 
+/** The token as a query scope, or null when it is not even well formed. */
+export const paymentAccessScope = (token) => (isWellFormedPaymentToken(token) ? accessScope(token) : null);
+
 async function findWithToken(contactRequestId, token) {
   if (!isWellFormedPaymentToken(token)) return null;
   return prisma.contactRequest.findFirst({
@@ -84,7 +87,7 @@ export async function getPaymentAccessSummary(contactRequestId, token) {
   const open = Boolean(invoice) && request.status !== "CLOSED" && locks.length === 0 && request.paymentStatus === "AWAITING_TRANSFER";
   // Every way the agency accepts this invoice now: its own currency, and the
   // frozen SDG equivalent into an account the agency marked for it.
-  const settlementOptions = open ? await loadSettlementOptions(prisma, invoice) : [];
+  const { options: settlementOptions, rate: paymentRate } = open ? await loadSettlement(prisma, invoice, request.documents) : { options: [], rate: null };
   // Kept for app versions that read `accounts` (invoice currency only).
   const accounts = settlementOptions
     .filter((option) => option.kind === "INVOICE_CURRENCY")
@@ -108,6 +111,7 @@ export async function getPaymentAccessSummary(contactRequestId, token) {
       rejectionReason: request.paymentStatus === "AWAITING_TRANSFER" ? request.paymentRejectionReason || null : null,
       accounts,
       settlementOptions,
+      paymentRate,
       invoiceVersion: invoice?.version ?? null,
       exchangeRateToSdg: invoice?.exchangeRateToSdg != null ? String(invoice.exchangeRateToSdg) : null,
       expiresAt: request.paymentAccessExpiresAt?.toISOString() ?? null,

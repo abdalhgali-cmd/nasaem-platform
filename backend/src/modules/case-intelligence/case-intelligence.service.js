@@ -73,6 +73,12 @@ export function normalize(value) {
   return String(value || "").toUpperCase().replace(/\s+/g, "").trim();
 }
 
+/** The same passport twice among these travelers (submissions are refused). */
+export function hasDuplicatePassport(travelers) {
+  const numbers = (travelers || []).map((traveler) => normalize(traveler?.passportNo)).filter(Boolean);
+  return new Set(numbers).size !== numbers.length;
+}
+
 // Where OCR read something different from what the customer confirmed.
 // Reported for a human to look at — never auto-corrected and never a
 // rejection, since OCR is assistive and the confirmed value is the one the

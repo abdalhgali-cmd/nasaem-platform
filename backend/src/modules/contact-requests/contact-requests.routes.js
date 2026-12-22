@@ -1,3 +1,4 @@
+import { confirmRateHandler, postReconciliation, postResolution } from "../payment-settlement/payment-settlement.controller.js";
 import { changeHandlers, patchChange } from "../service-changes/service-changes.controller.js";
 import { postClaim } from "./contact-request-claim.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
@@ -135,6 +136,7 @@ function handleReceiptUpload(req, res, next) {
   });
 }
 router.get("/:id/payment-access", paymentAccessLimiter, getPaymentAccess);
+router.post("/:id/payment-access/rate", paymentAccessLimiter, confirmRateHandler("access"));
 router.post("/:id/payment-access/receipt", paymentAccessLimiter, requireFeatureEnabled("CUSTOMER_UPLOAD"), handleReceiptUpload, postPaymentAccessReceipt);
 
 // Staff: customer message delivery records for a case + manual retry.
@@ -315,6 +317,8 @@ router.post(
   requireFeatureEnabled("PAYMENTS"),
   confirmPayment
 );
+router.post("/:id/reconciliations", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), requireContactRequestOrganization, postReconciliation);
+router.post("/:id/reconciliations/:reconciliationId/resolve", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), requireContactRequestOrganization, postResolution);
 router.post(
   "/:id/reject-payment",
   requireAuth,

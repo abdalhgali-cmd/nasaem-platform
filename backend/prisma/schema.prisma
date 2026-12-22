@@ -138,13 +138,13 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  branches        Branch[]
-  users           User[]
-  customers       Customer[]
-  orders          Order[]
-  contactRequests ContactRequest[]
-  activityLogs    ActivityLog[]
-  intakeDrafts    IntakeDraft[]
+  branches         Branch[]
+  users            User[]
+  customers        Customer[]
+  orders           Order[]
+  contactRequests  ContactRequest[]
+  activityLogs     ActivityLog[]
+  intakeDrafts     IntakeDraft[]
   staffDepartments StaffDepartment[]
 }
 
@@ -510,14 +510,14 @@ model Customer {
 }
 
 model Service {
-  id                         String   @id @default(cuid())
-  code                       String   @unique
+  id                         String    @id @default(cuid())
+  code                       String    @unique
   name                       String
   category                   String
   description                String?
-  basePrice                  Decimal  @db.Decimal(12, 2)
-  currency                   String   @default("SAR")
-  active                     Boolean  @default(true)
+  basePrice                  Decimal   @db.Decimal(12, 2)
+  currency                   String    @default("SAR")
+  active                     Boolean   @default(true)
   // Platform 3.0 Phase 3 (Dynamic Service Catalog) — admin-configurable
   // display metadata. iconKey/imageKey mirror HomepageSection's pattern
   // exactly: iconKey is validated against the shared ICON_KEYS allow-list
@@ -525,7 +525,7 @@ model Service {
   // (`service-image-<id>`) set only after a successful image upload.
   // features is a small array of short bullet strings, not a separate
   // table — nothing here needs its own identity, ordering or relations.
-  sortOrder                  Int      @default(0)
+  sortOrder                  Int       @default(0)
   iconKey                    String?
   imageKey                   String?
   features                   Json?
@@ -539,7 +539,7 @@ model Service {
   // motionVideoKey so an admin can enable motion without needing an upload.
   heroImageKey               String?
   heroImageMobileKey         String?
-  motionEnabled              Boolean  @default(false)
+  motionEnabled              Boolean   @default(false)
   motionVideoKey             String?
   // Platform 3.0 Phase 8 (Security Approvals) — same free-text rationale
   // as VisaType.processingTime: wording varies too much ("same day",
@@ -554,9 +554,9 @@ model Service {
   // paymentAfterDocumentReview: for FIXED, payment opens only once the
   // documents are approved, at the same accepted price.
   // Plain strings validated in code (services/visa-types validators).
-  pricingMode                String   @default("QUOTE")
-  priceUnit                  String   @default("PER_REQUEST")
-  paymentAfterDocumentReview Boolean  @default(false)
+  pricingMode                String    @default("QUOTE")
+  priceUnit                  String    @default("PER_REQUEST")
+  paymentAfterDocumentReview Boolean   @default(false)
   // Umrah packages (owner brief 2026-12-13, phases 1 and 8): the trip's
   // length, dates and terms shown on the package, and its seats. A flight/sea
   // request reserves one seat per pilgrim at submission, under a conditional
@@ -568,9 +568,9 @@ model Service {
   terms                      String?
   // Unused since 2026-12-14 (owner: no automatic seat holds); kept, not dropped.
   seatsTotal                 Int?
-  seatsReserved              Int      @default(0)
-  createdAt                  DateTime @default(now())
-  updatedAt                  DateTime @updatedAt
+  seatsReserved              Int       @default(0)
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   orderItems      OrderItem[]
   workflows       Workflow[]
@@ -725,16 +725,16 @@ model Workflow {
 }
 
 model Order {
-  id             String              @id @default(cuid())
-  orderNumber    String              @unique
-  customerId     String
-  assignedUserId String?
-  branchId       String?
-  status         OrderStatus         @default(NEW)
-  paymentStatus  PaymentStatus       @default(UNPAID)
-  priority       String              @default("NORMAL")
-  totalAmount    Decimal             @db.Decimal(12, 2)
-  currency       String              @default("SAR")
+  id                        String              @id @default(cuid())
+  orderNumber               String              @unique
+  customerId                String
+  assignedUserId            String?
+  branchId                  String?
+  status                    OrderStatus         @default(NEW)
+  paymentStatus             PaymentStatus       @default(UNPAID)
+  priority                  String              @default("NORMAL")
+  totalAmount               Decimal             @db.Decimal(12, 2)
+  currency                  String              @default("SAR")
   // Customer self-checkout only: durable retry identity, scoped to its owner.
   // Staff and historical orders keep these nullable fields unset.
   selfSubmissionKey         String?
@@ -749,14 +749,14 @@ model Order {
   // historical facts). totalAmount keeps its existing meaning (the actual
   // amount owed/charged); originalAmount is the pre-discount subtotal —
   // absent (null) on every order that never used a coupon.
-  couponId       String?
-  couponCode     String?
-  discountType   CouponDiscountType?
-  discountValue  Decimal?            @db.Decimal(12, 2)
-  originalAmount Decimal?            @db.Decimal(12, 2)
-  discountAmount Decimal?            @db.Decimal(12, 2)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
+  couponId                  String?
+  couponCode                String?
+  discountType              CouponDiscountType?
+  discountValue             Decimal?            @db.Decimal(12, 2)
+  originalAmount            Decimal?            @db.Decimal(12, 2)
+  discountAmount            Decimal?            @db.Decimal(12, 2)
+  createdAt                 DateTime            @default(now())
+  updatedAt                 DateTime            @updatedAt
 
   organizationId String @default("org_nasaem_default")
 
@@ -774,8 +774,8 @@ model Order {
   umrahGroupMember UmrahGroupMember[]
   couponUsage      CouponUsage?
 
-  @@index([customerId])
   @@unique([customerId, selfSubmissionKey])
+  @@index([customerId])
   @@index([assignedUserId])
   @@index([branchId])
   @@index([status])
@@ -930,11 +930,12 @@ model Payment {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  reviewedBy User?     @relation("PaymentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
-  createdBy  User?     @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  refundOf   Payment?  @relation("PaymentRefunds", fields: [refundOfPaymentId], references: [id], onDelete: Restrict)
-  refunds    Payment[] @relation("PaymentRefunds")
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewedBy User?           @relation("PaymentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  createdBy  User?           @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  refundOf   Payment?        @relation("PaymentRefunds", fields: [refundOfPaymentId], references: [id], onDelete: Restrict)
+  refunds    Payment[]       @relation("PaymentRefunds")
+  receipt    PaymentReceipt?
 
   @@index([refundOfPaymentId])
   @@index([kind])
@@ -1437,13 +1438,14 @@ model ContactRequest {
   refunds                ContactRequestRefund[]
   umrahTravelPlan        UmrahTravelPlan?
   // Seats this request holds on its package (flight/sea); 0 once released.
-  seatsHeld              Int                     @default(0)
+  seatsHeld              Int                         @default(0)
   providerSubmissions    ProviderSubmission[]
   tasks                  CaseTask[]
   notes                  CaseNote[]
   notifications          Notification[]
   customerMessages       CustomerMessageDelivery[]
   serviceChanges         ServiceChangeRequest[]
+  reconciliations        PaymentReconciliation[]
 
   @@unique([parentRequestId, linkKind])
   @@index([status])
@@ -1624,37 +1626,37 @@ model IntakeDraft {
 }
 
 model ContactRequestDocument {
-  id                String                       @id @default(cuid())
+  id                  String                       @id @default(cuid())
   // Nullable since Release B: a document uploaded during an intake draft
   // has no ContactRequest yet (draftId below holds it instead), and is
   // re-pointed here when the draft is submitted. Every pre-existing row
   // keeps its value, and every existing query by contactRequestId is
   // unaffected.
-  contactRequestId  String?
-  draftId           String?
-  label             String
-  fileName          String
-  storagePath       String
-  mimeType          String
-  sizeBytes         Int
-  status            ContactRequestDocumentStatus @default(PENDING)
-  reviewNote        String?
-  reviewedByUserId  String?
-  reviewedAt        DateTime?
+  contactRequestId    String?
+  draftId             String?
+  label               String
+  fileName            String
+  storagePath         String
+  mimeType            String
+  sizeBytes           Int
+  status              ContactRequestDocumentStatus @default(PENDING)
+  reviewNote          String?
+  reviewedByUserId    String?
+  reviewedAt          DateTime?
   // Smart Case Operations — Release A. Which traveler this document belongs
   // to (null for a CUSTOMER/CASE-scoped document, e.g. a general payment
   // receipt). onDelete: SetNull — deleting a traveler record must never
   // delete the customer's already-uploaded file.
-  travelerId        String?
+  travelerId          String?
   // Versioning: when a rejected document is replaced by a new upload for the
   // same requirement+traveler, the OLD row gets supersededAt set instead of
   // being deleted or mutated — history is preserved, and "the current
   // version" is simply the row (per requirement+traveler) with
   // supersededAt null. Null on every pre-existing row (all still current).
-  supersededAt      DateTime?
+  supersededAt        DateTime?
   // Smart Case Operations — Release F. Gates whether this document may
   // leave the platform in a provider package; see DocumentClassification.
-  classification    DocumentClassification       @default(CUSTOMER_DOCUMENT)
+  classification      DocumentClassification       @default(CUSTOMER_DOCUMENT)
   // Platform 3.0 Phase 6 (Attachment Engine) — links this upload to the
   // specific VisaRequirement checklist item it satisfies, so the upload
   // can actually be validated against that requirement's own allowedMime/
@@ -1663,33 +1665,33 @@ model ContactRequestDocument {
   // checklist (plain contact form, general attachments) keep working
   // unchanged. onDelete: SetNull — deleting a requirement definition must
   // never delete a customer's already-uploaded document.
-  requirementId     String?
+  requirementId       String?
   // Platform 3.0 Phase 7 (Passport OCR Configuration) — set only when the
   // linked VisaRequirement has ocrEnabled and the uploaded file is an
   // image. Purely informational/additive: nothing here is ever written
   // back onto authoritative data, and a failed/absent extraction never
   // blocks the upload itself (see maybeRunPassportOcr).
-  ocrResult         Json?
+  ocrResult           Json?
   // Image-quality hints for staff (blur, glare, darkness, crop, page check)
   // measured on the customer's device. Hints only — never a reason to refuse
   // a file — and never any text read from the passport.
-  qualitySignal     Json?
+  qualitySignal       Json?
   // Transfer receipts (FINANCIAL_DOCUMENT): what the customer says they paid,
   // validated by the server against the agency's eligible account and the
   // invoice version at upload — account snapshot, currency, amount, invoice
   // amount/currency/version, frozen rate. A claim to verify, never "paid".
-  paymentSettlement Json?
+  paymentSettlement   Json?
   // Umrah: the guarantor this file belongs to (a GUARANTOR-scoped requirement,
   // e.g. one residence permit per guarantor). SetNull, like travelerId.
-  guarantorId       String?
+  guarantorId         String?
   // Transfer receipts: the bank reference the customer typed (normalized) and
   // the agency account it was paid into. Used to detect the same transfer
   // presented for two requests; a duplicate blocks confirmation until an
   // administrator overrides it with a reason.
   transferReference   String?
   settlementAccountId String?
-  createdAt         DateTime                     @default(now())
-  updatedAt         DateTime                     @updatedAt
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
 
   contactRequest      ContactRequest?              @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
   draft               IntakeDraft?                 @relation(fields: [draftId], references: [id], onDelete: Cascade)
@@ -1766,6 +1768,8 @@ model ContactRequestOffer {
   contactRequestId  String
   carrier           String
   description       String?
+  // Staff only (see Invoice.internalNote).
+  internalNote      String?
   amount            Decimal   @db.Decimal(12, 2)
   currency          String    @default("SAR")
   // Exchange rate frozen when the price was issued (1 unit of `currency` in
@@ -1806,6 +1810,13 @@ model Invoice {
   amountSdg         Decimal?      @db.Decimal(14, 2)
   rateFixedAt       DateTime?
   description       String?
+  // Staff only, never sent to a customer: how the price was worked out
+  // (supplier cost, rate, agency margin).
+  internalNote      String?
+  // The itemised price: [{ label, quantity, unitPrice, total }] in `currency`.
+  lines             Json?
+  // When the customer confirmed the SDG amount at a newer exchange rate.
+  rateConfirmedAt   DateTime?
   status            InvoiceStatus @default(PENDING)
   // Incremented on every revision of the price. A customer approves or
   // rejects one exact version (the one displayed to them); a decision on
@@ -1953,7 +1964,14 @@ model TravelReminder {
 // (kind PAYMENT_RECEIPT, channel EMAIL).
 model PaymentReceipt {
   id                 String    @id @default(cuid())
-  contactRequestId   String    @unique
+  // A paid request, or one confirmed payment of an order: exactly one is set.
+  contactRequestId   String?   @unique
+  paymentId          String?   @unique
+  // The number the customer knows the request / order by.
+  orderReference     String?
+  organizationId     String?
+  // Copied from the invoice when the payment is approved; never recomputed.
+  lines              Json?
   receiptNo          String    @unique
   amount             Decimal   @db.Decimal(12, 2)
   currency           String
@@ -1979,9 +1997,13 @@ model PaymentReceipt {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  contactRequest ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  corrections PaymentReceiptCorrection[]
 
   @@index([pdfStatus])
+  @@index([organizationId, paidAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -2336,4 +2358,78 @@ model ServiceChangeRequest {
 
   @@index([contactRequestId])
   @@index([organizationId, status, createdAt])
+}
+
+// A corrected copy of an issued invoice (a misspelt name …). The original row
+// and file stay as they were; amounts are never corrected here (that is a
+// refund). payment-receipts/payment-receipts.service.js.
+model PaymentReceiptCorrection {
+  id              String   @id @default(cuid())
+  receiptId       String
+  version         Int
+  customerName    String
+  serviceName     String
+  reason          String
+  createdByUserId String?
+  storagePath     String?
+  sizeBytes       Int?
+  createdAt       DateTime @default(now())
+
+  receipt PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@unique([receiptId, version])
+}
+
+// A transfer that does not match what was owed (less, more, another currency
+// or account): it stays here until finance decides; the payment cannot be
+// confirmed meanwhile. payment-settlement/payment-reconciliation.js.
+model PaymentReconciliation {
+  id               String    @id @default(cuid())
+  organizationId   String
+  contactRequestId String
+  documentId       String?
+  kind             String
+  expectedAmount   Decimal   @db.Decimal(14, 2)
+  expectedCurrency String
+  receivedAmount   Decimal?  @db.Decimal(14, 2)
+  receivedCurrency String?
+  note             String?
+  status           String    @default("OPEN")
+  resolution       String?
+  resolutionNote   String?
+  openedByUserId   String?
+  resolvedByUserId String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([organizationId, status, createdAt])
+}
+
+// Prices the agency sets for a service rule (a country visa, an express fee,
+// an age band, a ferry class …): service-prices/service-prices.service.js. A
+// row is never edited: a new price closes the previous one, so what applied
+// on any day can always be read back. Supplier cost is staff only.
+model ServicePrice {
+  id               String    @id @default(cuid())
+  organizationId   String
+  code             String
+  variant          String    @default("")
+  kind             String    @default("PRICE")
+  label            String?
+  amount           Decimal   @db.Decimal(12, 2)
+  currency         String
+  minAge           Int?
+  maxAge           Int?
+  supplierCost     Decimal?  @db.Decimal(12, 2)
+  supplierCurrency String?
+  terms            Json?
+  validFrom        DateTime  @default(now())
+  validTo          DateTime?
+  createdByUserId  String?
+  createdAt        DateTime  @default(now())
+
+  @@index([organizationId, code, variant, validFrom])
 }

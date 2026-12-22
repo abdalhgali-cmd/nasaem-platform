@@ -1,4 +1,4 @@
-// Renders a paid receipt («إيصال سداد / Payment Receipt») as a PDF from the
+// Renders the official invoice («فاتورة وإيصال سداد») as a PDF from the
 // frozen PaymentReceipt row. It states only what the platform knows: the
 // agency's profile, the request, the amount actually confirmed and its
 // recorded exchange rate. It is not a tax invoice: no tax number or VAT line
@@ -8,11 +8,13 @@
 // the glyphs out right-to-left. Left-to-right runs inside Arabic text
 // (numbers, Latin words, e-mails) are pre-reversed so they read correctly,
 // and paired brackets are mirrored. Font: Amiri (SIL OFL 1.1, assets/fonts).
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import PDFDocument from "pdfkit";
 
 const FONTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../assets/fonts");
+const LOGO = path.join(FONTS_DIR, "../brand/logo.png");
 const REGULAR = path.join(FONTS_DIR, "Amiri-Regular.ttf");
 const BOLD = path.join(FONTS_DIR, "Amiri-Bold.ttf");
 
@@ -43,15 +45,19 @@ function khartoumDate(date) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date));
 }
 
+function khartoumTime(date) {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Khartoum", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(date));
+}
+
 // The receipt's lines, in order (pure; unit-tested).
 export function receiptLines(receipt) {
   const lines = [
-    ["رقم الإيصال", receipt.receiptNo, "ltr"],
-    ["تاريخ تأكيد السداد", khartoumDate(receipt.paidAt), "ltr"],
+    ["رقم الفاتورة", receipt.receiptNo, "ltr"],
+    ["تاريخ السداد ووقته", `${khartoumDate(receipt.paidAt)} ${khartoumTime(receipt.paidAt)}`, "ltr"],
     ["اسم العميل", receipt.customerName, "rtl"],
     ["الخدمة", receipt.serviceName, "rtl"],
-    ["عدد المسافرين", String(receipt.travelerCount), "ltr"],
-    ["رقم الطلب", receipt.contactRequestId, "ltr"],
+    ["عدد المستفيدين", String(receipt.travelerCount), "ltr"],
+    ["رقم الطلب", receipt.orderReference || receipt.contactRequestId, "ltr"],
     ["المبلغ المدفوع", money(receipt.amount, receipt.currency), "ltr"],
   ];
   if (receipt.amountSdg !== null && receipt.amountSdg !== undefined && receipt.currency !== "SDG") {
@@ -66,9 +72,15 @@ export function receiptLines(receipt) {
   return lines;
 }
 
-export function renderReceiptPdf(receipt, agency = {}) {
+// The itemised price; one line for the whole amount when none was recorded.
+export function receiptItems(receipt) {
+  const lines = Array.isArray(receipt.lines) ? receipt.lines.filter((line) => line?.label && line.total != null) : [];
+  return lines.length ? lines : [{ label: receipt.serviceName, quantity: 1, unitPrice: receipt.amount, total: receipt.amount }];
+}
+
+export function renderReceiptPdf(receipt, agency = {}, { signature = null, correction = null } = {}) {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 50, info: { Title: `Payment Receipt ${receipt.receiptNo}`, Author: agency.name || "" } });
+    const doc = new PDFDocument({ size: "A4", margin: 50, info: { Title: `Invoice ${receipt.receiptNo}`, Author: agency.name || "" } });
     const chunks = [];
     doc.on("data", (chunk) => chunks.push(chunk));
     doc.on("end", () => resolve(Buffer.concat(chunks)));
@@ -83,6 +95,7 @@ export function renderReceiptPdf(receipt, agency = {}) {
 
     doc.rect(0, 0, doc.page.width, 8).fill(blue);
     doc.fillColor(blue).font("ar-bold").fontSize(20);
+    if (fs.existsSync(LOGO)) doc.image(LOGO, left, 18, { fit: [96, 64] });
     doc.y = 30;
     ar(agency.name || "نسائم الحرمين");
     doc.font("ar").fontSize(10).fillColor("#444");
@@ -93,11 +106,15 @@ export function renderReceiptPdf(receipt, agency = {}) {
     doc.moveDown(0.8);
 
     doc.font("ar-bold").fontSize(18).fillColor("#111");
-    ar("إيصال سداد");
-    doc.font("ar").fontSize(11).fillColor("#555").text("Payment Receipt", { align: "right", width });
-    doc.moveDown(0.8);
+    ar("فاتورة وإيصال سداد");
+    doc.font("ar").fontSize(11).fillColor("#555").text("Invoice / Payment Receipt", { align: "right", width });
+    if (correction) {
+      doc.font("ar-bold").fontSize(10).fillColor("#8a5a00");
+      ar(`نسخة مصححة رقم ${correction.version} — ${correction.reason}`);
+    }
+    doc.moveDown(0.6);
 
-    const rowHeight = 26;
+    const rowHeight = 23;
     const labelWidth = 190;
     for (const [index, [label, value, direction]] of receiptLines(receipt).entries()) {
       const y = doc.y;
@@ -110,9 +127,55 @@ export function renderReceiptPdf(receipt, agency = {}) {
       doc.y = y + rowHeight;
     }
 
-    doc.moveDown(1.2);
-    doc.font("ar").fontSize(10).fillColor("#555");
-    ar("هذا إيصال يثبت استلام المبلغ أعلاه لطلبك، وليس فاتورة ضريبية.");
+    // Itemised breakdown: item, quantity, unit price, total.
+    doc.x = left;
+    doc.moveDown(0.5);
+    doc.font("ar-bold").fontSize(13).fillColor(blue);
+    ar("تفاصيل الخدمة");
+    const columns = [
+      { x: left + 260, width: width - 270, rtl: true, head: "البند", value: (line) => line.label },
+      { x: left + 205, width: 50, head: "العدد", value: (line) => String(line.quantity) },
+      { x: left + 105, width: 95, head: "سعر الوحدة", value: (line) => money(line.unitPrice, receipt.currency) },
+      { x: left + 5, width: 95, head: "الإجمالي", value: (line) => money(line.total, receipt.currency) },
+    ];
+    const cell = (text, column, y) => (ARABIC.test(String(text))
+      ? doc.text(rtlText(text), column.x, y, { width: column.width, align: "right", features: ["rtla"], lineBreak: false })
+      : doc.text(String(text), column.x, y, { width: column.width, align: "right", lineBreak: false }));
+    let rowY = doc.y;
+    doc.rect(left, rowY - 3, width, 21).fill("#e6ecf7");
+    doc.fillColor("#333").font("ar-bold").fontSize(11);
+    for (const column of columns) cell(column.head, column, rowY);
+    doc.font("ar").fontSize(11).fillColor("#111");
+    for (const line of receiptItems(receipt)) {
+      rowY += 21;
+      if (rowY > doc.page.height - 150) {
+        doc.addPage();
+        rowY = 50;
+      }
+      for (const column of columns) cell(column.value(line), column, rowY);
+    }
+    doc.y = rowY + 26;
+    doc.x = left;
+
+    doc.font("ar-bold").fontSize(11).fillColor("#111");
+    ar(`تقر ${agency.name || "نسائم الحرمين"} باستلام المبلغ أعلاه كاملًا مقابل الخدمة المبينة.`);
+    // The signature is the uploaded image or an empty line — never drawn here.
+    if (doc.y > doc.page.height - 130) doc.addPage();
+    doc.moveDown(0.5);
+    const signY = doc.y;
+    doc.font("ar").fontSize(10).fillColor("#333");
+    ar("التوقيع المعتمد");
+    if (signature?.image) {
+      doc.image(signature.image, left + width - 150, doc.y, { fit: [140, 44], align: "right" });
+      doc.y = signY + 62;
+      if (signature.signerName) ar(signature.signerName);
+    } else {
+      doc.moveTo(left + width - 150, signY + 48).lineTo(left + width, signY + 48).lineWidth(0.7).strokeColor("#999").stroke();
+      doc.y = signY + 54;
+    }
+    doc.moveDown(0.4);
+    doc.font("ar").fontSize(9).fillColor("#555");
+    ar("هذه فاتورة وكالة تثبت السداد، وليست فاتورة ضريبية.");
     ar("صدر آليًا بعد تأكيد موظف مختص للتحويل. للاستفسار تواصل مع الوكالة برقم الطلب.");
     doc.rect(0, doc.page.height - 8, doc.page.width, 8).fill(blue);
     doc.end();

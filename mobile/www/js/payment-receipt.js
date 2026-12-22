@@ -54,13 +54,59 @@ export function settlementOptionsHtml(options, esc, { invoiceAmount, invoiceCurr
           <small dir="ltr">${esc(option.currency || option.payCurrency || "")}</small>
         </span>
         <span class="settlement-amount">حوّل <strong><bdi>${esc(pay)}</bdi></strong></span>
-        ${sdg ? `<span class="field-hint settlement-note">سداد بالجنيه السوداني بالمبلغ المثبّت على فاتورتك عند إصدارها (سعر الصرف <bdi>${esc(Number(option.rate).toLocaleString("en-US"))}</bdi>). فاتورتك الأصلية <bdi>${esc(formatAmount(invoiceAmount, invoiceCurrency))}</bdi> لا تتغيّر.</span>` : ""}
+        ${sdg ? `<span class="field-hint settlement-note">سداد بالجنيه السوداني بالمبلغ المعتمد لفاتورتك (سعر الصرف <bdi>${esc(Number(option.rate).toLocaleString("en-US"))}</bdi>). فاتورتك الأصلية <bdi>${esc(formatAmount(invoiceAmount, invoiceCurrency))}</bdi> لا تتغيّر.</span>` : ""}
         ${option.accountName ? `<span>صاحب الحساب: ${esc(option.accountName)}</span>` : ""}
         ${option.accountNumber ? copyRow(option.accountNumber, "نسخ رقم الحساب", esc) : ""}
         ${option.iban ? copyRow(option.iban, "نسخ IBAN", esc) : ""}
       </label>`;
     })
     .join("")}</div>`;
+}
+
+// Where the exchange rate of an open payment stands (backend payable-rate.js):
+// when it moved, the SDG accounts appear only after the customer confirms the
+// new amount; when there is none, SDG payment stops until it is back.
+export function rateBlocksPayment(rate) {
+  return rate?.state === "CHANGED" || rate?.state === "UNAVAILABLE";
+}
+
+export function rateNoticeHtml(rate, esc) {
+  if (!rateBlocksPayment(rate)) return "";
+  const changed = rate.state === "CHANGED" && rate.current;
+  const row = (label, value) => `<div><dt>${label}</dt><dd><bdi>${esc(value)}</bdi></dd></div>`;
+  return `<div class="detail-block rate-notice" id="rateNotice" data-rate-state="${esc(rate.state)}" role="status">
+    <strong>${changed ? "تغيّر سعر الصرف" : "الدفع بالجنيه متوقف مؤقتًا"}</strong>
+    <p class="field-hint">${esc(rate.message || "")}</p>
+    ${changed ? `<dl class="rate-rows">
+      ${row("سعر الخدمة", formatAmount(rate.amount, rate.currency))}
+      ${row("سعر الصرف الحالي", Number(rate.current.rate).toLocaleString("en-US"))}
+      ${rate.stored ? row("المبلغ السابق", formatAmount(rate.stored.amountSdg, "SDG")) : ""}
+      ${row("المبلغ الجديد", formatAmount(rate.current.amountSdg, "SDG"))}
+    </dl>` : ""}
+    <p class="field-error" data-rate-error role="alert" hidden></p>
+    <button type="button" class="${changed ? "primary" : "secondary"}" data-rate-action>${changed ? "أوافق على المبلغ الجديد" : "إعادة المحاولة"}</button>
+  </div>`;
+}
+
+/** `confirm(body)` sends the confirmation; `reload()` shows the payment as it is now. */
+export function bindRateNotice(root, rate, { confirm, reload }) {
+  const box = root.querySelector("#rateNotice");
+  if (!box) return;
+  const button = box.querySelector("[data-rate-action]");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      if (rate.state === "CHANGED") await confirm({ rate: rate.current.rate, amountSdg: rate.current.amountSdg });
+      await reload();
+    } catch (error) {
+      // The rate moved again meanwhile: show the newest amount.
+      if (error?.status === 409) return reload(error.message);
+      const problem = box.querySelector("[data-rate-error]");
+      problem.textContent = error?.message || "تعذّر الاتصال. أعد المحاولة.";
+      problem.hidden = false;
+      button.disabled = false;
+    }
+  });
 }
 
 // When no active account can take this payment, say exactly that.
@@ -221,7 +267,7 @@ export function isAlreadySubmitted(error) {
 
 // Settlement refusals that a refreshed payment screen fixes.
 export function needsRefresh(error) {
-  return error?.status === 409 && ["INVOICE_CHANGED", "SETTLEMENT_ACCOUNT_INVALID"].includes(error?.code);
+  return error?.status === 409 && ["INVOICE_CHANGED", "SETTLEMENT_ACCOUNT_INVALID", "EXCHANGE_RATE_CHANGED", "EXCHANGE_RATE_UNAVAILABLE"].includes(error?.code);
 }
 
 export function bindCopyButtons(root, toast) {

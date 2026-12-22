@@ -11,7 +11,7 @@ import { bindProgressTrack, journeyBlockHtml, progressBlockHtml, runProgressActi
 import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
 import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
-import { bindCopyButtons, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
+import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
 import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
@@ -480,12 +480,13 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
 
       ${umrah ? umrahJourneyHtml(umrah, esc, icon, { detailsHtml: progressBlockHtml(request.progress, esc, request) }) : journeyBlockHtml(request.progress, esc, request)}
 
-      ${pricing || payState.label ? `
+      ${pricing || payState.label || request.officialInvoice ? `
         <div class="detail-block quote-block" id="quoteBlock">
           <h4>${pricing ? "السعر والدفع" : "الدفع"}</h4>
           ${pricing ? `<strong class="quote-amount">${esc(price)}</strong>${pricing.label ? `<small>${esc(pricing.label)}</small>` : ""}${sdgLine ? `<small class="quote-sdg">${esc(sdgLine)}</small>` : sdgUnavailable(pricing) ? `<small class="quote-sdg-unavailable">${esc(SDG_UNAVAILABLE_NOTICE)}</small>` : ""}${request.invoice?.description ? `<p>${esc(request.invoice.description)}</p>` : ""}` : ""}
           ${payState.label ? `<div class="pay-state pay-state-${esc(payState.tone)}" role="status"><b>${esc(payState.label)}</b><span>${esc(payState.detail)}</span></div>` : ""}
           ${canApprove ? `<button class="primary" id="approveBtn">موافق على السعر</button><button class="secondary" id="rejectBtn">رفض العرض</button>` : ""}
+          ${request.officialInvoice && !egypt ? `<button class="secondary" id="officialInvoiceBtn">${icon("download", { size: 16 })} تنزيل الفاتورة <bdi>${esc(request.officialInvoice.number)}</bdi></button>` : ""}
           ${canPay ? `<button class="primary" id="paymentInfoBtn">عرض بيانات الدفع</button><button class="secondary" id="uploadReceiptBtn">رفع إثبات الدفع</button>` : ""}
         </div>` : ""}
 
@@ -580,6 +581,9 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
           .catch((error) => toast(error.message, { tone: "error" }));
       });
     });
+    bodyEl.querySelector("#officialInvoiceBtn")?.addEventListener("click", () => (viaTracking
+      ? downloadTrackedPath(`/tracking/requests/${request.id}/payment-receipt/file`)
+      : downloadAccountPath(`/customer/requests/${request.id}/payment-receipt/file`)));
     bodyEl.querySelectorAll(".egypt-file-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const kind = btn.dataset.egyptFile;
@@ -711,7 +715,8 @@ async function showPaymentStep(panel, { request, currency, price, onUploaded, ke
   const payable = request.invoice || (request.offers || []).find((offer) => offer.id === request.selectedOfferId) || {};
   let options = Array.isArray(request.paymentSettlementOptions) && request.paymentSettlementOptions.length ? request.paymentSettlementOptions : null;
   let loadError = null;
-  if (!options) {
+  const rate = request.paymentRate || null;
+  if (!options && !rateBlocksPayment(rate)) {
     // Older server, or a view without the options: the invoice-currency accounts.
     try {
       const res = await tracking.getPaymentAccounts(currency);
@@ -721,11 +726,13 @@ async function showPaymentStep(panel, { request, currency, price, onUploaded, ke
       options = [];
     }
   }
+  options = options || [];
   panel.innerHTML = `
     <div class="detail-block payment-step" data-testid="tracking-payment-step">
       <h4>الدفع بالتحويل البنكي</h4>
       ${paymentSafetyHtml()}
       ${price ? `<p class="payment-amount">قيمة الفاتورة: <strong>${esc(price)}</strong></p>` : ""}
+      ${rateNoticeHtml(rate, esc)}
       ${loadError
         ? errorState(loadError.message, { onRetry: () => showPaymentStep(panel, { request, currency, price, onUploaded, keptReceipt, notice }) })
         : options.length
@@ -736,9 +743,13 @@ async function showPaymentStep(panel, { request, currency, price, onUploaded, ke
                <button type="submit" class="primary" id="receiptSubmitBtn">إرسال إشعار التحويل</button>
                <small>بعد الرفع تصبح حالة الدفع «بانتظار مراجعة الدفع» حتى تؤكد الوكالة استلام المبلغ.</small>
              </form>`
-          : noSettlementAccountHtml(esc, payable.currency || currency)}
+          : rateBlocksPayment(rate) ? "" : noSettlementAccountHtml(esc, payable.currency || currency)}
     </div>`;
   bindCopyButtons(panel, toast);
+  bindRateNotice(panel, rate, {
+    confirm: (body) => tracking.confirmPaymentRate(requestId, body),
+    reload: (message) => onUploaded({ reopenPayment: { keptReceipt, notice: message || "" } }),
+  });
   const form = panel.querySelector("#receiptForm");
   if (!form) return;
   const picker = bindReceiptPicker(form, { esc, icon, validate: (file) => validateFile(file, null), initialFile: keptReceipt });

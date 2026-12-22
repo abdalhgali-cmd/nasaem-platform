@@ -33,7 +33,7 @@ import {
   ShoppingBag,
   PlaneTakeoff,
   FilePlus2,
-  Receipt,
+  Receipt, ReceiptText, Coins,
   Wallet,
   Landmark,
   BadgePercent,
@@ -94,6 +94,8 @@ export const navigationGroups: readonly { id: string; label: string; items: read
   ] },
   { id: "finance", label: "المال والتقارير", items: [
     { href: "/admin/payment-review", label: "مراجعة الدفعات", icon: CreditCard, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/invoices", label: "الفواتير والتسويات", icon: ReceiptText, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/service-prices", label: "أسعار الخدمات والصرف", icon: Coins, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     toolItem("payments", Receipt),
     toolItem("payment-accounts", Wallet),
     { href: "/admin/reports", label: "التقارير", icon: BarChart3, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },

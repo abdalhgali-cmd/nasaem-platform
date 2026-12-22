@@ -184,7 +184,13 @@ test.describe.serial("Next.js admin: request workflow in /admin/cases, /admin/pa
     });
     expect(again.status()).toBe(201);
     await page.reload();
-    await page.locator("article", { hasText: name }).getByRole("button", { name: /تأكيد الدفع/ }).click();
+    // The amount on the bank statement is required, and it must match.
+    const review = page.locator("article", { hasText: name });
+    await review.getByRole("button", { name: /تأكيد الدفع/ }).click();
+    await expect(page.getByText("أدخل المبلغ المستلم كما يظهر في كشف البنك.")).toBeVisible();
+    const owed = (await (await api.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.invoice;
+    await review.getByTestId("received-amount").fill(String(Number(owed.amount)));
+    await review.getByRole("button", { name: /تأكيد الدفع/ }).click();
     await expect(page.getByText(/تم تأكيد الدفع/)).toBeVisible({ timeout: 15_000 });
     detail = (await (await api.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
     expect(detail.paymentStatus).toBe("CONFIRMED");

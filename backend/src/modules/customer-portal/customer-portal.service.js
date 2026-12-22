@@ -5,7 +5,8 @@ import { WORKFLOW_INCLUDE } from "../contact-request-workflow/workflow-lock.js";
 import { egyptOverview } from "../egypt-clearance/egypt-approval-rules.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "../contact-request-tracking/customer-checklist.js";
 import { isPaymentOpen } from "../contact-request-tracking/contact-request-tracking.service.js";
-import { loadSettlementOptions, payableOf } from "../payment-settlement/payment-settlement.service.js";
+import { publicPrice } from "../payment-settlement/public-price.js";
+import { loadSettlement, payableOf } from "../payment-settlement/payment-settlement.service.js";
 import prisma from "../../config/database.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { getSystemActorId } from "../../utils/systemActor.js";
@@ -249,7 +250,7 @@ export { COUPON_ERROR_MESSAGES };
 const CUSTOMER_REQUEST_INCLUDE = {
   serviceRef: { select: { id: true, name: true, category: true, features: true } },
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
-  invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
+  invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, lines: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
   offers: { select: { id: true, carrier: true, description: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, guarantorId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true, visaState: true, visaStateReason: true, visaFollowUpAt: true, visaNumber: true, visaIssuedAt: true }, orderBy: { sortOrder: "asc" } },
@@ -301,8 +302,9 @@ function toCustomerRequest(request) {
     latestUpdateAt: request.updatedAt,
     nextAction: getRequestNextAction(request),
     notes: request.outcomeNote || null,
-    invoice: request.invoice,
-    offers: request.offers,
+    invoice: publicPrice(request.invoice),
+    offers: (request.offers || []).map(publicPrice),
+    officialInvoice: request.paymentReceipt ? { number: request.paymentReceipt.receiptNo, ready: request.paymentReceipt.pdfStatus === "READY" } : null,
     selectedOfferId: request.selectedOfferId,
     documents: request.documents,
     deliverables: publishedDeliverables(request),
@@ -328,9 +330,11 @@ export async function getMyRequestById(customerId, requestId) {
     select: { action: true, createdAt: true },
   });
   // How an open payment may be settled (same options as phone tracking).
-  const paymentSettlementOptions = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request) ? await loadSettlementOptions(prisma, payableOf(request)) : [];
+  const settlement = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request)
+    ? await loadSettlement(prisma, payableOf(request), await prisma.contactRequestDocument.findMany({ where: { contactRequestId: requestId, classification: "FINANCIAL_DOCUMENT" }, select: { classification: true, paymentSettlement: true } }))
+    : { options: [], rate: null };
   const [withServices] = await withUmrahTicketServices([request]);
-  return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions };
+  return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions: settlement.options, paymentRate: settlement.rate };
 }
 
 export async function uploadMyRequestDocument(customerId, requestId, { label, file, requirementId, travelerId, guarantorId, quality }) {

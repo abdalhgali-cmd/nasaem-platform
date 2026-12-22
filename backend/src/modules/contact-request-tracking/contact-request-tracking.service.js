@@ -19,7 +19,9 @@ import { notifyAdmins, refreshCaseTasks } from "../contact-requests/contact-requ
 import { ACTIONS, allowedActions, checkAction, paymentLockReasons, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { egyptOverview, isApprovalIssued } from "../egypt-clearance/egypt-approval-rules.js";
-import { loadSettlementAccounts, payableOf, resolveSettlement, settlementOptions } from "../payment-settlement/payment-settlement.service.js";
+import { publicPrice } from "../payment-settlement/public-price.js";
+import { getCurrencyRates } from "../flights/flights.service.js";
+import { loadSettlementAccounts, payableOf, resolveSettlement, settlementView } from "../payment-settlement/payment-settlement.service.js";
 import { classifyTransferReference, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "./customer-checklist.js";
 
@@ -166,8 +168,8 @@ export async function listContactRequestsForPhone(phoneNormalized) {
   const settlementByRequest = new Map();
   const awaiting = requests.filter((row) => row.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(row)).map((row) => [row, payableOf(row)]).filter(([, payable]) => payable);
   if (awaiting.length) {
-    const accounts = await loadSettlementAccounts(prisma, awaiting.map(([, payable]) => payable));
-    for (const [row, payable] of awaiting) settlementByRequest.set(row.id, settlementOptions(payable, accounts));
+    const [accounts, rates] = await Promise.all([loadSettlementAccounts(prisma, awaiting.map(([, payable]) => payable)), getCurrencyRates()]);
+    for (const [row, payable] of awaiting) settlementByRequest.set(row.id, settlementView(payable, accounts, rates, row.documents));
   }
 
   // Whether an optional Umrah ticket booking can be offered now.
@@ -200,6 +202,8 @@ export async function listContactRequestsForPhone(phoneNormalized) {
 
     return {
       ...customerRequest,
+      invoice: publicPrice(request.invoice),
+      offers: request.offers.map(publicPrice),
       // Internal file locations are never sent to the customer; files are
       // downloaded through the ownership-checked /file routes instead.
       documents: request.documents.map(({ storagePath, ...document }) => document),
@@ -217,7 +221,10 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       paymentAccounts: paymentCurrency && isPaymentOpen(request)
         ? paymentAccounts.filter((account) => account.currency === paymentCurrency)
         : [],
-      paymentSettlementOptions: settlementByRequest.get(request.id) || [],
+      paymentSettlementOptions: settlementByRequest.get(request.id)?.options || [],
+      // Where the exchange rate of an open payment stands (payable-rate.js).
+      officialInvoice: paymentReceipt ? { number: paymentReceipt.receiptNo, ready: paymentReceipt.pdfStatus === "READY" } : null,
+      paymentRate: settlementByRequest.get(request.id)?.rate || null,
       // Egypt security approval: its own timeline and typed files.
       egypt: egyptOverview(request, { receipt: paymentReceipt }),
       paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason
@@ -259,7 +266,7 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
     result = await withLockedRequest(contactRequestId, scope, async (tx, request) => {
       const refusal = checkAction(ACTIONS.UPLOAD_RECEIPT, request);
       if (refusal) refuseWith(refusal);
-      const resolved = await resolveSettlement(tx, payableOf(request), settlementChoice);
+      const resolved = await resolveSettlement(tx, payableOf(request), settlementChoice, request.documents);
       if (resolved.refusal) refuseWith(resolved.refusal);
       // The bank reference, when typed, must be a usable one; the same
       // transfer already presented for another request is flagged for the

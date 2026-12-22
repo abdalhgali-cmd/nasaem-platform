@@ -4,6 +4,7 @@ import { withMaskedCustomer } from "../../utils/passportMask.js";
 const { Prisma } = prismaPackage;
 import crypto from "node:crypto";
 import prisma from "../../config/database.js";
+import { createReceiptForPayment } from "../payment-receipts/payment-receipts.service.js";
 import { computeSettlement, refundableAmount, toMoney } from "./settlement.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { safeUserSelect, safeCustomerSelect } from "../../utils/safeSelects.js";
@@ -173,6 +174,7 @@ export async function createPayment(data, organizationId, actorId = null) {
     });
 
     await recalculateOrderPaymentStatus(tx, order.id);
+    if (!pendingReview) await createReceiptForPayment(tx, payment.id, { userId: actorId });
     return { payment: await tx.payment.findUnique({ where: { id: payment.id }, include: paymentInclude }), replayed: false };
   });
 
@@ -268,6 +270,7 @@ export async function confirmPayment(id, reviewedByUserId, organizationId) {
       data: { status: "PAID", reviewStatus: "CONFIRMED", reviewedByUserId, reviewedAt: new Date() },
     });
     await recalculateOrderPaymentStatus(tx, payment.orderId);
+    await createReceiptForPayment(tx, id, { userId: reviewedByUserId });
 
     return tx.payment.findUnique({ where: { id }, include: paymentInclude });
   });

@@ -251,7 +251,7 @@ describe("payment access token: scope and limits", () => {
     const res = await access(id, paymentAccess.token);
     assert.equal(res.status, 200);
     assert.deepEqual(Object.keys(res.body.data).sort(), [
-      "accounts", "amount", "amountSdg", "currency", "exchangeRateToSdg", "expiresAt", "id", "invoiceVersion", "lockReasons", "paymentOpen",
+      "accounts", "amount", "amountSdg", "currency", "exchangeRateToSdg", "expiresAt", "id", "invoiceVersion", "lockReasons", "paymentOpen", "paymentRate",
       "paymentStatus", "paymentStatusLabel", "rejectionReason", "service", "settlementOptions", "statusLabel", "visaTypeCode",
     ]);
     const text = JSON.stringify(res.body);

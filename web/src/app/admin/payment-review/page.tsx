@@ -7,6 +7,7 @@ import { CheckCircle2, CreditCard, ExternalLink, FileText, RefreshCw, XCircle } 
 import { Button } from "@/components/ui/button";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { API_URL } from "@/lib/api-url";
+import { ReceivedAmountFields, receivedProblem, type Received } from "@/components/admin/received-amount";
 
 type Item = {
   source: string;
@@ -41,6 +42,7 @@ export default function PaymentReviewPage() {
   const [workingId, setWorkingId] = React.useState<string | null>(null);
   const [rejectingId, setRejectingId] = React.useState<string | null>(null);
   const [confirmReasons, setConfirmReasons] = React.useState<Record<string, string>>({});
+  const [received, setReceived] = React.useState<Record<string, Received>>({});
   const [rejectReason, setRejectReason] = React.useState("");
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
@@ -65,10 +67,20 @@ export default function PaymentReviewPage() {
     }
   }
 
+  const receivedOf = (item: Item): Received => received[item.id] || { amount: "", currency: item.transferClaim?.payCurrency || item.currency || "SDG" };
+
   async function confirmPayment(item: Item) {
     const reason = (confirmReasons[item.id] || "").trim();
     if (item.source === "contact_request" && item.needsConfirmReason && reason.length < 5) {
       setError("لا يوجد إيصال تحويل لهذا الطلب. اكتب سبب تأكيد الدفع بدون إيصال (5 أحرف على الأقل).");
+      return;
+    }
+    // The server compares this with what was owed; a difference opens a case
+    // in «التسويات المالية» and confirms nothing.
+    const arrived = item.source === "contact_request" ? receivedOf(item) : null;
+    const problem = arrived ? receivedProblem(arrived) : null;
+    if (problem) {
+      setError(problem);
       return;
     }
     setWorkingId(item.id);
@@ -79,12 +91,12 @@ export default function PaymentReviewPage() {
         item.source === "order" && item.pendingPayment
           ? `${API_URL}/payments/${encodeURIComponent(item.pendingPayment.id)}/confirm`
           : `${API_URL}/contact-requests/${encodeURIComponent(item.id)}/confirm-payment`;
-      const response = await fetch(endpoint, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(item.source === "contact_request" && reason ? { reason } : {}) });
+      const response = await fetch(endpoint, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(arrived ? { received: arrived, ...(reason ? { reason } : {}) } : {}) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.success) {
         // The receipt changed since this list loaded (e.g. rejected): reload
         // so the reason field shows, keeping the server's message.
-        if (payload?.code === "RECEIPT_OR_REASON_REQUIRED") await load();
+        if (payload?.code === "RECEIPT_OR_REASON_REQUIRED" || payload?.code === "PAYMENT_AMOUNT_MISMATCH") await load();
         throw new Error(payload?.message || "تعذر تأكيد الدفع");
       }
       setMessage(`تم تأكيد الدفع للطلب ${item.reference}`);
@@ -144,6 +156,7 @@ export default function PaymentReviewPage() {
           </div>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
+            <Button asChild variant="outline"><Link href="/admin/invoices">الفواتير والتسويات</Link></Button>
             <Button asChild variant="gold"><Link href="/admin">مركز العمليات</Link></Button>
           </div>
         </div>
@@ -202,6 +215,11 @@ export default function PaymentReviewPage() {
                     </Button>
                   </div>
                 </div>
+                {item.source === "contact_request" ? (
+                  <div className="mt-4 border-t border-border pt-4">
+                    <ReceivedAmountFields idPrefix={item.id} value={receivedOf(item)} onChange={(value) => setReceived((current) => ({ ...current, [item.id]: value }))} />
+                  </div>
+                ) : null}
                 {item.source === "contact_request" && item.needsConfirmReason ? (
                   <div className="mt-4 border-t border-border pt-4">
                     <label className="flex flex-col gap-1 text-xs font-bold text-amber-800">
