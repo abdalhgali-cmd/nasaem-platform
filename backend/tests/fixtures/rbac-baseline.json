@@ -352,5 +352,13 @@
   "POST /api/tracking/requests/:id/payment-rate": "TRACKING",
   "POST /api/customer/requests/:id/payment-rate": "CUSTOMER",
   "GET /api/customer/orders/:id/invoice": "CUSTOMER",
-  "GET /api/payments/:id/invoice": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"]
+  "GET /api/payments/:id/invoice": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
+  "PUT /api/umrah-groups/:id/program": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/umrah-groups/:id/requests": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "DELETE /api/umrah-groups/:id/requests/:requestId": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/umrah-groups/:id/suppliers": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "PUT /api/umrah-groups/:id/suppliers/:supplierId": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/umrah-groups/:id/publish": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/umrah-groups/:id/schedule": ["ADMIN", "SUPER_ADMIN"],
+  "PATCH /api/contact-requests/:id/travelers/:travelerId/note": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"]
 }

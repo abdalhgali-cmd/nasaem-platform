@@ -10,10 +10,12 @@ import { btn, cx } from "@/components/admin/operations/ops-ui";
 // delayed or rejected pilgrim keeps the request open. The reason is shown to
 // the customer, and the form says so. The server owns every rule; this only
 // offers the control and reports the server's own message next to the field.
-export type VisaStateValue = "PENDING" | "IN_PROGRESS" | "DELAYED" | "REJECTED";
+export type VisaStateValue = "PENDING" | "IN_PROGRESS" | "EXTERNAL_AUTHORITY" | "NEEDS_REVIEW" | "DELAYED" | "REJECTED";
 export const VISA_STATE_LABEL: Record<VisaStateValue, string> = {
   PENDING: "بانتظار المعالجة",
   IN_PROGRESS: "قيد المعالجة",
+  EXTERNAL_AUTHORITY: "لدى الجهة المختصة",
+  NEEDS_REVIEW: "تحتاج مراجعة",
   DELAYED: "متأخرة",
   REJECTED: "مرفوضة",
 };

@@ -19,6 +19,7 @@ import { notifyAdmins, refreshCaseTasks } from "../contact-requests/contact-requ
 import { ACTIONS, allowedActions, checkAction, paymentLockReasons, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { egyptOverview, isApprovalIssued } from "../egypt-clearance/egypt-approval-rules.js";
+import { CUSTOMER_GROUP_SELECT } from "../umrah-groups/umrah-group-schedule.js";
 import { publicPrice } from "../payment-settlement/public-price.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
 import { loadSettlementAccounts, payableOf, resolveSettlement, settlementView } from "../payment-settlement/payment-settlement.service.js";
@@ -136,6 +137,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       guarantors: { orderBy: { sortOrder: "asc" } },
       refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
       umrahTravelPlan: true,
+      umrahGroup: { select: CUSTOMER_GROUP_SELECT },
       serviceRef: { select: { id: true, name: true, category: true, features: true } },
       visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
       // For the completion policy only (Egypt travel tasks); not sent to the customer.
@@ -198,10 +200,12 @@ export async function listContactRequestsForPhone(phoneNormalized) {
     }
 
     // Who recorded execution and their note are staff-only.
-    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, ...customerRequest } = request;
+    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, ...customerRequest } = request;
 
     return {
       ...customerRequest,
+      // Staff notes and who changed a state are not the customer's.
+      travelers: request.travelers.map(({ staffNote, visaStateChangedBy, ...traveler }) => traveler),
       invoice: publicPrice(request.invoice),
       offers: request.offers.map(publicPrice),
       // Internal file locations are never sent to the customer; files are

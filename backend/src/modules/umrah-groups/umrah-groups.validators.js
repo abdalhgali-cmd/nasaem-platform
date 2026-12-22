@@ -3,6 +3,9 @@ import { z } from "zod";
 export const createGroupSchema = z.object({
   name: z.string().trim().min(2, "Group name is required"),
   travelDate: z.string().optional().nullable(),
+  mode: z.enum(["AIR", "SEA"]).optional().nullable(),
+  departureAt: z.string().datetime({ offset: true }).optional().nullable(),
+  returnAt: z.string().datetime({ offset: true }).optional().nullable(),
   airline: z.string().trim().optional().nullable(),
   hotel: z.string().trim().optional().nullable(),
   transport: z.string().trim().optional().nullable(),

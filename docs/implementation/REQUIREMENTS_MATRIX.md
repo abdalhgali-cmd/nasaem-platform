@@ -31,3 +31,19 @@ Migration: `20261222140000_pricing_invoices_reconciliation`. الاختبارا�
 | INV-03 | التوقيع صورة يرفعها المدير فقط | TESTED | `invoice-signature.js` | `/api/finance/invoice-signature` | B-06 |
 | INV-04 | البريد لا يوقف التنزيل، والإعادة لا تكرر الفاتورة | TESTED | `customer-messages.service.js` | — | — |
 | INV-05 | فاتورة دفعات الطلبات القديمة (Order) وحجوزات الطيران | PARTIAL | `payment-receipts.service.js` | `/api/customer/orders/:id/invoice` | تُنزَّل ولا تُرسل بالبريد |
+
+## العمرة (S01، ‏PR 3)
+
+Migration: `20261222170000_umrah_group_schedules`. الاختبارات: `umrahGroupSchedule`، `umrah-journey-view.test.mjs`، `service-program-umrah-group.spec.ts`.
+
+| المعرّف | المتطلب | الحالة | أين | ملاحظة |
+|---|---|---|---|---|
+| S01-01 | ثلاثة خيارات فقط: تأشيرة، طيران، بحر | TESTED | #225 وما قبله | لا عمرة برية |
+| S01-02 | ضامن لكل سبعة كحد أقصى عبر الطلبات المفتوحة | TESTED | #219، ‏#230 | قرار 2026-12-14 |
+| S01-03 | «في انتظار صدور التأشيرة» | TESTED | `request-progress.js` | لتأشيرة العمرة فقط |
+| S01-04 | صف مستقل لكل معتمر بحالاته، وملاحظة داخلية | TESTED | `umrah-visa-state.js`، `umrah-visa-details.js` | حالتان جديدتان: لدى الجهة المختصة، تحتاج مراجعة |
+| S01-05 | عرض تذكرة عبّارة أو طيران بعد الإصدار دون حجب التأشيرة | TESTED | `umrah-ticket-booking.js` | السعر بعرض من الوكالة |
+| S01-06 | برنامج مشترك للفوج يُنشر للعملاء مرتباً زمنياً | TESTED | `umrah-group-schedule.js`، `group-program.tsx` | — |
+| S01-07 | «تحديث مواعيد الفوج»: مواعيد فقط، حفظ السابق، إبلاغ الجميع، بلا رسوم | TESTED | نفسها | إرسال واتساب: B-05 |
+| S01-08 | تأكيد المورد منفصل، ويُطلب من جديد بعد أي تغيير | TESTED | نفسها | — |
+| S01-09 | عزل الأفواج بين الوكالات | TESTED | `umrah-groups.service.js` | لم يكن موجوداً |

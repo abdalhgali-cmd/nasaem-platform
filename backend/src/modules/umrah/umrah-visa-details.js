@@ -64,6 +64,28 @@ export async function patchPilgrimVisaDetails(req, res, next) {
   }
 }
 
+const noteBody = z.object({ note: z.string().trim().max(1000) }).strict();
+
+/** A staff note on one traveler's file (any service). Never sent to the customer. */
+export async function patchTravelerNote(req, res, next) {
+  try {
+    const parsed = noteBody.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "الملاحظة نص لا يتجاوز 1000 حرف." });
+    const result = await withLockedRequest(req.params.id, { organizationId: req.user.organizationId }, async (tx, request) => {
+      const traveler = request.travelers.find((t) => t.id === req.params.travelerId);
+      if (!traveler) refuseWith({ status: 404, code: "TRAVELER_NOT_FOUND", message: "المسافر غير موجود في هذا الطلب." });
+      const updated = await tx.traveler.update({ where: { id: traveler.id }, data: { staffNote: parsed.data.note || null }, select: { id: true, staffNote: true } });
+      await auditInTransaction(tx, { userId: req.user.id, action: "TRAVELER_NOTE_UPDATED", entityId: request.id, organizationId: request.organizationId, oldValue: { travelerId: traveler.id, note: traveler.staffNote }, newValue: { travelerId: traveler.id, note: updated.staffNote } });
+      return { traveler: updated };
+    });
+    if (result.refusal) return sendRefusal(res, result.refusal);
+    if (result.error) return res.status(404).json({ success: false, message: "الطلب غير موجود" });
+    return res.json({ success: true, data: result.traveler });
+  } catch (error) {
+    next(error);
+  }
+}
+
 const REVIEW_ACTIONS = ["CONTACT_REQUEST_DOCUMENT_REVIEWED", "CONTACT_REQUEST_DOCUMENT_REQUESTED"];
 
 /** Versions of a document (same requirement and owner) with their review trail. */

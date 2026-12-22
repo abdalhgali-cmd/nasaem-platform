@@ -4,7 +4,7 @@ import { postClaim } from "./contact-request-claim.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
 import { postRefund } from "../umrah/umrah-refunds.js";
-import { getDocumentHistory, patchPilgrimVisaDetails } from "../umrah/umrah-visa-details.js";
+import { getDocumentHistory, patchPilgrimVisaDetails, patchTravelerNote } from "../umrah/umrah-visa-details.js";
 import { getTravelPlan, putTravelPlan } from "../umrah/umrah-travel-plan.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
@@ -194,6 +194,7 @@ router.get(
 // Smart Case Operations — Release E (case tasks).
 // Change requests on this case (service-changes/).
 const changes = changeHandlers("staff");
+router.patch("/:id/travelers/:travelerId/note", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchTravelerNote);
 router.get("/:id/changes", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, changes.list);
 router.post("/:id/changes", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, changes.submit);
 router.patch("/:id/changes/:changeId", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchChange);

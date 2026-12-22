@@ -14,10 +14,10 @@ const BACKEND = process.env.E2E_BACKEND_URL || "http://localhost:5000";
 const FIXTURE = path.join(__dirname, "fixtures", "sample-document.png");
 
 // Issue #99: the three package types, each from the package card to the
-// delivery: visa only («جارٍ إصدار التأشيرة»), flight and sea services
+// delivery: visa only («في انتظار صدور التأشيرة»), flight and sea services
 // («جارٍ إصدار التذاكر»). Two pilgrims, the guarantor's phone required.
 const KINDS = [
-  { kind: "VISA_ONLY", label: "تأشيرة فقط", included: "إصدار تأشيرة العمرة", execution: "جارٍ إصدار التأشيرة" },
+  { kind: "VISA_ONLY", label: "تأشيرة فقط", included: "إصدار تأشيرة العمرة", execution: "في انتظار صدور التأشيرة" },
   { kind: "AIR", label: "مع خدمات الطيران", included: "تذاكر الطيران", execution: "جارٍ إصدار التذاكر" },
   { kind: "SEA", label: "مع خدمات البحر", included: "تذاكر العبّارة", execution: "جارٍ إصدار التذاكر" },
 ] as const;
@@ -324,7 +324,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     }
     // Visa only: booking is optional and follows the visas; it never gates completion.
     await expect(booking).toBeVisible();
-    await booking.getByRole("button", { name: /طلب حجز تذاكر/ }).click();
+    await booking.getByRole("button", { name: /طلب حجز تذاكر/ }).first().click();
     await expect(booking).toContainText("أُرسل طلب الحجز إلى الوكالة");
     const linked = (await (await admin.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.linkedRequests.filter((r: { linkKind: string }) => r.linkKind === "UMRAH_TICKET");
     expect(linked).toHaveLength(1);

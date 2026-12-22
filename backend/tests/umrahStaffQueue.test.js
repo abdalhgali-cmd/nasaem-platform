@@ -4,7 +4,7 @@ import { umrahStaffQueue } from "../src/modules/umrah/umrah-staff-queue.js";
 
 // Pure rules: the next staff step on an Umrah request and its queue rank.
 const base = { status: "NEW", travelerCount: 1, travelers: [{ id: "t1", fullName: "معتمر" }], documents: [], intakeData: {} };
-const progress = (stage, extra = {}) => ({ serviceKind: "UMRAH", stage, steps: [{ key: "EXECUTION", label: "جارٍ إصدار التأشيرة" }], blockers: [], canStartExecution: true, ...extra });
+const progress = (stage, extra = {}) => ({ serviceKind: "UMRAH", stage, steps: [{ key: "EXECUTION", label: "في انتظار صدور التأشيرة" }], blockers: [], canStartExecution: true, ...extra });
 
 describe("Umrah staff next step", () => {
   test("other services get nothing", () => {
@@ -22,7 +22,7 @@ describe("Umrah staff next step", () => {
   });
 
   test("paid: start the service's own execution step, or say what blocks it", () => {
-    assert.deepEqual(umrahStaffQueue(base, progress("PAYMENT_ACCEPTED")), { nextAction: "بدء جارٍ إصدار التأشيرة", rank: 2, preferredTravelDate: null });
+    assert.deepEqual(umrahStaffQueue(base, progress("PAYMENT_ACCEPTED")), { nextAction: "بدء في انتظار صدور التأشيرة", rank: 2, preferredTravelDate: null });
     const blocked = progress("PAYMENT_ACCEPTED", { canStartExecution: false, blockers: [{ message: "مستندات مرفوضة" }] });
     assert.deepEqual(umrahStaffQueue(base, blocked), { nextAction: "مستندات مرفوضة", rank: 3, preferredTravelDate: null });
   });

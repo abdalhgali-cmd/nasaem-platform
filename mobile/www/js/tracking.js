@@ -78,8 +78,8 @@ export async function markTransferSent(requestId) {
   return api(`/tracking/requests/${requestId}/mark-transfer-sent`, { method: "POST", headers: await trackingHeaders() });
 }
 
-export async function requestUmrahTickets(requestId) {
-  return api(`/tracking/requests/${requestId}/umrah/tickets`, { method: "POST", headers: await trackingHeaders() });
+export async function requestUmrahTickets(requestId, mode) {
+  return api(`/tracking/requests/${requestId}/umrah/tickets`, { method: "POST", headers: { ...(await trackingHeaders()), "Content-Type": "application/json" }, body: JSON.stringify(mode ? { mode } : {}) });
 }
 
 export async function selectOffer(requestId, offerId) {

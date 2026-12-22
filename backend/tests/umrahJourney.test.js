@@ -45,7 +45,10 @@ test("optional tickets follow all published visas on a visa-only package, and ne
 
 test("the optional booking is hidden while its booking service is missing or switched off", () => {
   const issued = { deliverables: [file("v", "VISA", [])] };
-  const off = umrahTicketBooking(request({ ...issued, umrahTicketServices: { AIR: false, SEA: true } }));
+  // One of the two switched off: only the other is offered.
+  const seaOnly = umrahTicketBooking(request({ ...issued, umrahTicketServices: { AIR: false, SEA: true } }));
+  assert.deepEqual([seaOnly.available, seaOnly.mode, seaOnly.modes], [true, "SEA", ["SEA"]]);
+  const off = umrahTicketBooking(request({ ...issued, umrahTicketServices: { AIR: false, SEA: false } }));
   assert.equal(off.available, false);
   assert.equal(off.serviceAvailable, false);
   assert.equal(umrahTicketBooking(request({ ...issued, umrahTicketServices: { AIR: true, SEA: false } })).available, true);
