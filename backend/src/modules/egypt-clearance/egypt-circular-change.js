@@ -6,7 +6,7 @@
 // still with no fee: a fee exists only if the customer picks the emergency
 // service (egypt-emergency.js).
 import { z } from "zod";
-import { registerChangeKind } from "../service-changes/service-changes.service.js";
+import { registerChangeKind } from "../service-changes/change-kinds.js";
 import { refuseWith } from "../contact-request-workflow/workflow-lock.js";
 import { applyTravelPlanInTransaction, travelPlanFor } from "../contact-request-tracking/egypt-clearance-travel.service.js";
 import { DELIVERABLE_KINDS, calendarDaysUntil, circularState, isEgyptRequest, requestEntryMode, requestTravelDate } from "./egypt-approval-rules.js";

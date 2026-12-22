@@ -6,6 +6,7 @@ import { loadCatalog, cachedCatalog } from "../catalog.js";
 import { isUmrahPackage } from "../umrah-view.js";
 import { isEgyptClearanceItem } from "../egypt-view.js";
 import { go } from "../router.js";
+import { renderApplicationForm } from "./application-form.js";
 import { renderIntakeScreen } from "./intake.js";
 
 export const VISAS_HUB_CODE = VISAS_HUB_ITEM.id;
@@ -190,5 +191,7 @@ export async function renderServiceDetailScreen({ bodyEl, setTitle, params }) {
     </div>
     <div id="intakeMount"></div>
   `;
-  await renderIntakeScreen({ bodyEl: bodyEl.querySelector("#intakeMount"), setTitle: () => {}, item });
+  const mount = bodyEl.querySelector("#intakeMount");
+  if (item.applicationForm) await renderApplicationForm({ bodyEl: mount, item });
+  else await renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item });
 }

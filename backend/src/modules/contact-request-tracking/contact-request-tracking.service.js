@@ -29,6 +29,7 @@ import { buildCustomerChecklist, buildCustomerNextActions } from "./customer-che
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
+import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
 import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 
@@ -176,7 +177,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
   }
 
   // Whether an optional Umrah ticket booking can be offered now.
-  return (await withEgyptOptions(await withUmrahTicketServices(requests))).map((request) => {
+  return (await withApplicationContext(await withEgyptOptions(await withUmrahTicketServices(requests)))).map((request) => {
     const selectedOffer = request.offers.find((offer) => offer.id === request.selectedOfferId);
     const paymentCurrency = request.invoice?.currency || selectedOffer?.currency || null;
     const checklist = buildCustomerChecklist(request);
@@ -201,7 +202,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
     }
 
     // Who recorded execution and their note are staff-only.
-    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, ...customerRequest } = request;
+    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, ...customerRequest } = request;
 
     return {
       ...customerRequest,
@@ -231,6 +232,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       officialInvoice: paymentReceipt ? { number: paymentReceipt.receiptNo, ready: paymentReceipt.pdfStatus === "READY" } : null,
       paymentRate: settlementByRequest.get(request.id)?.rate || null,
       // Egypt security approval: its own timeline and typed files.
+      application: applicationView(request),
       egypt: egyptCustomerView(request, { receipt: paymentReceipt }),
       paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason
         ? { reason: request.paymentRejectionReason, at: request.paymentRejectedAt }

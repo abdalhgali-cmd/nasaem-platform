@@ -4,19 +4,15 @@
 // same payment, review, reconciliation and invoice as everything else. When
 // its payment is confirmed it closes and its effect on the parent is written
 // in the same transaction.
+import { addonKind, registerAddon } from "./addon-kinds.js";
 import { sdgSnapshot } from "../finance/fx-snapshot.js";
 import { sameMoney } from "../../utils/money.js";
 import { priceLines } from "../contact-request-pricing/fixed-price.js";
 import { pendingConfirmationCreate } from "../customer-messages/customer-messages.service.js";
 import { auditInTransaction } from "../contact-request-workflow/workflow-lock.js";
 
-const addons = new Map();
-/** onPaid({ tx, addon, parent, now }) writes the effect on the parent. */
-export function registerAddon(kind, definition) {
-  addons.set(kind, Object.freeze(definition));
-}
 const kindOf = (linkKind) => String(linkKind || "").split(":")[0];
-export const isAddon = (request) => addons.has(kindOf(request?.linkKind));
+export const isAddon = (request) => Boolean(addonKind(kindOf(request?.linkKind)));
 
 /** The addon of this kind on a request (latest reference), from its linked requests. */
 export function addonOf(request, kind, ref = null) {
@@ -63,7 +59,7 @@ export async function cancelUnpaidAddons(tx, parentId, kind, { keepRef, now = ne
 
 /** Called by the payment confirmation, in its transaction, for every request. */
 export async function settleAddon(tx, addon, { now, userId }) {
-  const definition = addons.get(kindOf(addon.linkKind));
+  const definition = addonKind(kindOf(addon.linkKind));
   if (!definition || !addon.parentRequestId) return null;
   await tx.$queryRaw`SELECT id FROM "ContactRequest" WHERE id = ${addon.parentRequestId} FOR UPDATE`;
   const parent = await tx.contactRequest.findUnique({ where: { id: addon.parentRequestId }, include: { travelers: true, visaType: { select: { code: true } } } });
@@ -72,3 +68,5 @@ export async function settleAddon(tx, addon, { now, userId }) {
   await auditInTransaction(tx, { userId, action: "SERVICE_ADDON_PAID", entityId: parent.id, organizationId: parent.organizationId, newValue: { addonId: addon.id, kind: kindOf(addon.linkKind) } });
   return { label: definition.label, message: definition.paidMessage || "سُجّلت الرسوم على طلبك.", parent };
 }
+
+export { registerAddon };

@@ -125,6 +125,7 @@ async function trackingPost(requestId, path, body = {}) {
 // Egypt: the paid emergency circular ({ acceptedTotal, acceptedCurrency,
 // acceptFee }) or, when the time is too short, the agency's review ({ review }).
 export const requestEgyptEmergency = (requestId, body) => trackingPost(requestId, "egypt/emergency", body);
+export const requestApplicationFlight = (requestId) => trackingPost(requestId, "application/flight");
 // Change requests (backend service-changes/).
 export const requestChange = (requestId, body) => trackingPost(requestId, "changes", body);
 export const cancelChange = (requestId, changeId) => trackingPost(requestId, `changes/${encodeURIComponent(changeId)}/cancel`);

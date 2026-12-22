@@ -7,7 +7,8 @@
 - TESTED LOCALLY, PR 2 (#234): dated service prices, exchange rate at payment with customer confirmation, reconciliation of mismatched transfers, official invoices. Fixed: supplier cost and margin were visible to the customer in quotes made with the price calculator.
 - TESTED LOCALLY, PR 3 (`feat/umrah-group-schedules-20261222`): shared group program, «تحديث مواعيد الفوج», supplier confirmations, ferry/flight offer after a visa. Fixed: Umrah groups were visible to and editable by every agency.
 - TESTED LOCALLY, PR 4 (`feat/egypt-circulation-rules-20261222`): validity terms and offers, approval with a flight or bus ticket, 72-hour rule, paid emergency circular by explicit choice, circular date change and reissue with the agency's approval.
-- NEXT: PR 5, country visas (Ethiopia, Uganda, South Sudan).
+- TESTED LOCALLY, PR 5 (`feat/country-visas-20261222`): Ethiopia, Uganda and South Sudan on one server-described application form (website and app), working-hours target, Uganda express, partial issuance. Prices are not set (B-01).
+- NEXT: PR 6, Saudi family visit.
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 

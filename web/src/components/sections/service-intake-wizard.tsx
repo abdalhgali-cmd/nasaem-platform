@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { resolveServiceHref } from "@/lib/service-routes";
 import { siteConfig } from "@/lib/site-config";
 import { isTravelPackage } from "@/lib/service-routes";
 import { UMRAH_KIND_LABELS, isValidContactPhone, umrahPackageDetails } from "@/lib/umrah-package";
@@ -79,6 +80,8 @@ type PublicVisaType = {
   serviceId: string | null;
   category: string;
   active?: boolean;
+  /** Applied for on its own page (server-described form), never here. */
+  applicationForm?: boolean;
 };
 
 type Traveler = {
@@ -853,7 +856,7 @@ export function ServiceIntakeWizard({
   const effectiveVisaTypeId =
     selectedVisaTypeId ||
     (service === "visa" && initialServiceCode
-      ? (visaTypes.find((v) => v.code === initialServiceCode)?.id ?? "")
+      ? (visaTypes.find((v) => v.code === initialServiceCode && !v.applicationForm)?.id ?? "")
       : "");
 
   const selectedPackage = packageServices.find((p) => p.id === effectiveServiceId);
@@ -1980,6 +1983,14 @@ export function ServiceIntakeWizard({
             {(service === "package" ? packageServices : visaTypes).map((item) => {
               const isSelected =
                 service === "package" ? item.id === effectiveServiceId : item.id === effectiveVisaTypeId;
+              if ("applicationForm" in item && item.applicationForm) {
+                return (
+                  <Link key={item.id} href={resolveServiceHref(item as PublicVisaType)} className="flex items-center justify-between gap-3 rounded-2xl border border-border p-4 transition hover:border-primary/40">
+                    <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
+                    <span className="text-xs font-bold text-primary">نموذج خاص</span>
+                  </Link>
+                );
+              }
               return (
                 <button
                   key={item.id}

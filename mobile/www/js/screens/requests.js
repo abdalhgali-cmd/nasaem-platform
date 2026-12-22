@@ -12,6 +12,7 @@ import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
 import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
 import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
+import { applicationHtml } from "../application-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
 import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
@@ -518,6 +519,8 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${egypt ? egyptFilesHtml(request, esc, icon) : ""}
       ${egypt ? egyptPrepHtml(request, esc, { canEditPlan: isEgyptClearance, canChooseFlight: mayDo("REQUEST_FLIGHT_BOOKING") }) : ""}
 
+      ${applicationHtml(request.application, esc, { closed: request.status === "CLOSED" })}
+
       ${!egypt && !umrah && request.deliverables?.length ? `
         <div class="detail-block" id="deliverablesBlock">
           <h4>الملفات النهائية</h4>
@@ -572,6 +575,8 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       showPaymentStep(panel, { request, currency: pricing?.currency, price, onUploaded: load, ...reopenPayment });
     }
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
+    bodyEl.querySelector("#applicationFlightBtn")?.addEventListener("click", () => ensureTrackingAndRun(panel, () => tracking.requestApplicationFlight(request.id), { onDone: () => { toast("أُرسل طلب التذكرة إلى الوكالة"); load(); } }));
+    bodyEl.querySelector("#applicationDateBtn")?.addEventListener("click", () => showApplicationDateChange(panel, request, load));
     const emergencyBtn = bodyEl.querySelector("#egyptEmergencyBtn");
     bodyEl.querySelector("#egyptEmergencyAgree")?.addEventListener("change", (event) => { emergencyBtn.disabled = !event.currentTarget.checked; });
     emergencyBtn?.addEventListener("click", () => {
@@ -859,6 +864,27 @@ function flightDetailsOf(raw) {
     if (value) details[key] = value;
   }
   return details;
+}
+
+// Asks the agency to move the travel date of some travelers.
+function showApplicationDateChange(panel, request, onSaved) {
+  const { travelers } = request.application;
+  panel.innerHTML = `
+    <form id="applicationDateForm" class="form detail-block">
+      <h4>تغيير تاريخ السفر</h4>
+      <p class="field-hint">لا يتغير التاريخ قبل موافقة الوكالة.</p>
+      <label class="field"><span>تاريخ السفر الجديد *</span><input name="travelDate" type="date" min="${new Date().toISOString().slice(0, 10)}" required></label>
+      ${travelers.length > 1 ? travelers.map((t) => `<label class="confirm-check"><input type="checkbox" name="traveler" value="${esc(t.id)}" checked> <span>${esc(t.name)}</span></label>`).join("") : ""}
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
+  panel.scrollIntoView?.({ block: "start" });
+  const form = panel.querySelector("#applicationDateForm");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const raw = new FormData(form);
+    setLoading(form.querySelector("button"), true, "جارٍ الإرسال…");
+    await ensureTrackingAndRun(panel, () => tracking.requestChange(request.id, { kind: "APPLICATION_TRAVEL_DATE", data: { travelDate: raw.get("travelDate"), travelerIds: raw.getAll("traveler") } }), { onDone: () => { toast("أُرسل طلبك. ينتظر موافقة الوكالة"); onSaved(); } });
+  });
 }
 
 // Asks the agency to move a circular already submitted or issued. Nothing
