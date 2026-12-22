@@ -1,3 +1,4 @@
+import { trackingScope } from "../../utils/publicOrganization.js";
 import { confirmRateHandler } from "../payment-settlement/payment-settlement.controller.js";
 import { changeHandlers } from "../service-changes/service-changes.controller.js";
 import { Router } from "express";
@@ -25,6 +26,7 @@ import {
   uploadPaymentReceipt,
   verifyCode,
 } from "./contact-request-tracking.controller.js";
+import { emergencyHandler } from "../egypt-clearance/egypt-emergency.js";
 import { downloadMyReceipt, postMyFlightChoice } from "../egypt-clearance/egypt-customer.controller.js";
 
 const router = Router();
@@ -64,6 +66,7 @@ router.get("/requests/:id/deliverables/:deliverableId/file", requireTrackingAuth
 // Egypt approval: "book my flight through Nasaem" (opens one linked booking
 // inquiry), and the paid receipt PDF.
 router.post("/requests/:id/egypt/flight", requireTrackingAuth, postMyFlightChoice);
+router.post("/requests/:id/egypt/emergency", requireTrackingAuth, emergencyHandler((req) => trackingScope(req.trackingPhone)));
 router.post("/requests/:id/umrah/tickets", requireTrackingAuth, postTrackedUmrahTickets);
 router.get("/requests/:id/payment-receipt/file", requireTrackingAuth, downloadMyReceipt);
 router.post("/requests/:id/payment-rate", requireTrackingAuth, confirmRateHandler("tracking"));

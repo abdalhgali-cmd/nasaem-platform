@@ -135,6 +135,8 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await app.fill('[name="phone"]', phone);
     await app.fill('[name="email"]', "not-an-email");
     await app.locator('[name="flightChoice"][value="REQUEST"]').check();
+    // With a ticket the trip is asked for now (owner brief 2026-12-22, 11.2).
+    await app.fill('[name="ticketDate"]', new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
     await app.locator("#confirmTotal").check();
     await app.locator("#nextStepBtn").dispatchEvent("click");
     await expect(app.locator("#stepErrors")).toContainText("البريد الإلكتروني غير صالح");

@@ -9,6 +9,7 @@ import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-re
 
 import { isEgyptClearanceCode, variantEntryMode } from "../egypt-clearance/egypt-clearance-variants.js";
 import { calendarDaysUntil, isApprovalIssued, parseDateOnly, requestTravelDate } from "../egypt-clearance/egypt-approval-rules.js";
+import { cancelUnpaidAddons } from "../service-addons/service-addons.service.js";
 import { syncTravelReminders } from "../egypt-clearance/travel-reminders.service.js";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -151,6 +152,8 @@ export async function applyTravelPlanInTransaction(tx, locked, plan) {
     },
     select: { id: true, status: true, intakeData: true, travelEntryDate: true, travelScheduleRevision: true, visaType: { select: { code: true } } },
   });
+  // An emergency chosen for the old date and not paid no longer applies.
+  if (dateChanged) await cancelUnpaidAddons(tx, locked.id, "EGYPT_EMERGENCY", { keepRef: String(updated.travelScheduleRevision) });
   await syncEgyptTravelTasks(tx, locked.id, plan);
   await syncTravelReminders(tx, updated);
   return { updated, previousDate, dateChanged };

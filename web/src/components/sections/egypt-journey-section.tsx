@@ -5,6 +5,7 @@ import { Check, CheckCircle2, Download, Eye, FileText, Loader2, Plane } from "lu
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { customerErrorMessage } from "@/lib/network-error";
+import { EgyptChangePanel, EgyptEmergencyPanel, EgyptTravelForm, EgyptValidityLine, type EgyptChange, type EgyptEmergency, type EgyptValidity } from "@/components/sections/egypt-circulation";
 
 // Egypt security approval on /track: the server's stage timeline, the typed
 // files (paid receipt, approval, circular, tickets) with preview and
@@ -50,7 +51,7 @@ export type FlightDetails = {
 
 export type EgyptOverview = {
   entryMode: "AIR" | "BORDER" | null;
-  route?: { entryPort?: string | null } | null;
+  route?: { entryPort?: string | null; departureCity?: string | null; arrivalAirport?: string | null } | null;
   approval: { issued: boolean; issuedOn: string | null; files: EgyptFileRef[] };
   circular: { status: "ISSUED" | "PROCESSING" | "NOT_STARTED"; issuedOn?: string | null; files: EgyptFileRef[] };
   tickets: EgyptTicket[];
@@ -58,6 +59,12 @@ export type EgyptOverview = {
   flight: { choice: FlightChoice | null; details?: FlightDetails | null };
   receipt: { available: boolean; receiptNo: string | null; status: string | null };
   timeline: { key: string; label: string; state: StepState }[];
+  /** Newer servers only (egypt-emergency.js egyptCustomerView). */
+  validity?: EgyptValidity;
+  emergency?: EgyptEmergency;
+  changes?: EgyptChange[];
+  circularChange?: { kind: string; label: string; freeHours: number } | null;
+  paymentNotice?: string;
 };
 
 const STAGE_DETAIL: Record<string, string> = {
@@ -144,7 +151,7 @@ export function egyptFiles(requestId: string, egypt: EgyptOverview): EgyptFile[]
     files.push({
       key: `ticket-${ticket.deliverableId}`,
       kind: "TICKET",
-      title: "تذكرة الطيران",
+      title: egypt.entryMode === "BORDER" ? "تذكرة الباص" : "تذكرة الطيران",
       label: ticket.label,
       url: deliverableUrl(ticket.requestId || requestId, ticket.deliverableId),
       fileName: ticket.label,
@@ -383,6 +390,7 @@ export function EgyptJourneySection({
           {egypt.approval.issuedOn ? <bdi dir="ltr" className="text-xs font-normal">{egypt.approval.issuedOn}</bdi> : null}
         </p>
       ) : null}
+      <EgyptValidityLine validity={egypt.validity} />
       {egypt.circular?.status === "ISSUED" ? (
         <p className="mt-1 flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="size-4" /> تم إصدار التعميم
@@ -419,16 +427,18 @@ export function EgyptJourneySection({
                   <li key={item}>{item}</li>
                 ))}
               </ul>
-              <p className="mt-1">أرسل هذه البيانات للوكالة عبر واتساب أو من تطبيق نسائم.</p>
             </div>
           ) : (
-            <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">بيانات السفر مكتملة؛ تجهّز الوكالة التعميم.</p>
+            <p className="mt-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400">بيانات السفر مكتملة؛ {egypt.circular?.status === "ISSUED" ? "صدر التعميم بها." : "تجهّز الوكالة التعميم."}</p>
           )}
+          {egypt.travel?.customerCanEdit ? <EgyptTravelForm key={egypt.travel.travelDate || "new"} requestId={requestId} egypt={egypt} onDone={onActionComplete} /> : null}
+          <EgyptEmergencyPanel requestId={requestId} emergency={egypt.emergency} onDone={onActionComplete} />
+          <EgyptChangePanel requestId={requestId} egypt={egypt} onDone={onActionComplete} />
 
-          {air ? (
+          {air || (canChooseFlight && egypt.circular?.status !== "ISSUED") || egypt.flight?.choice === "REQUEST" ? (
             <div className="mt-3 border-t border-border pt-3" data-testid="egypt-flight">
               <p className="flex items-center gap-2 font-bold text-foreground">
-                <Plane className="size-4 text-primary" /> هل ترغب في حجز تذكرة الطيران عبر نسائم الحرمين؟
+                <Plane className="size-4 text-primary" /> {air ? "هل ترغب في حجز تذكرة الطيران عبر نسائم الحرمين؟" : "هل ترغب في حجز تذكرة الباص عبر نسائم الحرمين؟"}
               </p>
               {egypt.flight?.choice ? (
                 <p className="mt-1 text-xs text-muted-foreground" data-testid="egypt-flight-choice">{FLIGHT_TEXT[egypt.flight.choice]}</p>
@@ -446,7 +456,7 @@ export function EgyptJourneySection({
                 </dl>
               ) : null}
               {canChooseFlight ? (
-                <div className="mt-2 grid grid-cols-1 gap-2 min-[360px]:grid-cols-3" role="group" aria-label="اختيار حجز تذكرة الطيران">
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-label={air ? "اختيار حجز تذكرة الطيران" : "اختيار حجز تذكرة الباص"}>
                   {(
                     [
                       ["REQUEST", "احجزوا لي عبر نسائم"],

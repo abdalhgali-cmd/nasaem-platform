@@ -11,7 +11,7 @@ import { btn, Card, cx, Notice } from "@/components/admin/operations/ops-ui";
 import { CURRENCY_CODES } from "@/components/admin/received-amount";
 
 type Price = { id: string; variant: string; kind: "PRICE" | "PROMO"; amount: string; currency: string; minAge: number | null; maxAge: number | null; validFrom: string; validTo: string | null; inForce: boolean; supplierCost?: string | null; supplierCurrency?: string | null; terms: Record<string, unknown> | null };
-type Code = { code: string; label: string; unit: "PER_TRAVELER" | "PER_REQUEST"; variants: Record<string, string> | null; byAge: boolean; hasTerms: boolean; termFields?: { key: string; label: string }[]; defaultCurrency?: string; note?: string; prices: Price[]; ageGaps: [number, number | null][] };
+type Code = { code: string; label: string; unit: "PER_TRAVELER" | "PER_REQUEST"; variants: Record<string, string> | null; byAge: boolean; hasTerms: boolean; termFields?: { key: string; label: string }[]; defaultCurrency?: string; note?: string; fallback?: { amount: string; currency: string }; prices: Price[]; ageGaps: [number, number | null][] };
 type Rates = Record<string, { rate: number | null; active: boolean; updatedAt: string | null }>;
 
 const NAMES: Record<string, string> = { USD: "الدولار الأمريكي", SAR: "الريال السعودي", EGP: "الجنيه المصري", AED: "الدرهم الإماراتي", OMR: "الريال العماني", QAR: "الريال القطري" };
@@ -107,7 +107,7 @@ function PriceCode({ code, done, fail }: { code: Code; done: (text: string) => v
     <Card title={code.label} icon={<Banknote className="size-4" aria-hidden="true" />} aside={<span className="text-xs text-muted-foreground">{code.unit === "PER_TRAVELER" ? "لكل مسافر" : "للطلب"}</span>}>
       <div className="p-5" data-testid={`price-${code.code}`}>
         {code.note ? <p className="mb-3 text-sm text-muted-foreground">{code.note}</p> : null}
-        {code.prices.length === 0 ? <p className="text-sm font-bold text-[var(--nh-warning-ink)]">لا سعر محدد. الخدمة تعمل «السعر بعد المراجعة».</p> : (
+        {code.prices.length === 0 && code.fallback ? <p className="text-sm" data-testid="price-fallback">السعر المعتمد حاليًا: <bdi className="font-bold">{Number(code.fallback.amount).toLocaleString("en-US")} {code.fallback.currency}</bdi>. أدخل سعرًا جديدًا لتغييره.</p> : code.prices.length === 0 ? <p className="text-sm font-bold text-[var(--nh-warning-ink)]">لا سعر محدد. الخدمة تعمل «السعر بعد المراجعة».</p> : (
           <ul className="divide-y divide-border text-sm">
             {code.prices.map((price) => (
               <li key={price.id} className="flex flex-wrap items-center justify-between gap-2 py-2">

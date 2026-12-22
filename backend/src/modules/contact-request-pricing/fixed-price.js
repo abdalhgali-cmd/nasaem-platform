@@ -34,6 +34,13 @@ export function registerPriceCalculator(codes, calculate) {
   for (const code of [].concat(codes)) calculators.set(code, calculate);
 }
 
+// Contract terms sold with a catalog price (e.g. how long an approval is
+// valid), copied into the request's price record at submission.
+const priceTerms = new Map();
+export function registerPriceTerms(codes, terms) {
+  for (const code of [].concat(codes)) priceTerms.set(code, terms);
+}
+
 export const PRICE_UNAVAILABLE_MESSAGE = "تعذّر تحديث السعر الآن، لذلك أوقفنا تأكيد الطلب والدفع. بياناتك محفوظة؛ أعد المحاولة بعد قليل.";
 
 /** Totals of a calculator's lines, exact to two decimals. */
@@ -175,6 +182,8 @@ export async function resolveSubmissionPricing(data, { travelers = 0, travelerRo
       travelerCount: data.travelerCount,
     });
   if (decision.mode !== "FIXED") return decision;
+  const terms = priceTerms.get(item.code);
+  if (terms) decision.snapshot.terms = await terms(organizationId || publicOrganizationId());
   const { total, currency, lines, unitPrice, units, itemName } = decision.snapshot;
   const fx = await sdgSnapshot(currency, total);
   return {

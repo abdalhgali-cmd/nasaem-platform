@@ -572,6 +572,15 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       showPaymentStep(panel, { request, currency: pricing?.currency, price, onUploaded: load, ...reopenPayment });
     }
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
+    const emergencyBtn = bodyEl.querySelector("#egyptEmergencyBtn");
+    bodyEl.querySelector("#egyptEmergencyAgree")?.addEventListener("change", (event) => { emergencyBtn.disabled = !event.currentTarget.checked; });
+    emergencyBtn?.addEventListener("click", () => {
+      const { price } = request.egypt.emergency;
+      ensureTrackingAndRun(panel, () => tracking.requestEgyptEmergency(request.id, { acceptedTotal: price.total, acceptedCurrency: price.currency, acceptFee: true }), { onDone: () => { toast("سُجّل اختيارك. أكمل السداد من طلب التعميم الطارئ في طلباتي"); load(); } });
+    });
+    bodyEl.querySelector("#egyptReviewBtn")?.addEventListener("click", () => ensureTrackingAndRun(panel, () => tracking.requestEgyptEmergency(request.id, { review: true }), { onDone: () => { toast("أُرسل طلب المراجعة إلى الوكالة"); load(); } }));
+    bodyEl.querySelector("#egyptChangeBtn")?.addEventListener("click", () => showEgyptCircularChange(panel, request, load));
+    bodyEl.querySelectorAll("[data-cancel-change]").forEach((btn) => btn.addEventListener("click", () => ensureTrackingAndRun(panel, () => tracking.cancelChange(request.id, btn.dataset.cancelChange), { onDone: () => { toast("أُلغي طلب التغيير"); load(); } })));
     bodyEl.querySelectorAll("[data-flight-choice]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const choice = btn.dataset.flightChoice;
@@ -850,6 +859,43 @@ function flightDetailsOf(raw) {
     if (value) details[key] = value;
   }
   return details;
+}
+
+// Asks the agency to move a circular already submitted or issued. Nothing
+// moves until an employee approves (backend egypt-circular-change.js).
+function showEgyptCircularChange(panel, request, onSaved) {
+  const { circularChange: change, entryMode, circular } = request.egypt;
+  const today = new Date().toISOString().slice(0, 10);
+  panel.innerHTML = `
+    <form id="egyptChangeForm" class="form detail-block">
+      <h4>${esc(change.label)}</h4>
+      <p class="field-hint">التغيير مجاني قبل السفر بـ${esc(change.freeHours)} ساعة أو أكثر. لا يتغير موعدك الحالي قبل موافقة الوكالة${circular.status === "ISSUED" ? "، ويبقى تعميمك الحالي متاحًا حتى ذلك الحين" : ""}.</p>
+      <label class="field"><span>الموعد الجديد *</span><input name="entryDate" type="date" min="${today}" required></label>
+      ${entryMode === "BORDER" ? "" : `
+      <label class="field"><span>وقت الإقلاع</span><input name="departureTime" type="time"></label>
+      <label class="field"><span>التذكرة الجديدة (إن تغيّرت)</span><input name="file" type="file" accept="image/*,.pdf"></label>`}
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
+  panel.scrollIntoView?.({ block: "start" });
+  const form = panel.querySelector("#egyptChangeForm");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const raw = new FormData(form);
+    const file = raw.get("file");
+    setLoading(form.querySelector("button"), true, "جارٍ الإرسال…");
+    await ensureTrackingAndRun(panel, async () => {
+      let ticketDocumentId;
+      if (file?.size) {
+        const upload = new FormData();
+        upload.set("label", "تذكرة الموعد الجديد — التعميم");
+        upload.set("file", file);
+        const saved = await tracking.uploadDocument(request.id, upload);
+        ticketDocumentId = saved?.id || saved?.data?.id;
+      }
+      const departureTime = raw.get("departureTime");
+      return tracking.requestChange(request.id, { kind: change.kind, data: { entryDate: raw.get("entryDate"), ...(ticketDocumentId ? { ticketDocumentId } : {}), ...(departureTime ? { departureTime } : {}) } });
+    }, { onDone: () => { toast("أُرسل طلبك. ينتظر موافقة الوكالة"); onSaved(); } });
+  });
 }
 
 function showEgyptTravelPlan(panel, requestId, onSaved, fixedEntryMode = null, request = null) {

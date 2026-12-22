@@ -18,6 +18,7 @@ import { EGYPT_TRAVEL_TASK_KEYS } from "../contact-request-tracking/egypt-travel
 import { syncTravelReminders } from "./travel-reminders.service.js";
 import { FLIGHT_DETAIL_KEYS, hasFlightDetails } from "./flight-details.js";
 import { DELIVERABLE_KINDS, circularState, isCurrentPublished, parseDateOnly, requestEntryMode, requestTravelDate, todayInKhartoum } from "./egypt-approval-rules.js";
+import { completeCircularChange } from "./egypt-circular-change.js";
 import { queueRequestWhatsApp } from "../customer-messages/request-events.js";
 
 const STORED_DIR = "contact-request-deliverables";
@@ -57,7 +58,7 @@ async function nextVersion(tx, contactRequestId, kind) {
 }
 
 // Shared shape of a typed, published file.
-async function createTypedFile(tx, request, { kind, label, file, userId, travelerIds = [], issuedOn = null, supersedeWhere = null }) {
+async function createTypedFile(tx, request, { kind, label, file, userId, travelerIds = [], issuedOn = null, validUntil = null, supersedeWhere = null }) {
   const now = new Date();
   if (supersedeWhere) {
     await tx.contactRequestDeliverable.updateMany({ where: { contactRequestId: request.id, kind, publishedAt: { not: null }, supersededAt: null, ...supersedeWhere }, data: { supersededAt: now } });
@@ -68,6 +69,7 @@ async function createTypedFile(tx, request, { kind, label, file, userId, travele
       kind,
       version: await nextVersion(tx, request.id, kind),
       issuedOn: issuedOn ? new Date(`${issuedOn}T00:00:00.000Z`) : null,
+      validUntil: validUntil ? new Date(`${validUntil}T00:00:00.000Z`) : null,
       label,
       fileName: file.originalname,
       storagePath: path.join(STORED_DIR, file.filename),
@@ -105,11 +107,16 @@ function validIssueDate(value) {
   return calendarDaysUntilEntry(value) > 0 ? null : value;
 }
 
-export async function issueEgyptApproval(contactRequestId, organizationId, userId, { file, issuedOn, travelerIds, label }) {
+export async function issueEgyptApproval(contactRequestId, organizationId, userId, { file, issuedOn, validUntil = null, travelerIds, label }) {
   if (!file) return { error: "FILE_REQUIRED" };
   if (!validIssueDate(issuedOn)) {
     discardUpload(file);
     return { refusal: { status: 400, code: "INVALID_ISSUE_DATE", message: "تاريخ الإصدار غير صالح (لا يكون في المستقبل)." } };
+  }
+  // Only when the document itself states an end (otherwise the bought months).
+  if (validUntil && (!parseDateOnly(validUntil) || validUntil < issuedOn)) {
+    discardUpload(file);
+    return { refusal: { status: 400, code: "INVALID_VALID_UNTIL", message: "تاريخ انتهاء الموافقة غير صحيح أو قبل إصدارها." } };
   }
   if (!verifyStoredUpload(file)) {
     discardUpload(file);
@@ -152,6 +159,7 @@ export async function issueEgyptApproval(contactRequestId, organizationId, userI
       userId,
       travelerIds: coverage,
       issuedOn,
+      validUntil,
       supersedeWhere: { id: { in: replaced } },
     });
     await auditInTransaction(tx, {
@@ -230,7 +238,8 @@ export async function issueEgyptCircular(contactRequestId, organizationId, userI
       data: { status: "COMPLETED", completedAt: new Date(), completedByUserId: userId },
     });
     await auditInTransaction(tx, { userId, action: "EGYPT_CIRCULAR_ISSUED", entityId: contactRequestId, organizationId, newValue: { deliverableId: circular.id, version: circular.version, issuedOn: circularDate, travelDate: requestTravelDate(request) } });
-    return { circular, request };
+    const change = await completeCircularChange(tx, request, { userId });
+    return { circular, request, change };
   });
   if (result.error || result.refusal) {
     discardUpload(file);

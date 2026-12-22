@@ -1757,6 +1757,9 @@ model ContactRequestDeliverable {
   supersededAt      DateTime?
   // APPROVAL only: the issue date written on the approval (date only).
   issuedOn          DateTime?       @db.Date
+  // APPROVAL only: the end written on the document, when it states one;
+  // otherwise the months the customer bought count from issuedOn.
+  validUntil        DateTime?       @db.Date
   label             String
   fileName          String
   storagePath       String

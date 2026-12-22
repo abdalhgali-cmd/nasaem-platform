@@ -499,7 +499,9 @@ export function checkAction(action, request, context = {}) {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");
       // Once the circular is issued for a date, the customer can no longer
       // move it: only staff can (and the circular is re-issued).
-      if (circularState(request).status === "ISSUED") return refuse("CIRCULAR_ISSUED", "صدر التعميم بهذه البيانات؛ لتعديلها تواصل مع الوكالة.");
+      if (circularState(request).status === "ISSUED") return refuse("CIRCULAR_ISSUED", "صدر التعميم بهذه البيانات؛ لتغيير الموعد استخدم «طلب إعادة التعميم».");
+      // Submitted for this date: only an approved change request moves it.
+      if (circularState(request).status === "PROCESSING") return refuse("CIRCULAR_SUBMITTED", "قُدّم التعميم بهذا الموعد؛ لتغييره استخدم «تغيير موعد التعميم».");
       return null;
     case ACTIONS.ISSUE_APPROVAL: {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");

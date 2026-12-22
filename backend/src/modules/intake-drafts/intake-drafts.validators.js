@@ -85,4 +85,7 @@ export const submitDraftSchema = z.object({
   departureCity: z.string().trim().max(120).optional().or(z.literal("")),
   arrivalAirport: z.string().trim().max(120).optional().or(z.literal("")),
   entryPort: z.string().trim().max(120).optional().or(z.literal("")),
+  // The approval alone or with a ticket (egypt-ticket-option.js).
+  egyptTicketOption: z.enum(["APPROVAL_ONLY", "WITH_TICKET"]).optional().or(z.literal("")),
+  egyptTravelDate: z.string().trim().max(20).optional().or(z.literal("")),
 });

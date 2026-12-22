@@ -12,6 +12,7 @@
 import prisma from "../../config/database.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
+import { notifyAdmins } from "../contact-requests/contact-requests.service.js";
 import { isClosed } from "../contact-request-workflow/workflow-policy.js";
 import { queueRequestWhatsApp } from "../customer-messages/request-events.js";
 
@@ -42,7 +43,7 @@ const kinds = new Map();
 
 /**
  * definition: {
- *   label, applies(request), schema (zod, the customer's input),
+ *   label (text or function), applies(request), schema (zod, the customer's input),
  *   prepare({ request, input, tx, now }) → { requested, original, travelerIds?, manualReview?, feeAmount?, feeCurrency? } or { refusal },
  *   statusText?(change) → Arabic text shown instead of the generic one,
  *   onApprove?({ tx, request, change, userId, input }), onComplete?(…): the writes of that step (refuseWith to stop it),
@@ -53,6 +54,8 @@ export function registerChangeKind(kind, definition) {
   kinds.set(kind, Object.freeze({ customer: true, ...definition }));
 }
 export const changeKind = (kind) => kinds.get(kind) || null;
+// `label` is a text, or a function of the request (before) or the change (after).
+const labelOf = (kind, subject) => { const label = changeKind(kind)?.label; return (typeof label === "function" ? label(subject) : label) || "طلب تغيير"; };
 
 export function changeStatusText(change) {
   return changeKind(change.kind)?.statusText?.(change) || CHANGE_STATUS[change.status] || change.status;
@@ -60,7 +63,7 @@ export function changeStatusText(change) {
 
 export function changeView(change, { staff = false } = {}) {
   return {
-    id: change.id, kind: change.kind, label: changeKind(change.kind)?.label || "طلب تغيير",
+    id: change.id, kind: change.kind, label: labelOf(change.kind, change),
     status: change.status, statusText: changeStatusText(change), open: OPEN_CHANGE_STATUSES.includes(change.status),
     requested: change.requested, original: change.original, travelerIds: change.travelerIds, reason: change.reason,
     feeAmount: change.feeAmount === null ? null : Number(change.feeAmount), feeCurrency: change.feeCurrency,
@@ -77,7 +80,7 @@ const refusal = (status, code, message, details) => ({ status, code, message, ..
 /** Kinds this request can ask for now (for the screens). */
 export function availableChangeKinds(request, { customer = false } = {}) {
   if (isClosed(request)) return [];
-  return [...kinds.entries()].filter(([, d]) => (!customer || d.customer) && d.applies(request)).map(([kind, d]) => ({ kind, label: d.label }));
+  return [...kinds.entries()].filter(([, d]) => (!customer || d.customer) && d.applies(request)).map(([kind]) => ({ kind, label: labelOf(kind, request) }));
 }
 
 export async function submitChange(requestId, scope, { kind, data, reason = null, idempotencyKey = null }, { userId = null, source = "CUSTOMER", now = new Date() } = {}) {
@@ -167,7 +170,10 @@ export async function openChanges({ organizationId, kind, limit = 100 }) {
 
 // After commit: the account's inbox and the recorded WhatsApp message.
 async function tell(request, change) {
-  const label = changeKind(change.kind)?.label || "طلب التغيير";
+  if (change.status === "CHANGE_REQUESTED" || change.status === "NEEDS_MANUAL_REVIEW") {
+    await notifyAdmins({ organizationId: request.organizationId, contactRequestId: request.id, alsoRoles: ["EMPLOYEE"], type: "SERVICE_CHANGE", title: labelOf(change.kind, change), message: `${request.name}: ${labelOf(change.kind, change)}${change.status === "NEEDS_MANUAL_REVIEW" ? " — الوقت قصير ويحتاج مراجعة" : ""}.` });
+  }
+  const label = labelOf(change.kind, change);
   const text = `${label}: ${changeStatusText(change)}${change.status === "REJECTED" && change.reviewNote ? ` — ${change.reviewNote}` : ""}.`;
   await notifyRequestCustomer(request, { title: label, message: text, type: "SERVICE_CHANGE" }).catch(() => {});
   await queueRequestWhatsApp(request.id, "SERVICE_CHANGE", text, { ref: `${change.id}:${change.status}` });

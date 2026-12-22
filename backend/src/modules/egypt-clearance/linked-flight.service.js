@@ -12,16 +12,18 @@ import { notifyAdmins } from "../contact-requests/contact-requests.service.js";
 import { pendingConfirmationCreate } from "../customer-messages/customer-messages.service.js";
 import { ACTIONS, checkAction } from "../contact-request-workflow/workflow-policy.js";
 import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
-import { FLIGHT_CHOICES, FLIGHT_LINK_KIND, linkedFlightInquiry, requestTravelDate } from "./egypt-approval-rules.js";
+import { BUS_LINK_KIND, FLIGHT_CHOICES, FLIGHT_LINK_KIND, TICKET_LINK_KINDS, linkedFlightInquiry, requestEntryMode, requestTravelDate } from "./egypt-approval-rules.js";
 
 const FLIGHT_SERVICE_CODE = "SVC-FLIGHT";
+
+const isBus = (parent) => requestEntryMode(parent) === "BORDER";
 
 function inquiryMessage(parent) {
   const route = parent.intakeData?.egyptRoute || {};
   const date = requestTravelDate(parent);
   return [
-    `طلب حجز تذكرة طيران مرتبط بطلب الموافقة الأمنية لمصر (${parent.id}).`,
-    `من: ${route.departureCity || "غير محدد"} — إلى: ${route.arrivalAirport || "القاهرة"}.`,
+    `طلب حجز تذكرة ${isBus(parent) ? "باص" : "طيران"} مرتبط بطلب الموافقة الأمنية لمصر (${parent.id}).`,
+    isBus(parent) ? `من: ${route.departureCity || "غير محدد"} — منفذ الدخول: ${route.entryPort || "غير محدد"}.` : `من: ${route.departureCity || "غير محدد"} — إلى: ${route.arrivalAirport || "القاهرة"}.`,
     `تاريخ السفر: ${date || "لم يُحدَّد بعد"}. عدد المسافرين: ${Math.max(1, parent.travelers?.length || 1)}.`,
     "لا يوجد سعر أو حجز بعد: يُسعَّر ويُحجز من الوكالة.",
   ].join("\n");
@@ -29,9 +31,11 @@ function inquiryMessage(parent) {
 
 // Inside the approval request's locked transaction: creates the inquiry once.
 async function createInquiryInTransaction(tx, parent) {
-  const existing = linkedFlightInquiry(parent) || (await tx.contactRequest.findFirst({ where: { parentRequestId: parent.id, linkKind: FLIGHT_LINK_KIND }, select: { id: true } }));
+  const bus = isBus(parent);
+  const existing = linkedFlightInquiry(parent) || (await tx.contactRequest.findFirst({ where: { parentRequestId: parent.id, linkKind: { in: [...TICKET_LINK_KINDS] } }, select: { id: true } }));
   if (existing) return { inquiry: existing, created: false };
-  const service = await tx.service.findFirst({ where: { code: FLIGHT_SERVICE_CODE }, select: { id: true, name: true } });
+  // There is no bus service in the catalog: a bus ticket exists only here.
+  const service = bus ? null : await tx.service.findFirst({ where: { code: FLIGHT_SERVICE_CODE }, select: { id: true, name: true } });
   const inquiry = await tx.contactRequest.create({
     data: {
       name: parent.name,
@@ -40,7 +44,7 @@ async function createInquiryInTransaction(tx, parent) {
       email: parent.email,
       organizationId: parent.organizationId,
       customerId: parent.customerId,
-      service: service?.name || "تذاكر الطيران",
+      service: bus ? "تذكرة الباص إلى مصر" : service?.name || "تذاكر الطيران",
       serviceId: service?.id || null,
       requestKind: "SERVICE_APPLICATION",
       pricingMode: "QUOTE",
@@ -48,7 +52,7 @@ async function createInquiryInTransaction(tx, parent) {
       message: inquiryMessage(parent),
       intakeData: { linkedFrom: parent.id, route: parent.intakeData?.egyptRoute || null, travelDate: requestTravelDate(parent) },
       parentRequestId: parent.id,
-      linkKind: FLIGHT_LINK_KIND,
+      linkKind: bus ? BUS_LINK_KIND : FLIGHT_LINK_KIND,
       travelers: { create: (parent.travelers || []).map((t, index) => ({ fullName: t.fullName, isPrimary: index === 0, sortOrder: index })) },
       customerMessages: pendingConfirmationCreate(parent.phoneNormalized, parent.email),
     },
@@ -87,8 +91,8 @@ export async function recordFlightChoice(contactRequestId, scope, choice, { acto
   if (result.created) {
     await notifyAdmins({
       organizationId: result.request.organizationId,
-      title: "طلب حجز طيران مرتبط بموافقة أمنية",
-      message: `طلب ${result.request.name} حجز تذكرة الطيران عبر نسائم لطلب الموافقة ${contactRequestId}. طلب الحجز: ${result.inquiry.id}.`,
+      title: `طلب حجز ${isBus(result.request) ? "باص" : "طيران"} مرتبط بموافقة أمنية`,
+      message: `طلب ${result.request.name} حجز تذكرة ${isBus(result.request) ? "الباص" : "الطيران"} عبر نسائم لطلب الموافقة ${contactRequestId}. طلب الحجز: ${result.inquiry.id}.`,
       type: "EGYPT_FLIGHT_INQUIRY_OPENED",
       contactRequestId: result.inquiry.id,
       alsoRoles: ["EMPLOYEE"],
@@ -111,7 +115,7 @@ export async function reconcileFlightInquiries({ limit = 50 } = {}) {
     where: {
       status: { not: "CLOSED" },
       intakeData: { path: ["egyptFlight", "choice"], equals: "REQUEST" },
-      linkedRequests: { none: { linkKind: FLIGHT_LINK_KIND } },
+      linkedRequests: { none: { linkKind: { in: [...TICKET_LINK_KINDS] } } },
     },
     select: { id: true },
     take: limit,
