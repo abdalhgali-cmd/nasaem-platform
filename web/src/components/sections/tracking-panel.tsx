@@ -16,6 +16,7 @@ import {
 } from "@/components/sections/payment-transfer";
 import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
+import { ApplicationSection, type ApplicationView } from "@/components/sections/application-section";
 import { EgyptJourneySection, egyptDeliverableIds, type EgyptOverview } from "@/components/sections/egypt-journey-section";
 
 type TrackedRequestStatus = "NEW" | "CONTACTED" | "CLOSED";
@@ -173,6 +174,7 @@ type TrackedRequest = {
   officialInvoice?: { number: string; ready: boolean } | null;
   // Egypt security approval: timeline and typed files (egyptOverview).
   egypt?: EgyptOverview | null;
+  application?: ApplicationView | null;
   documents: TrackedDocument[];
   checklist?: ChecklistItem[];
   nextActions?: NextAction[];
@@ -1435,6 +1437,7 @@ export function TrackingPanel() {
                     onActionComplete={refreshRequests}
                   />
                 ) : null}
+                {req.application ? <ApplicationSection requestId={req.id} application={req.application} closed={req.status === "CLOSED"} onActionComplete={refreshRequests} /> : null}
                 <div id={`deliverables-${req.id}`} className="scroll-mt-24">
                   {req.progress?.umrah ? null : <RequestDeliverablesPanel req={req} />}
                 </div>

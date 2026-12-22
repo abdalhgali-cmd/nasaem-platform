@@ -40,6 +40,7 @@ const DRAFT_ERROR_RESPONSES = {
     message: "أكمل بيانات كل مسافر وارفع جوازه قبل إرسال طلب الموافقة.",
   },
   EGYPT_TRIP_REQUIRED: { status: 400, message: "أكمل بيانات الرحلة (مدينة المغادرة والوجهة وتاريخ السفر) لاختيار الموافقة مع التذكرة، أو اختر «موافقة فقط»." },
+  APPLICATION_DETAILS_REQUIRED: { status: 400, message: "هذه الخدمة تحتاج بيانات سفر إضافية. حدّث التطبيق أو قدّم الطلب من موقع نسائم الحرمين." },
   EGYPT_VARIANT_UNAVAILABLE: { status: 409, message: "هذا النوع من الموافقة غير متاح للحجز حاليًا." },
   FIXED_TOTAL_REQUIRED: { status: 400, message: "أكّد الإجمالي النهائي قبل إرسال الطلب." },
   ENTRY_MODE_MISMATCH: { status: 400, message: "طريقة الدخول المرسلة لا تطابق نوع الموافقة المختار. اختر النوع الصحيح ثم أعد الإرسال." },

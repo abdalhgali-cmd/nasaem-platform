@@ -1,3 +1,4 @@
+import { applicationForm } from "../application-forms/application-forms.js";
 import prisma from "../../config/database.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { pricingConfigError } from "../contact-request-pricing/fixed-price.js";
@@ -131,7 +132,8 @@ export async function listPublicCatalog({ visaCategory } = {}) {
     withSdgEquivalent(services),
     withSdgEquivalent(visaTypes),
   ]);
-  return { services: pricedServices, visaTypes: pricedVisaTypes };
+  // applicationForm: applied for through its own server-described form.
+  return { services: pricedServices, visaTypes: pricedVisaTypes.map((visa) => ({ ...visa, applicationForm: Boolean(applicationForm(visa.code)) })) };
 }
 
 export async function createService(data) {

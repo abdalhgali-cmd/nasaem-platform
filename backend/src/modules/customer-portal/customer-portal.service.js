@@ -15,6 +15,7 @@ import { createOrder } from "../orders/orders.service.js";
 import { getContactRequestDeliverableFile } from "../contact-request-deliverables/contact-request-deliverables.service.js";
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
+import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
 import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
@@ -311,7 +312,8 @@ function toCustomerRequest(request) {
     selectedOfferId: request.selectedOfferId,
     documents: request.documents,
     deliverables: publishedDeliverables(request),
-    egypt: egyptCustomerView(request, { receipt: request.paymentReceipt }),
+    application: applicationView(request),
+      egypt: egyptCustomerView(request, { receipt: request.paymentReceipt }),
   };
 }
 
@@ -321,7 +323,7 @@ export async function listMyRequests(customerId, { page, limit, skip }) {
     prisma.contactRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip, take: limit, include: CUSTOMER_REQUEST_INCLUDE }),
     prisma.contactRequest.count({ where }),
   ]);
-  return { data: (await withEgyptOptions(await withUmrahTicketServices(requests))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
+  return { data: (await withApplicationContext(await withEgyptOptions(await withUmrahTicketServices(requests)))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
 }
 
 export async function getMyRequestById(customerId, requestId) {
@@ -336,7 +338,7 @@ export async function getMyRequestById(customerId, requestId) {
   const settlement = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request)
     ? await loadSettlement(prisma, payableOf(request), await prisma.contactRequestDocument.findMany({ where: { contactRequestId: requestId, classification: "FINANCIAL_DOCUMENT" }, select: { classification: true, paymentSettlement: true } }))
     : { options: [], rate: null };
-  const [withServices] = await withEgyptOptions(await withUmrahTicketServices([request]));
+  const [withServices] = await withApplicationContext(await withEgyptOptions(await withUmrahTicketServices([request])));
   return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions: settlement.options, paymentRate: settlement.rate };
 }
 

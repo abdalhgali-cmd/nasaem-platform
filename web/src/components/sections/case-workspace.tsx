@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { CaseWorkflowPanel, PAYMENT_LABEL } from "@/components/sections/case-workflow-panel";
 import { EgyptCasePanel } from "@/components/admin/egypt/egypt-case-panel";
+import { ApplicationCasePanel } from "@/components/admin/operations/application-case-panel";
 import { UmrahCasePanel, type UmrahCase } from "@/components/admin/umrah/umrah-case-panel";
 
 // Smart Case Operations — Release C (employee case workspace), with the
@@ -170,6 +171,7 @@ type CaseRow = {
   /** Umrah only (backend umrah-staff-queue.js): the next staff step; lower rank = sooner. */
   umrahQueue?: { nextAction: string; rank: number; preferredTravelDate?: string | null } | null;
   intakeData?: {
+    application?: { kind: string } | null;
     umrahContacts?: { guarantorPhone?: string; guarantorPhoneMissing?: boolean; extraContact?: { name?: string; phone?: string } } | null;
     /** Umrah: the customer's preferred travel date (provisional, not a booking). */
     umrahTravel?: { preferredDate?: string; preferredDateMissing?: boolean } | null;
@@ -626,8 +628,10 @@ function CaseDetail({
   // Umrah requests get an «العمرة» tab: the server's stage, steps, next step,
   // guarantor and per-pilgrim documents/final files in one place.
   const isUmrah = caseRow.progress?.serviceKind === "UMRAH";
-  const [tab, setTab] = React.useState<"overview" | "egypt" | "umrah" | "workflow" | "travelers" | "documents" | "tasks" | "provider" | "notes" | "activity">(
-    initialTab === "egypt" && isEgypt ? "egypt" : initialTab === "umrah" && isUmrah ? "umrah" : "overview"
+  // Services with a server-described form (country visas, family visit …).
+  const isApplication = Boolean(caseRow.intakeData?.application);
+  const [tab, setTab] = React.useState<"overview" | "egypt" | "umrah" | "application" | "workflow" | "travelers" | "documents" | "tasks" | "provider" | "notes" | "activity">(
+    initialTab === "egypt" && isEgypt ? "egypt" : initialTab === "umrah" && isUmrah ? "umrah" : initialTab === "application" && isApplication ? "application" : "overview"
   );
   const [warnings, setWarnings] = React.useState<Warning[]>([]);
   const [busy, setBusy] = React.useState(false);
@@ -668,6 +672,7 @@ function CaseDetail({
     { key: "overview" as const, label: "نظرة عامة" },
     ...(isEgypt ? [{ key: "egypt" as const, label: "الموافقة الأمنية" }] : []),
     ...(isUmrah ? [{ key: "umrah" as const, label: "العمرة" }] : []),
+    ...(isApplication ? [{ key: "application" as const, label: "بيانات الخدمة" }] : []),
     { key: "workflow" as const, label: "سير العمل" },
     { key: "travelers" as const, label: `المسافرون (${caseRow.travelers.length})` },
     { key: "documents" as const, label: `المستندات (${caseRow.documents.filter((d) => !d.supersededAt).length})` },
@@ -774,6 +779,7 @@ function CaseDetail({
         {tab === "overview" ? <OverviewTab caseRow={caseRow} staff={staff} busy={busy} run={run} /> : null}
         {tab === "umrah" && isUmrah ? <UmrahCasePanel caseRow={caseRow as unknown as UmrahCase} onOpenTab={setTab} /> : null}
         {tab === "egypt" && isEgypt ? <EgyptCasePanel caseId={caseRow.id} travelers={caseRow.travelers} onChanged={onChanged} /> : null}
+        {tab === "application" && isApplication ? <ApplicationCasePanel caseId={caseRow.id} canSetState={Boolean(caseRow.executionStartedAt)} onChanged={onChanged} /> : null}
         {tab === "workflow" ? <CaseWorkflowPanel caseId={caseRow.id} onChanged={onChanged} /> : null}
         {tab === "travelers" ? <TravelersTab caseRow={caseRow} /> : null}
         {tab === "documents" ? <DocumentsTab caseRow={caseRow} busy={busy} run={run} /> : null}

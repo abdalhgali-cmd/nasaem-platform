@@ -4,6 +4,7 @@ import { FileCheck2, MessageCircle, Phone } from "lucide-react";
 import { Container } from "@/components/container";
 import { SectionHeading } from "@/components/section-heading";
 import { PageHero } from "@/components/sections/page-hero";
+import { ApplicationForm } from "@/components/sections/application-form";
 import { ServiceIntakeWizard } from "@/components/sections/service-intake-wizard";
 import { RelatedServices } from "@/components/sections/related-services";
 import { FadeIn, Stagger } from "@/components/motion/fade-in";
@@ -29,7 +30,7 @@ type PublicRequirement = {
 };
 
 type CatalogService = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null; pricingMode?: "FIXED" | "QUOTE" } & ServiceHeroMedia;
-type CatalogVisaType = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null; pricingMode?: "FIXED" | "QUOTE"; country: string; serviceId: string | null };
+type CatalogVisaType = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null; pricingMode?: "FIXED" | "QUOTE"; country: string; serviceId: string | null; applicationForm?: boolean };
 
 type ResolvedItem =
   | ({ kind: "service" } & CatalogService)
@@ -203,7 +204,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
         <Container>
           <SectionHeading eyebrow="ابدأ الآن" title={`قدّم طلب ${item.name}`} />
           <div className="mt-12">
-            <ServiceIntakeWizard service={item.kind === "service" && !visaGroup ? "package" : "visa"} serviceCatalog="services" initialServiceCode={visaGroup ? undefined : item.code} visaServiceId={visaGroup ? item.id : undefined} />
+            {item.kind === "visaType" && item.applicationForm ? <ApplicationForm visaTypeId={item.id} serviceId={item.serviceId} serviceName={item.name} /> : <ServiceIntakeWizard service={item.kind === "service" && !visaGroup ? "package" : "visa"} serviceCatalog="services" initialServiceCode={visaGroup ? undefined : item.code} visaServiceId={visaGroup ? item.id : undefined} />}
           </div>
         </Container>
       </section>

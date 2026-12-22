@@ -13,6 +13,7 @@ import { validateServiceIntakeProfile } from "../requirements/service-intake-pro
 import { isUmrahServiceCategory } from "../requirements/umrah-guarantor.js";
 import { openLinkedFlightInquiry } from "../egypt-clearance/linked-flight.service.js";
 import { resolveEgyptTicket } from "../egypt-clearance/egypt-ticket-option.js";
+import { applicationForm } from "../application-forms/application-forms.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, resolveEgyptRoute } from "../egypt-clearance/egypt-clearance-variants.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
 import { attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors } from "../umrah/umrah-guarantors.js";
@@ -410,6 +411,8 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   if (draft.visaTypeId) {
     const visaType = await prisma.visaType.findUnique({ where: { id: draft.visaTypeId }, select: { code: true, active: true, pricingMode: true, basePrice: true, currency: true } });
     intakeCode = visaType?.code;
+    // Its own form is the only way to apply (application-forms/).
+    if (applicationForm(visaType?.code)) return { error: "APPLICATION_DETAILS_REQUIRED" };
     const unavailable = egyptVariantBookingError(visaType, { acceptedTotal });
     if (unavailable) return unavailable;
     const egypt = applyEgyptEntryMode(visaType?.code, requirementsSnapshot, answers);

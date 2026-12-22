@@ -12,6 +12,7 @@
 import { requirementApplies } from "../requirements/requirement-conditions.js";
 import { isEgyptTravelTask } from "../contact-request-tracking/egypt-travel-tasks.js";
 import { requestPricingMode } from "../contact-request-pricing/fixed-price.js";
+import { hasApplicationForm } from "../application-forms/application-forms.js";
 import { evaluateUmrahDelivery, isUmrahRequest, UMRAH_SERVICE_KINDS, UMRAH_VISA_KINDS } from "../umrah/umrah-delivery.js";
 
 export const ACTIONS = Object.freeze({
@@ -530,7 +531,7 @@ export function checkAction(action, request, context = {}) {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");
       return null;
     case ACTIONS.SET_VISA_STATE:
-      if (!isUmrahRequest(request)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات العمرة.");
+      if (!isUmrahRequest(request) && !hasApplicationForm(request)) return refuse("WRONG_SERVICE", "حالة تأشيرة المسافر غير متاحة لهذا الطلب.");
       // The same gates as publishing a visa: nothing is processed before the
       // documents are accepted, the payment is confirmed and execution started.
       if (!request.executionStartedAt) return refuse("EXECUTION_NOT_STARTED", "سجّل بدء التنفيذ قبل تحديث حالة تأشيرة المعتمر.");
@@ -557,7 +558,7 @@ export function allowedActions(request, { audience, role } = {}) {
   return candidates.filter((action) => {
     if (action === ACTIONS.SAVE_TRAVEL_PLAN && !isEgyptClearanceCode(request.visaType?.code)) return false;
     if (action === ACTIONS.REQUEST_FLIGHT_BOOKING && (!isEgyptClearanceCode(request.visaType?.code) || request.intakeData?.egyptFlight?.choice === "REQUEST")) return false;
-    if (action === ACTIONS.SET_VISA_STATE && (!isUmrahRequest(request) || !request.executionStartedAt)) return false;
+    if (action === ACTIONS.SET_VISA_STATE && ((!isUmrahRequest(request) && !hasApplicationForm(request)) || !request.executionStartedAt)) return false;
     if (action === ACTIONS.PUBLISH_DELIVERABLE && !(request.deliverables || []).some((d) => !isPublished(d))) return false;
     if (action === ACTIONS.REVIEW_DOCUMENT && !(request.documents || []).some((d) => !d.supersededAt && d.classification !== "FINANCIAL_DOCUMENT" && (d.status === "PENDING" || !request.executionStartedAt || MANAGERS.includes(role)))) return false;
     // Offered when allowed for the version currently stored (what the

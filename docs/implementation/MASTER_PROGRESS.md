@@ -10,8 +10,8 @@
 | 1 (#233) | `feat/services-foundation-20261222` | دمج #215، حماية #223، تقويم العمل، طلبات التغيير، منع تكرار المسافر | TESTED |
 | 2 (#234) | `feat/services-pricing-invoices-20261222` | الأسعار والعملات والتسويات والفواتير | TESTED |
 | 3 (#235) | `feat/umrah-group-schedules-20261222` | مواعيد أفواج العمرة | TESTED |
-| 4 | `feat/egypt-circulation-rules-20261222` | قواعد الموافقة والتعميم | TESTED |
-| 5 | `feat/country-visas` | إثيوبيا وأوغندا وجنوب السودان | NOT_STARTED |
+| 4 (#236) | `feat/egypt-circulation-rules-20261222` | قواعد الموافقة والتعميم | TESTED |
+| 5 | `feat/country-visas-20261222` | إثيوبيا وأوغندا وجنوب السودان | TESTED |
 | 6 | `feat/family-visit` | الزيارة العائلية | NOT_STARTED |
 | 7 | `feat/ferry-booking` | العبّارات | NOT_STARTED |
 | 8 | `feat/flight-providers` | الطيران | NOT_STARTED |

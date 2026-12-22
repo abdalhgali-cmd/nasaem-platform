@@ -24,6 +24,9 @@ import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import "../country-visas/country-visas.js";
+import { resolveApplication } from "../application-forms/application-forms.service.js";
+import { requestApplicationFlight, startApplicationClock } from "../application-forms/application-requests.js";
 import { settleAddon } from "../service-addons/service-addons.service.js";
 import { reconcileBeforeConfirm } from "../payment-settlement/payment-reconciliation.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
@@ -86,7 +89,7 @@ function prepareFileForStorage(file) {
 // for a payment receipt) on top of the administrators.
 function withoutUmrahPackage(intakeData) {
   if (!intakeData || typeof intakeData !== "object" || Array.isArray(intakeData)) return intakeData || {};
-  const { umrahPackage: _ignored, ...rest } = intakeData;
+  const { umrahPackage: _ignored, application: _form, ...rest } = intakeData;
   return rest;
 }
 
@@ -306,6 +309,15 @@ async function createContactRequestOnce(data, req, files) {
   if (egyptTicket.withTicket) egyptRoute = egyptTicket.route;
   const flightChoice = egyptTicket.withTicket ? "REQUEST" : data.egyptFlightChoice;
   const egyptFlight = egyptRoute && flightChoice ? { choice: flightChoice, updatedAt: new Date().toISOString() } : null;
+  const { application, error: applicationError, details: applicationProblems } = data.visaTypeId
+    ? await resolveApplication(await prisma.visaType.findUnique({ where: { id: data.visaTypeId } }), {
+      details: data.applicationDetails, travelers, requirements: requirementsSnapshot,
+      documents: files.map((_, i) => ({ requirementId: documentRequirementIds[i] || null, travelerIndex: documentTravelerIndexes[i] == null || documentTravelerIndexes[i] === "" ? null : Number(documentTravelerIndexes[i]) })),
+    }, { organizationId: req.customer?.organizationId || publicOrganizationId() })
+    : { application: null };
+  if (applicationError) return { error: applicationError, details: applicationProblems };
+  // The price follows the checked answers, never what the client sent.
+  if (application) data = { ...data, applicationDetails: { case: application.case, travelers: application.travelers } };
   const qualitySignals = files.map((_, index) => sanitizeQualitySignal(data.documentQuality?.[index]));
 
   // Fixed catalog price: recomputed here from the catalog and compared with
@@ -354,7 +366,7 @@ async function createContactRequestOnce(data, req, files) {
     // comment); a submission with neither keeps intakeData exactly as it
     // was before this release.
     intakeData:
-      data.intakeData || data.answers || egyptEntryMode || umrahContacts || umrahTravel || umrahPackage || egyptRoute
+      data.intakeData || data.answers || egyptEntryMode || umrahContacts || umrahTravel || umrahPackage || egyptRoute || application
         ? {
             // A client never supplies the package record: only the server does.
             ...withoutUmrahPackage(data.intakeData),
@@ -363,6 +375,7 @@ async function createContactRequestOnce(data, req, files) {
             ...(umrahContacts ? { umrahContacts } : {}),
             ...(umrahTravel ? { umrahTravel } : {}),
             ...(umrahPackage ? { umrahPackage } : {}),
+            ...(application ? { application } : {}),
             ...(egyptRoute ? { egyptRoute } : {}),
             ...(egyptFlight ? { egyptFlight } : {}),
             ...(egyptTicket.plan ? { egyptTravel: egyptTicket.plan } : {}),
@@ -471,6 +484,10 @@ async function createContactRequestOnce(data, req, files) {
   // Egypt: "book my flight through Nasaem" opens the linked booking inquiry.
   if (egyptFlight?.choice === "REQUEST") {
     await openLinkedFlightInquiry(contactRequest.id).catch((error) => console.error("[egypt-flight] inquiry not opened", error?.message));
+  }
+
+  if (application?.case.option === "WITH_FLIGHT") {
+    await requestApplicationFlight(contactRequest.id, null, { system: true }).catch((error) => console.error("[application-flight] inquiry not opened", error?.message));
   }
 
   return contactRequest;
@@ -1208,6 +1225,7 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     // The paid receipt and its e-mail outbox row commit with the payment
     // itself (payment-receipts.service.js); PDF and e-mail follow after.
     const receipt = await createReceiptInTransaction(tx, contactRequest, { userId, paidAt: now, settlement: settlementBeingConfirmed(contactRequest) });
+    await startApplicationClock(tx, contactRequest, now);
     // A paid extra: written on its parent request, and closed.
     const addon = await settleAddon(tx, contactRequest, { now, userId });
     const withoutReceipt = !hasCurrentReceipt(contactRequest);

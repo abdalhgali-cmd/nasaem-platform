@@ -45,6 +45,9 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/visa-types/:visaTypeId/requirements/public",
   // Validity and payment notice shown on the Egypt form (egypt-terms.js).
   "GET /api/egypt-terms/public",
+  // What a service asks for and a stateless check of the answers.
+  "GET /api/application-forms/:visaTypeId",
+  "POST /api/application-forms/:visaTypeId/check",
   "GET /api/site-assets",
   "GET /api/site-assets/:key/file",
   "GET /api/flights/search",

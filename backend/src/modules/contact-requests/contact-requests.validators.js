@@ -74,6 +74,9 @@ export const createContactRequestSchema = z.object({
   // land: bus). With a ticket the trip itself is required.
   egyptTicketOption: z.enum(["APPROVAL_ONLY", "WITH_TICKET"]).optional().or(z.literal("")),
   egyptTravelDate: z.string().trim().max(20).optional().or(z.literal("")),
+  // Services with a server-described form (application-forms/): the answers,
+  // { case: {…}, travelers: [{…}] }, checked against that form.
+  applicationDetails: z.preprocess(parseIfJsonString, z.object({ case: z.record(z.string(), z.unknown()).default({}), travelers: z.array(z.record(z.string(), z.unknown())).max(20).default([]) }).optional()),
   // Parallel to `documents`: image-quality hints measured on the device
   // (egypt-clearance/document-quality.js sanitizes them). Hints only.
   documentQuality: z.preprocess(parseIfJsonString, z.array(z.any()).max(40).optional()),

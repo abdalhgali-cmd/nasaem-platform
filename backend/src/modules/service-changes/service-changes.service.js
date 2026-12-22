@@ -13,6 +13,7 @@ import prisma from "../../config/database.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { notifyAdmins } from "../contact-requests/contact-requests.service.js";
+import { changeKind, changeKinds, registerChangeKind } from "./change-kinds.js";
 import { isClosed } from "../contact-request-workflow/workflow-policy.js";
 import { queueRequestWhatsApp } from "../customer-messages/request-events.js";
 
@@ -39,21 +40,6 @@ export const CHANGE_DECISIONS = Object.freeze({
   REJECT: { from: WAITING, to: "REJECTED", noteRequired: true },
 });
 
-const kinds = new Map();
-
-/**
- * definition: {
- *   label (text or function), applies(request), schema (zod, the customer's input),
- *   prepare({ request, input, tx, now }) → { requested, original, travelerIds?, manualReview?, feeAmount?, feeCurrency? } or { refusal },
- *   statusText?(change) → Arabic text shown instead of the generic one,
- *   onApprove?({ tx, request, change, userId, input }), onComplete?(…): the writes of that step (refuseWith to stop it),
- *   customer: may the customer ask for it (default true),
- * }
- */
-export function registerChangeKind(kind, definition) {
-  kinds.set(kind, Object.freeze({ customer: true, ...definition }));
-}
-export const changeKind = (kind) => kinds.get(kind) || null;
 // `label` is a text, or a function of the request (before) or the change (after).
 const labelOf = (kind, subject) => { const label = changeKind(kind)?.label; return (typeof label === "function" ? label(subject) : label) || "طلب تغيير"; };
 
@@ -75,12 +61,14 @@ export function changeView(change, { staff = false } = {}) {
   };
 }
 
+export { changeKind, registerChangeKind };
+
 const refusal = (status, code, message, details) => ({ status, code, message, ...(details ? { details } : {}) });
 
 /** Kinds this request can ask for now (for the screens). */
 export function availableChangeKinds(request, { customer = false } = {}) {
   if (isClosed(request)) return [];
-  return [...kinds.entries()].filter(([, d]) => (!customer || d.customer) && d.applies(request)).map(([kind]) => ({ kind, label: labelOf(kind, request) }));
+  return changeKinds().filter(([, d]) => (!customer || d.customer) && d.applies(request)).map(([kind]) => ({ kind, label: labelOf(kind, request) }));
 }
 
 export async function submitChange(requestId, scope, { kind, data, reason = null, idempotencyKey = null }, { userId = null, source = "CUSTOMER", now = new Date() } = {}) {

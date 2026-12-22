@@ -63,3 +63,20 @@ Migration: `20261222200000_egypt_approval_valid_until`. الاختبارات: `e
 | S02-07 | «تغيير موعد التعميم» و«طلب إعادة التعميم» بموافقة موظف، مجاناً، مع حفظ السابق | TESTED | `egypt-circular-change.js` | — |
 | S02-08 | لوحة مرتبة زمنياً بفلاتر التاريخ وخط السير والطريقة والحالة | TESTED | `egypt-queue.service.js`، `/admin/egypt` | أُضيف: طلبات التغيير، أقل من المدة، الطارئ |
 | S02-09 | الرسوم غير قابلة للاسترداد: تنبيه قصير فقط | TESTED | `egypt-terms.js` | — |
+
+## تأشيرات إثيوبيا وأوغندا وجنوب السودان (S03–S05، ‏PR 5)
+
+لا migration: بيانات الطلب في `intakeData.application`. الاختبارات: `countryVisas`، `application-view.test.mjs`، `service-program-country-visas.spec.ts`.
+
+| المعرّف | المتطلب | الحالة | أين | ملاحظة |
+|---|---|---|---|---|
+| S03-01 | خدمة مستقلة لكل دولة فوق أساس واحد | TESTED | `country-visas.js`، `setup-country-visas.js` | صفحات `/services/ethiopia` و`uganda` و`south-sudan` |
+| S03-02 | نموذج واحد يصفه الخادم للموقع والتطبيق | TESTED | `application-forms/`، `application-form.tsx`، `application-form.js` | تستعمله الخدمات التالية |
+| S03-03 | تأشيرة فقط أو مع طيران، ورحلة لكل مسافر | TESTED | نفسها | رحلة المسافر الأول تُستعمل للبقية ما لم تختلف |
+| S03-04 | الجواز والصورة لكل مسافر إلزاميان، والتذكرة والفندق اختياريان | TESTED | `application-forms.service.js` | يفحصها الخادم أيضاً |
+| S03-05 | 72 ساعة عمل من تأكيد السداد، مع تنبيه تعارض المواعيد | TESTED | `application-requests.js` | مستهدفة لا مضمونة |
+| S04-01 | السريع لأوغندا فقط: 24 ساعة و50 دولاراً قابلة للتعديل | TESTED | `country-visas.js` | — |
+| S03-06 | إصدار جزئي: الطلب لا يكتمل قبل كل المسافرين | TESTED | موجود، مع حالة لكل مسافر | — |
+| S03-07 | تغيير تاريخ السفر بموافقة الموظف | TESTED | `application-requests.js` | — |
+| S03-08 | عرض تذكرة بعد الإصدار، بلا تكرار | TESTED | نفسها | السعر بعرض من الوكالة |
+| S03-09 | الأسعار | BLOCKED_EXTERNAL | `/admin/service-prices` | B-01: تعمل «السعر بعد المراجعة» |

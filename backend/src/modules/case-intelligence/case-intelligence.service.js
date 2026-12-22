@@ -1,4 +1,5 @@
 import prisma from "../../config/database.js";
+import { applicationWarnings } from "../application-forms/application-requests.js";
 import { trackingScope } from "../../utils/publicOrganization.js";
 
 // Smart Case Operations — Release G (intelligence). Deterministic,
@@ -179,6 +180,8 @@ export async function buildCaseWarnings(contactRequestId, organizationId) {
       travelers: { orderBy: { sortOrder: "asc" } },
       documents: { where: { supersededAt: null } },
       serviceRef: { select: { id: true } },
+      visaType: { select: { code: true } },
+      deliverables: true,
     },
   });
 
@@ -192,6 +195,7 @@ export async function buildCaseWarnings(contactRequestId, organizationId) {
       ...buildOcrMismatchWarnings(contactRequest),
       ...buildSameRequestDuplicateWarnings(contactRequest),
       ...duplicates,
+      ...applicationWarnings(contactRequest),
     ],
   };
 }
