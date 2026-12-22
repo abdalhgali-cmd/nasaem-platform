@@ -125,7 +125,14 @@ async function trackingPost(requestId, path, body = {}) {
 // Egypt: the paid emergency circular ({ acceptedTotal, acceptedCurrency,
 // acceptFee }) or, when the time is too short, the agency's review ({ review }).
 export const requestEgyptEmergency = (requestId, body) => trackingPost(requestId, "egypt/emergency", body);
-export const requestApplicationFlight = (requestId) => trackingPost(requestId, "application/flight");
+export const requestApplicationTicket = (requestId, mode) => trackingPost(requestId, "application/ticket", { mode });
+// Family visit (backend family-visit.routes.js).
+export const familyVisit = (requestId, path, body) => trackingPost(requestId, `family-visit/${path}`, body);
+export async function uploadSupportingDocument(requestId, documentId, file) {
+  const form = new FormData();
+  form.set("file", file);
+  return trackingUpload(`/tracking/requests/${requestId}/family-visit/documents/${encodeURIComponent(documentId)}`, form);
+}
 // Change requests (backend service-changes/).
 export const requestChange = (requestId, body) => trackingPost(requestId, "changes", body);
 export const cancelChange = (requestId, changeId) => trackingPost(requestId, `changes/${encodeURIComponent(changeId)}/cancel`);

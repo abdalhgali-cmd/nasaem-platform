@@ -12,6 +12,10 @@
 //     documentsRequired: must the required files come with the submission (default true),
 //     target?(details, ctx) → { hours, speed },
 //     basics: { passportNo?: bool, birthDate?: bool },
+//     optional: older clients may still send the plain request (default false),
+//     requirements?(visaTypeId, select): the form's own checklist,
+//     onCreate?({ tx, request, application, travelers, organizationId }): rows written with the request,
+//     view?/travelerView?: more for the submitted request's view.
 //   })
 // `shared` traveler fields are asked for the first traveler and used for the
 // others unless they give their own.

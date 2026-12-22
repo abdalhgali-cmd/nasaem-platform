@@ -11,8 +11,8 @@
 | 2 (#234) | `feat/services-pricing-invoices-20261222` | الأسعار والعملات والتسويات والفواتير | TESTED |
 | 3 (#235) | `feat/umrah-group-schedules-20261222` | مواعيد أفواج العمرة | TESTED |
 | 4 (#236) | `feat/egypt-circulation-rules-20261222` | قواعد الموافقة والتعميم | TESTED |
-| 5 | `feat/country-visas-20261222` | إثيوبيا وأوغندا وجنوب السودان | TESTED |
-| 6 | `feat/family-visit` | الزيارة العائلية | NOT_STARTED |
+| 5 (#237) | `feat/country-visas-20261222` | إثيوبيا وأوغندا وجنوب السودان | TESTED |
+| 6 | `feat/family-visit-20261222` | الزيارة العائلية | TESTED |
 | 7 | `feat/ferry-booking` | العبّارات | NOT_STARTED |
 | 8 | `feat/flight-providers` | الطيران | NOT_STARTED |
 | 9 | `feat/service-operations` | الإسناد والتسريع والمحادثة واللوحات | NOT_STARTED |

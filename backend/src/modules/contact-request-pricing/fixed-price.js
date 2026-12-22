@@ -25,6 +25,7 @@ export const PRICE_UNITS = Object.freeze(["PER_REQUEST", "PER_TRAVELER"]);
 // Services priced by rules (age, class, country, express …) rather than one
 // catalog amount register a calculator by the code of their visa type or
 // service. It returns:
+//   undefined                 not for this submission: the catalog price applies
 //   null                      no rule price: the agency quotes (QUOTE)
 //   { currency, lines, terms? }  lines: [{ key, label, quantity, unitPrice }]
 //   { error: "PRICE_UNAVAILABLE" }  a price exists but cannot be worked out
@@ -54,6 +55,7 @@ export async function rulePrice(item, data, { travelers = [], organizationId = p
   const calculate = calculators.get(item?.code);
   if (!calculate) return undefined;
   const result = await calculate({ item, data, travelers, organizationId, now, db });
+  if (result === undefined) return undefined;
   if (!result || result.error || !result.lines?.length) return result?.error ? result : null;
   return priceLines(result);
 }

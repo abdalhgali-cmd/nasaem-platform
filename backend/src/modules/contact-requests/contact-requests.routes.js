@@ -1,4 +1,5 @@
 import { confirmRateHandler, postReconciliation, postResolution } from "../payment-settlement/payment-settlement.controller.js";
+import { mountStaffFamilyVisit } from "../family-visit/family-visit.routes.js";
 import { getStaffApplication } from "../application-forms/application-requests.js";
 import { changeHandlers, patchChange } from "../service-changes/service-changes.controller.js";
 import { postClaim } from "./contact-request-claim.js";
@@ -456,5 +457,7 @@ router.get(
   requireContactRequestOrganization,
   downloadDeliverableFile
 );
+
+mountStaffFamilyVisit(router, { guard: [requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization], uploadDeliverable: handleDeliverableUpload });
 
 export default router;

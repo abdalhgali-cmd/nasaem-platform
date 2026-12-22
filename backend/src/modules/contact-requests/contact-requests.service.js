@@ -25,8 +25,10 @@ import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelive
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import "../country-visas/country-visas.js";
-import { resolveApplication } from "../application-forms/application-forms.service.js";
-import { requestApplicationFlight, startApplicationClock } from "../application-forms/application-requests.js";
+import "../family-visit/family-visit.js";
+import { applicationForm } from "../application-forms/application-forms.js";
+import { formChecklist, resolveApplication } from "../application-forms/application-forms.service.js";
+import { requestApplicationTicket, startApplicationClock } from "../application-forms/application-requests.js";
 import { settleAddon } from "../service-addons/service-addons.service.js";
 import { reconcileBeforeConfirm } from "../payment-settlement/payment-reconciliation.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
@@ -206,7 +208,10 @@ async function createContactRequestOnce(data, req, files) {
   // live reference — an admin editing/deactivating a requirement later
   // must never change what this specific application's checklist said at
   // submission time.
-  const requirementsSnapshot = data.visaTypeId
+  const formVisa = data.visaTypeId && data.applicationDetails ? await prisma.visaType.findUnique({ where: { id: data.visaTypeId }, select: { id: true, code: true } }) : null;
+  const requirementsSnapshot = formVisa
+    ? await formChecklist(formVisa)
+    : data.visaTypeId
     ? await getPublicChecklist({ visaTypeId: data.visaTypeId })
     : data.serviceId
       ? await getPublicChecklist({ serviceId: data.serviceId })
@@ -451,6 +456,8 @@ async function createContactRequestOnce(data, req, files) {
             return guarantorIds[guarantorRef(documentGuarantorIndexes[index]) ?? 0] ?? null;
           };
 
+          if (application) await applicationForm(formVisa.code).onCreate?.({ tx, request: created, application, travelers, organizationId: created.organizationId });
+
           if (files.length) {
             await tx.contactRequestDocument.createMany({
               data: files.map((file, index) => {
@@ -487,7 +494,7 @@ async function createContactRequestOnce(data, req, files) {
   }
 
   if (application?.case.option === "WITH_FLIGHT") {
-    await requestApplicationFlight(contactRequest.id, null, { system: true }).catch((error) => console.error("[application-flight] inquiry not opened", error?.message));
+    await requestApplicationTicket(contactRequest.id, null, { system: true }).catch((error) => console.error("[application-flight] inquiry not opened", error?.message));
   }
 
   return contactRequest;

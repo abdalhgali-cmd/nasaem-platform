@@ -1,6 +1,6 @@
 import { api, apiUpload, ApiError, getToken } from "../api.js";
 import { CONFIG } from "../config.js";
-import { esc, money, toast, skeletonList, emptyState, errorState, setLoading } from "../ui.js";
+import { esc, money, toast, skeletonList, emptyState, errorState, setLoading, confirmDialog } from "../ui.js";
 import { icon } from "../icons.js";
 import { go } from "../router.js";
 import * as tracking from "../tracking.js";
@@ -12,7 +12,7 @@ import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
 import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
 import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
-import { applicationHtml } from "../application-view.js";
+import { applicationHtml, biometricFormHtml } from "../application-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
 import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
@@ -575,7 +575,9 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       showPaymentStep(panel, { request, currency: pricing?.currency, price, onUploaded: load, ...reopenPayment });
     }
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
-    bodyEl.querySelector("#applicationFlightBtn")?.addEventListener("click", () => ensureTrackingAndRun(panel, () => tracking.requestApplicationFlight(request.id), { onDone: () => { toast("أُرسل طلب التذكرة إلى الوكالة"); load(); } }));
+    const run = (action, message) => ensureTrackingAndRun(panel, action, { onDone: () => { toast(message); load(); } });
+    bodyEl.querySelectorAll("[data-application-ticket]").forEach((btn) => btn.addEventListener("click", () => run(() => tracking.requestApplicationTicket(request.id, btn.dataset.applicationTicket), "أُرسل طلب التذكرة إلى الوكالة")));
+    if (request.application?.familyVisit) bindFamilyVisit(bodyEl, panel, request, run);
     bodyEl.querySelector("#applicationDateBtn")?.addEventListener("click", () => showApplicationDateChange(panel, request, load));
     const emergencyBtn = bodyEl.querySelector("#egyptEmergencyBtn");
     bodyEl.querySelector("#egyptEmergencyAgree")?.addEventListener("change", (event) => { emergencyBtn.disabled = !event.currentTarget.checked; });
@@ -864,6 +866,40 @@ function flightDetailsOf(raw) {
     if (value) details[key] = value;
   }
   return details;
+}
+
+function bindFamilyVisit(bodyEl, panel, request, run) {
+  const visit = request.application.familyVisit;
+  const post = (path, body) => tracking.familyVisit(request.id, path, body);
+  bodyEl.querySelectorAll("[data-supporting-upload]").forEach((input) => input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) run(() => tracking.uploadSupportingDocument(request.id, input.dataset.supportingUpload, file), "رُفعت صورة المستند");
+  }));
+  bodyEl.querySelectorAll("[data-assistance]").forEach((btn) => btn.addEventListener("click", () => {
+    const { assistance, type, total, currency } = btn.dataset;
+    // The price is agreed to explicitly; without one the agency quotes first.
+    if (!confirmDialog(total ? `رسوم إضافية ${total} ${currency} منفصلة عن رسوم الزيارة. هل توافق؟` : "ترسل لك الوكالة السعر أولًا، ولا رسوم قبل موافقتك. هل تريد المتابعة؟")) return;
+    run(() => post(`documents/${assistance}/assistance`, { type, ...(total ? { acceptedTotal: total, acceptedCurrency: currency } : {}) }), "أُرسل طلبك إلى الوكالة");
+  }));
+  bodyEl.querySelectorAll("[data-proposal]").forEach((btn) => btn.addEventListener("click", () => run(() => post("appointment/answer", { accept: btn.dataset.proposal === "yes" }), "وصل ردك إلى الوكالة")));
+  bodyEl.querySelectorAll("[data-yellow-card]").forEach((btn) => btn.addEventListener("click", () => run(() => post("yellow-card", { available: btn.dataset.yellowCard === "yes" }), "حُفظت إجابتك")));
+  const noShow = bodyEl.querySelector("#noShowBtn");
+  bodyEl.querySelector("#noShowAgree")?.addEventListener("change", (event) => { noShow.disabled = !event.currentTarget.checked; });
+  noShow?.addEventListener("click", () => run(() => post("no-show-fee", { acceptedTotal: visit.noShowFee.total, acceptedCurrency: visit.noShowFee.currency, acceptFee: true }), "أكمل السداد من الطلب المرتبط في طلباتي"));
+  const openForm = (change) => {
+    panel.innerHTML = biometricFormHtml(visit, esc, { change, tomorrow: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) });
+    panel.scrollIntoView?.({ block: "start" });
+    const form = panel.querySelector("#biometricForm");
+    form.querySelectorAll("[data-suggested]").forEach((btn) => btn.addEventListener("click", () => { form.elements.preferredDate.value = btn.dataset.suggested; }));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = { centerId: form.elements.centerId.value, preferredDate: form.elements.preferredDate.value };
+      const fee = visit.changeFee;
+      run(() => (change ? tracking.requestChange(request.id, { kind: "BIOMETRIC_APPOINTMENT", data: { ...data, ...(fee ? { acceptedTotal: fee.total, acceptedCurrency: fee.currency } : {}) } }) : post("appointment", data)), change ? "أُرسل طلب التغيير" : "أُرسل طلب الموعد");
+    });
+  };
+  bodyEl.querySelector("#biometricRequestBtn")?.addEventListener("click", () => openForm(false));
+  bodyEl.querySelector("#biometricChangeBtn")?.addEventListener("click", () => openForm(true));
 }
 
 // Asks the agency to move the travel date of some travelers.

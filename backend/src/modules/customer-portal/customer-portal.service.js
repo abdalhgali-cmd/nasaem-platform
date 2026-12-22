@@ -259,6 +259,8 @@ const CUSTOMER_REQUEST_INCLUDE = {
   travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true, visaState: true, visaStateReason: true, visaFollowUpAt: true, visaNumber: true, visaIssuedAt: true }, orderBy: { sortOrder: "asc" } },
   guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
   refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+  supportingDocuments: { orderBy: { createdAt: "asc" } },
+  biometricAppointments: { orderBy: { createdAt: "desc" } },
   umrahTravelPlan: true,
   umrahGroup: { select: CUSTOMER_GROUP_SELECT },
   // For the completion policy only (Egypt travel tasks); not returned.

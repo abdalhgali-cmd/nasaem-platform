@@ -176,7 +176,10 @@ export function evaluateReadiness(request) {
     });
   }
   // Any other uploaded document still waiting for a decision is review work too.
-  const extraPending = documents.filter((d) => d.status === "PENDING" && !applicable.some((r) => r.id === d.requirementId));
+  // Supporting documents (family visit) have their own states and never hold
+  // up the rest of the work.
+  const supporting = new Set((request.supportingDocuments || []).map((s) => s.documentId).filter(Boolean));
+  const extraPending = documents.filter((d) => d.status === "PENDING" && !supporting.has(d.id) && !applicable.some((r) => r.id === d.requirementId));
   for (const document of extraPending) underReview.push(document.label);
 
   if (missing.length) reasons.push({ code: "DOCUMENTS_MISSING", message: `مستندات مطلوبة لم تُرفع: ${missing.join("، ")}.` });

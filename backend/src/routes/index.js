@@ -3,6 +3,7 @@ import workingCalendarRoutes from "../modules/working-calendar/working-calendar.
 import serviceChangeRoutes from "../modules/service-changes/service-changes.routes.js";
 import applicationFormRoutes from "../modules/application-forms/application-forms.routes.js";
 import countryVisaRoutes from "../modules/country-visas/country-visas.routes.js";
+import familyVisitRoutes from "../modules/family-visit/family-visit.routes.js";
 import egyptTermsRoutes from "../modules/egypt-clearance/egypt-terms.js";
 import { Router } from "express";
 
@@ -94,6 +95,7 @@ router.use("/service-prices", servicePriceRoutes);
 router.use("/working-calendar", workingCalendarRoutes);
 router.use("/service-changes", serviceChangeRoutes);
 router.use("/egypt-terms", egyptTermsRoutes);
+router.use("/family-visit", familyVisitRoutes);
 router.use("/application-forms", applicationFormRoutes);
 router.use("/country-visas", countryVisaRoutes);
 router.use("/finance", financeRoutes);

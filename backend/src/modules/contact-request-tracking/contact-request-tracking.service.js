@@ -138,6 +138,8 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       travelers: { orderBy: { sortOrder: "asc" } },
       guarantors: { orderBy: { sortOrder: "asc" } },
       refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+      supportingDocuments: { orderBy: { createdAt: "asc" } },
+      biometricAppointments: { orderBy: { createdAt: "desc" } },
       umrahTravelPlan: true,
       umrahGroup: { select: CUSTOMER_GROUP_SELECT },
       serviceRef: { select: { id: true, name: true, category: true, features: true } },
@@ -202,7 +204,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
     }
 
     // Who recorded execution and their note are staff-only.
-    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, ...customerRequest } = request;
+    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, supportingDocuments, biometricAppointments, ...customerRequest } = request;
 
     return {
       ...customerRequest,

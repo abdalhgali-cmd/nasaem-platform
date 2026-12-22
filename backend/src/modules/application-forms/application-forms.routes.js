@@ -1,9 +1,8 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
-import { getPublicChecklist } from "../requirements/requirements.service.js";
 import { withSdg } from "./application-price-view.js";
-import { checkApplication, describeForm, publicVisaType } from "./application-forms.service.js";
+import { checkApplication, describeForm, formChecklist, publicVisaType } from "./application-forms.service.js";
 
 // Public: what a service asks for, and a check of the answers so far (price,
 // documents, dates). Nothing is stored and no personal value is echoed back.
@@ -19,7 +18,7 @@ router.get("/:visaTypeId", limiter, async (req, res, next) => {
   try {
     const visaType = await publicVisaType(req.params.visaTypeId);
     if (!visaType) return missing(res);
-    return res.json({ success: true, data: { ...(await describeForm(visaType)), requirements: await getPublicChecklist({ visaTypeId: visaType.id }) } });
+    return res.json({ success: true, data: { ...(await describeForm(visaType)), requirements: await formChecklist(visaType) } });
   } catch (error) {
     next(error);
   }
@@ -31,7 +30,7 @@ router.post("/:visaTypeId/check", limiter, async (req, res, next) => {
     if (!parsed.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "راجع البيانات المدخلة." });
     const visaType = await publicVisaType(req.params.visaTypeId);
     if (!visaType) return missing(res);
-    const requirements = await getPublicChecklist({ visaTypeId: visaType.id });
+    const requirements = await formChecklist(visaType);
     const { errors, warnings, documents, target, price, extras } = await checkApplication(visaType, { ...parsed.data, requirements });
     return res.json({ success: true, data: { errors, warnings, documents, target, ...(price?.error ? { price: null, priceUnavailable: true } : { price: await withSdg(price) }), extras } });
   } catch (error) {

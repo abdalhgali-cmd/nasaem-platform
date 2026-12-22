@@ -131,7 +131,7 @@ describe("processing", () => {
     await setPrice("VISA_ETHIOPIA", 70);
     const { id, res, tracking } = await apply("VISA-ETHIOPIA", { accepted: { total: 140, currency: "USD" } });
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    const flight = () => tracking.post(`/api/tracking/requests/${id}/application/flight`).send({});
+    const flight = () => tracking.post(`/api/tracking/requests/${id}/application/ticket`).send({});
     assert.equal((await flight()).body.code, "FLIGHT_NOT_OFFERED");
     await pay(id);
     await prisma.contactRequestDocument.updateMany({ where: { contactRequestId: id }, data: { status: "ACCEPTED" } });
@@ -144,7 +144,7 @@ describe("processing", () => {
     let mine = await tracking.request(id);
     assert.deepEqual(mine.application.travelers.map((t) => t.visa.label), ["صدرت التأشيرة", "لدى الجهة المختصة"]);
     assert.notEqual(mine.status, "CLOSED", "the group is not complete");
-    assert.equal(mine.application.flight.state, "OFFERED");
+    assert.equal(mine.application.tickets[0].state, "OFFERED");
     const [a, b] = await Promise.all([flight(), flight()]);
     assert.equal(a.body.data.inquiryId, b.body.data.inquiryId);
     assert.equal(await prisma.contactRequest.count({ where: { parentRequestId: id } }), 1);

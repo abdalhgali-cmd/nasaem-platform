@@ -1,5 +1,5 @@
 import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
+import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode, uploadApplicationSlots } from "./helpers";
 
 // Every service, end to end, in a browser: the customer app (mobile/www)
 // and the staff back-office (backend/public) against the real backend.
@@ -240,6 +240,16 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
   // The one requirements screen: travellers (cards, each with its own
   // documents), contact, guarantor, the agency's questions, then send.
   async function submitIntake(travelers: string[]) {
+    const application = app.locator("#applicationForm");
+    await application.or(app.locator('[name="t_name_0"]')).first().waitFor({ timeout: 15_000 });
+    if (await application.isVisible()) {
+      await fillFamilyVisit(app, { name: travelers[0], phone, travelers });
+      const documents = await uploadApplicationSlots(app, png("doc.png"));
+      expect(documents).toBeGreaterThan(travelers.length);
+      await app.locator("#sendApplicationBtn").click();
+      await expect(app.locator("#requestReference")).toBeVisible({ timeout: 30_000 });
+      return { id: (await app.locator("#requestReference").innerText()).trim(), documents };
+    }
     await app.locator('[name="t_name_0"]').waitFor({ timeout: 15_000 });
     for (let index = 1; index < travelers.length; index += 1) await app.locator("#addTravelerBtn").click();
     for (const [index, traveler] of travelers.entries()) {

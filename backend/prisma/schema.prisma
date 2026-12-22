@@ -1459,6 +1459,8 @@ model ContactRequest {
   notifications          Notification[]
   customerMessages       CustomerMessageDelivery[]
   serviceChanges         ServiceChangeRequest[]
+  supportingDocuments    SupportingDocument[]
+  biometricAppointments  BiometricAppointment[]
   // Umrah packages: the group this request's pilgrims travel with.
   umrahGroupId           String?
   umrahGroup             UmrahGroup?                 @relation(fields: [umrahGroupId], references: [id], onDelete: SetNull)
@@ -2383,6 +2385,64 @@ model ServiceChangeRequest {
 
   @@index([contactRequestId])
   @@index([organizationId, status, createdAt])
+}
+
+// A document the relationship rules ask for on a family visit, with where its
+// original stands (family-visit/supporting-documents.js). The rule that asked
+// for it is copied here: changing the rules never changes a submitted request.
+model SupportingDocument {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  travelerId       String?
+  key              String
+  label            String
+  reason           String
+  originalRequired Boolean   @default(false)
+  // [{ authority, doneAt, doneByUserId }]
+  attestations     Json      @default("[]")
+  // null: decided by whether a copy was uploaded (MISSING / COPY_UPLOADED).
+  status           String?
+  note             String?
+  documentId       String?
+  waivedAt         DateTime?
+  updatedByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+}
+
+// A biometric appointment the agency books outside the platform
+// (family-visit/biometric-appointments.js). One open appointment per request
+// (partial index in the migration); a changed or missed one stays as history.
+model BiometricAppointment {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  centerId         String
+  centerName       String
+  travelerIds      String[]  @default([])
+  preferredDate    DateTime  @db.Date
+  // The time booked, or the alternative offered to the customer.
+  scheduledAt      DateTime?
+  reference        String?
+  status           String    @default("REQUESTED")
+  note             String?
+  acceptedAt       DateTime?
+  confirmedAt      DateTime?
+  outcomeAt        DateTime?
+  handledByUserId  String?
+  remindedAt       DateTime?
+  checkNotifiedAt  DateTime?
+  platformNotifiedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([status, scheduledAt])
 }
 
 // A corrected copy of an issued invoice (a misspelt name …). The original row
