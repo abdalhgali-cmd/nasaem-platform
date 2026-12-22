@@ -108,3 +108,54 @@ test("terms: a timed one-month offer shows on the form", async ({ page }) => {
   await terms.getByRole("button", { name: "حفظ الشروط" }).click();
   await expect(terms.getByRole("status")).toContainText("حُفظت الشروط");
 });
+
+test("website form: two travelers and a bus ticket become one request with a linked inquiry", async ({ page }) => {
+  test.setTimeout(120_000);
+  await loginAsSeededAdmin(page);
+  const admin = page.request;
+  const visas = (await (await admin.get(`${BACKEND}/api/visa-types?limit=200`)).json()).data as { id: string; code: string }[];
+  const border = visas.find((v) => v.code === "VISA-EGYPT-CLEARANCE-BORDER")!.id;
+  expect((await admin.patch(`${BACKEND}/api/visa-types/${border}`, { headers, data: { pricingMode: "FIXED", basePrice: 80, currency: "USD", priceUnit: "PER_TRAVELER", active: true } })).ok()).toBeTruthy();
+  try {
+    const passport = path.join(__dirname, "fixtures", "sample-document.png");
+    await page.goto("/visas/egypt-security-approval", { waitUntil: "networkidle" });
+    await page.locator('[data-code="VISA-EGYPT-CLEARANCE-BORDER"]').click();
+    await expect(page.getByTestId("egypt-terms-validity")).toContainText("3 أشهر من تاريخ إصدارها");
+    await expect(page.getByTestId("egypt-payment-notice")).toContainText("غير قابلة للاسترداد");
+    await page.getByRole("radio", { name: /تذكرة باص/ }).check();
+    await page.getByPlaceholder("الاسم كما في الجواز").fill("TEST المسافر الأول");
+    await page.getByPlaceholder("+249...").fill(`+2499${String(Date.now()).slice(-8)}`);
+    await page.getByPlaceholder("رقم الجواز").fill("TESTA1");
+    await page.getByLabel("تاريخ الميلاد *").first().fill("1990-05-01");
+    await page.getByTestId("egypt-entry-port").fill("أرقين");
+    await page.locator('input[type="file"]').first().setInputFiles(passport);
+    await expect(page.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 60_000 });
+    await page.getByRole("button", { name: "إضافة مسافر" }).click();
+    const second = page.getByTestId("egypt-extra-traveler");
+    await second.getByLabel("الاسم كما في الجواز *").fill("TEST المسافر الثاني");
+    await second.getByLabel("رقم الجواز *").fill("TESTB2");
+    await second.getByLabel("تاريخ الميلاد *").fill("1992-05-01");
+    await second.locator('input[type="file"]').setInputFiles(passport);
+    await expect(second.getByRole("status")).toContainText("تم رفع", { timeout: 60_000 });
+    await expect(page.getByTestId("egypt-total-amount")).toHaveText("160 USD");
+    await page.getByTestId("egypt-confirm-total").check();
+    await page.getByRole("button", { name: "إرسال طلب الموافقة" }).click();
+    await expect(page.getByText(/أدخل مدينة المغادرة/).first()).toBeVisible();
+    await page.getByTestId("egypt-bus-city").fill("عطبرة");
+    await page.getByTestId("egypt-travel-date").fill(inDays(30));
+    const submitted = page.waitForResponse((r) => /\/intake-drafts\/[^/]+\/submit$/.test(r.url()));
+    await page.getByRole("button", { name: "إرسال طلب الموافقة" }).click();
+    const answer = await submitted;
+    expect(answer.status(), await answer.text()).toBe(201);
+    const id = (await answer.json()).data.id;
+    const detail = (await (await admin.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
+    expect(detail.travelers).toHaveLength(2);
+    expect(new Set(detail.documents.map((d: { travelerId: string }) => d.travelerId)).size).toBe(2);
+    expect(Number(detail.invoice.amount)).toBe(160);
+    expect(detail.linkedRequests).toHaveLength(1);
+    expect(detail.pricingSnapshot.terms.validityMonths).toBe(3);
+    expect(detail.travelEntryDate.slice(0, 10)).toBe(inDays(30));
+  } finally {
+    await admin.patch(`${BACKEND}/api/visa-types/${border}`, { headers, data: { pricingMode: "QUOTE", active: false } });
+  }
+});
