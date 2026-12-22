@@ -28,8 +28,8 @@ type PublicRequirement = {
   required: boolean;
 };
 
-type CatalogService = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null } & ServiceHeroMedia;
-type CatalogVisaType = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null; country: string; serviceId: string | null };
+type CatalogService = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null; pricingMode?: "FIXED" | "QUOTE" } & ServiceHeroMedia;
+type CatalogVisaType = { id: string; code: string; name: string; category: string; description: string | null; basePrice: string; currency: string; priceSdg: number | null; pricingMode?: "FIXED" | "QUOTE"; country: string; serviceId: string | null };
 
 type ResolvedItem =
   | ({ kind: "service" } & CatalogService)
@@ -75,17 +75,17 @@ async function resolveItemBySlug(slug: string): Promise<ResolvedItem | null> {
   return resolveItemFromCatalog(slug, catalog);
 }
 
-async function getRequirements(item: ResolvedItem): Promise<PublicRequirement[]> {
+async function getRequirements(item: ResolvedItem): Promise<PublicRequirement[] | null> {
   try {
     const scope = item.kind === "service" ? "services" : "visa-types";
     const response = await fetch(`${API_URL}/${scope}/${item.id}/requirements/public`, {
       next: { revalidate: 60 },
     });
-    if (!response.ok) return [];
+    if (!response.ok) return null;
     const payload = (await response.json()) as { data?: PublicRequirement[] };
     return payload.data ?? [];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -110,10 +110,11 @@ export default async function GenericServicePage({ params }: { params: Promise<{
     .filter((candidate) => candidate.code !== item.code)
     .slice(0, 3);
 
-  const requirements = await getRequirements(item);
+  const visaGroup = item.kind === "service" && catalog.visaTypes.filter(visa => visa.serviceId === item.id).length > 1;
+  const requirements = visaGroup ? null : await getRequirements(item);
 
   const numericPrice = Number(item.basePrice);
-  const hasPublishedPrice = Number.isFinite(numericPrice) && numericPrice > 0;
+  const hasPublishedPrice = !visaGroup && item.pricingMode === "FIXED" && Number.isFinite(numericPrice) && numericPrice > 0;
 
   // A Service record carries its own hero media; a VisaType's hero media
   // lives on its linked Service (same lookup EgyptClearanceHero/
@@ -152,7 +153,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
                 ) : null}
               </>
             ) : (
-              <p className="mt-2 text-sm font-semibold text-muted-foreground">يتم تحديد التكلفة بعد مراجعة الطلب</p>
+              <p className="mt-2 text-sm font-semibold text-muted-foreground">{visaGroup ? "اختر نوع التأشيرة لعرض السعر ومتطلباته" : item.pricingMode === "FIXED" ? "السعر غير متاح حاليًا" : "يتم تحديد التكلفة بعد مراجعة الطلب"}</p>
             )}
           </div>
         </Container>
@@ -166,7 +167,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
             description="القائمة أدناه محدثة من فريق الإدارة، وقد تظهر لك تفاصيل إضافية داخل نموذج التقديم حسب حالتك."
           />
           <Stagger className="mt-12 grid gap-4 sm:grid-cols-2">
-            {requirements.length ? (
+            {requirements?.length ? (
               requirements.map((requirement) => (
                 <FadeIn key={requirement.id}>
                   <div className="flex items-start gap-3 rounded-2xl border border-border bg-card p-5">
@@ -191,7 +192,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
               ))
             ) : (
               <p className="text-sm text-muted-foreground sm:col-span-2">
-                لا توجد مستندات مطلوبة مسبقًا لهذه الخدمة.
+                {visaGroup ? "اختر نوع التأشيرة في النموذج لعرض متطلباته الخاصة." : requirements === null ? "تعذّر عرض المتطلبات الآن؛ تظهر القائمة داخل نموذج الطلب عند تحميلها." : "لا توجد مستندات مطلوبة مسبقًا لهذه الخدمة."}
               </p>
             )}
           </Stagger>
@@ -202,7 +203,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
         <Container>
           <SectionHeading eyebrow="ابدأ الآن" title={`قدّم طلب ${item.name}`} />
           <div className="mt-12">
-            <ServiceIntakeWizard service={item.kind === "service" ? "package" : "visa"} serviceCatalog="services" initialServiceCode={item.code} />
+            <ServiceIntakeWizard service={item.kind === "service" && !visaGroup ? "package" : "visa"} serviceCatalog="services" initialServiceCode={visaGroup ? undefined : item.code} visaServiceId={visaGroup ? item.id : undefined} />
           </div>
         </Container>
       </section>

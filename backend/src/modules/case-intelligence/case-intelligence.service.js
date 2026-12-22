@@ -69,7 +69,7 @@ export function buildExpiryWarnings({ documents = [], travelers = [] }, { now = 
   return warnings;
 }
 
-function normalize(value) {
+export function normalize(value) {
   return String(value || "").toUpperCase().replace(/\s+/g, "").trim();
 }
 
@@ -108,8 +108,9 @@ export function buildOcrMismatchWarnings({ documents = [], travelers = [] }) {
 
 // Two travelers in the same request with the same passport number — almost
 // always a copy/paste or a second scan of the same passport. The website
-// stops this before submission (issue #103); older app builds do not, so
-// staff still see it here. A warning only: which traveler is wrong is a
+// stops this before submission (issue #103) and the server refuses new
+// submissions (DUPLICATE_TRAVELER); staff still see it here for requests
+// created earlier or edited later. A warning only: which traveler is wrong is a
 // question for a person.
 export function buildSameRequestDuplicateWarnings({ travelers = [] }) {
   const byPassport = new Map();

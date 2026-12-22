@@ -57,7 +57,7 @@ export function buildBannerSlides({ hero = null, sections = [], coupons = [] } =
     slides.push({ kind: "coupon", eyebrow: "كوبون متاح لك", title: coupon.code, text: couponText(coupon), icon: "star" });
   }
   if (!slides.length) {
-    slides.push({ kind: "brand", eyebrow: "نسائم الحرمين للسفر والسياحة", title: "ابدأ طلبك بوضوح", text: "العمرة والموافقة الأمنية لمصر، مع متابعة الطلب دون إنشاء حساب.", icon: "shield-check" });
+    slides.push({ kind: "brand", eyebrow: "نسائم الحرمين للسفر والسياحة", title: "ابدأ طلبك بوضوح", text: "خدمات السفر والتأشيرات والإقامة، مع متابعة الطلب دون إنشاء حساب.", icon: "shield-check" });
   }
   return slides.slice(0, 6);
 }

@@ -323,5 +323,17 @@
   "GET /api/whatsapp-bot/admin/learning/search": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/whatsapp-bot/admin/learning/insights": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/whatsapp-bot/admin/learning/evaluate": ["ADMIN", "SUPER_ADMIN"],
-  "GET /api/whatsapp-bot/admin/learning/evaluations/:id": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"]
+  "GET /api/whatsapp-bot/admin/learning/evaluations/:id": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/working-calendar": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "PUT /api/working-calendar": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/service-changes": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/contact-requests/:id/changes": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/contact-requests/:id/changes": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "PATCH /api/contact-requests/:id/changes/:changeId": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/tracking/requests/:id/changes": "TRACKING",
+  "POST /api/tracking/requests/:id/changes": "TRACKING",
+  "POST /api/tracking/requests/:id/changes/:changeId/cancel": "TRACKING",
+  "GET /api/customer/requests/:id/changes": "CUSTOMER",
+  "POST /api/customer/requests/:id/changes": "CUSTOMER",
+  "POST /api/customer/requests/:id/changes/:changeId/cancel": "CUSTOMER"
 }

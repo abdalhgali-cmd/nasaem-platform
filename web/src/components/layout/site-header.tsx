@@ -60,7 +60,7 @@ export function SiteHeader({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative rounded-full px-4 py-2 text-sm font-semibold transition-colors",
+                  "relative rounded-full px-2.5 py-2 text-sm font-semibold transition-colors",
                   active
                     ? "text-primary dark:text-secondary"
                     : "text-foreground/80 hover:text-primary dark:hover:text-secondary"
@@ -105,7 +105,7 @@ export function SiteHeader({
               </SheetHeader>
               <nav
                 aria-label="التصفح الرئيسي للجوال"
-                className="mt-4 flex flex-1 flex-col gap-1"
+                className="mt-4 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
               >
                 {mainNav.map((item) => {
                   const active =

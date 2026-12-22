@@ -1,3 +1,4 @@
+import { changeHandlers, patchChange } from "../service-changes/service-changes.controller.js";
 import { postClaim } from "./contact-request-claim.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
@@ -189,6 +190,11 @@ router.get(
   getTimeline
 );
 // Smart Case Operations — Release E (case tasks).
+// Change requests on this case (service-changes/).
+const changes = changeHandlers("staff");
+router.get("/:id/changes", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, changes.list);
+router.post("/:id/changes", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, changes.submit);
+router.patch("/:id/changes/:changeId", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchChange);
 router.get(
   "/:id/tasks",
   requireAuth,

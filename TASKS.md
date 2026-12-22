@@ -1,5 +1,11 @@
 # Nasaem Platform — Release Tasks
 
+## Eight services program — started 2026-12-22
+
+- Plan, evidence, decisions and blockers: `docs/implementation/` (start with `MASTER_PROGRESS.md`). Stacked draft PRs on top of #231; no merge, deployment or live data.
+- TESTED LOCALLY, PR 1 (`feat/services-foundation-20261222`): #215 merged, #223's remaining guard ported, working calendar, change requests, duplicate passports refused. CI: see the PR.
+- NEXT: PR 2, prices and official invoices.
+
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 
 - Local integration of main `af5467c` and dev/naseem `6c32c8f`, preserving both service/customer work and Claude's learning center. Existing TASKS histories retained; no deployment branch updated.

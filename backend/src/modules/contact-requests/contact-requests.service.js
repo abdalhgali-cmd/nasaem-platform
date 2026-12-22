@@ -26,6 +26,7 @@ import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook,
 import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
 import { normalizePhone } from "../../utils/phone.js";
+import { normalize as normalizePassportNo } from "../case-intelligence/case-intelligence.service.js";
 import {
   OUTCOME_LABELS,
   STATUS_LABELS,
@@ -144,6 +145,9 @@ async function createContactRequestOnce(data, req, files) {
   // exactly the request it always did (zero Traveler rows, every document
   // case/customer-scoped) — see the schema.prisma Traveler model comment.
   const travelers = data.travelers || [];
+  // One passport, one traveler: the same number twice in a request is a slip.
+  const passports = travelers.map((t) => normalizePassportNo(t.passportNo)).filter(Boolean);
+  if (new Set(passports).size !== passports.length) return { error: "DUPLICATE_TRAVELER" };
   const documentTravelerIndexes = data.documentTravelerIndexes || [];
   const documentGuarantorIndexes = data.documentGuarantorIndexes || [];
   // Structured guarantors: the first one's phone is the request's guarantor

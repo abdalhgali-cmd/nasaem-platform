@@ -54,6 +54,14 @@ export function slugifyServiceCode(code: string): string {
   return code.replace(/^(SVC|VISA)-/i, "").toLowerCase();
 }
 
+export function isUmrahService(item: RoutableItem): boolean {
+  return ["umrah", "umrah_package"].includes(item.category.toLowerCase()) || /^(SVC|VISA)-UMRAH(?:-|$)/.test(item.code);
+}
+
+export function isTravelPackage(item: RoutableItem): boolean {
+  return !isUmrahService(item) && (item.category.toLowerCase() === "package" || item.code.startsWith("SVC-PKG-"));
+}
+
 export function resolveServiceHref(item: RoutableItem): string {
   const dedicated = DEDICATED_ROUTES[item.code];
   if (dedicated) return dedicated;
@@ -69,6 +77,7 @@ export function resolveServiceHref(item: RoutableItem): string {
   if (category === "umrah_package" || category === "umrah" || item.code.startsWith("SVC-UMRAH-")) {
     return `/umrah?package=${encodeURIComponent(item.code)}#book`;
   }
+  if (isTravelPackage(item)) return `/packages?package=${encodeURIComponent(item.code)}#book`;
 
   // Everything else — International Visa, Work Visa, Tasheel, and any
   // future service/visa type without a dedicated experience — gets its own

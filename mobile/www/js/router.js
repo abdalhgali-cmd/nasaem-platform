@@ -6,6 +6,7 @@ const stack = [];
 let screenEl;
 let navEl;
 let onEmptyStack = null;
+let renderGeneration = 0;
 
 // options.chrome === false: a full-bleed screen (welcome, onboarding) that
 // draws its own layout instead of the standard header bar.
@@ -38,6 +39,7 @@ export function interceptBack() {
 }
 
 async function render(entry, { isRoot = false, direction = "fade" } = {}) {
+  const generation = ++renderGeneration;
   backInterceptor = null;
   const definition = screens.get(entry.name);
   if (!definition) {
@@ -71,10 +73,18 @@ async function render(entry, { isRoot = false, direction = "fade" } = {}) {
     params: entry.params,
     bodyEl,
     setTitle: (t) => {
+      if (generation !== renderGeneration) return;
       const h1 = screenEl.querySelector(".screen-head h1");
       if (h1) h1.textContent = t;
     },
   });
+  // A customer may leave a loading screen, or return to the same history
+  // entry while its first render is still pending. Only the newest render
+  // owns the header, active tab and focus; retire any late view resources.
+  if (generation !== renderGeneration || stack[stack.length - 1] !== entry) {
+    result?.cleanup?.();
+    return;
+  }
   entry.cleanup = result?.cleanup || null;
   updateNavActive(entry.tab);
   // Screen readers land on the new screen's title, not on a stale control.

@@ -1443,6 +1443,7 @@ model ContactRequest {
   notes                  CaseNote[]
   notifications          Notification[]
   customerMessages       CustomerMessageDelivery[]
+  serviceChanges         ServiceChangeRequest[]
 
   @@unique([parentRequestId, linkKind])
   @@index([status])
@@ -2303,4 +2304,36 @@ model StaffDepartmentMember {
 
   @@unique([departmentId, userId])
   @@index([userId])
+}
+
+// A change asked for on a request in progress (move a circular date, reissue
+// it, change a ferry or flight …): service-changes/service-changes.service.js.
+// The original and requested values stay on the row. Two partial rules live
+// only in the migration: one open change per request and kind.
+model ServiceChangeRequest {
+  id                String    @id @default(cuid())
+  organizationId    String
+  contactRequestId  String
+  kind              String
+  status            String    @default("CHANGE_REQUESTED")
+  source            String    @default("CUSTOMER")
+  requested         Json
+  original          Json
+  travelerIds       String[]  @default([])
+  reason            String?
+  reviewNote        String?
+  feeAmount         Decimal?  @db.Decimal(12, 2)
+  feeCurrency       String?
+  requestedByUserId String?
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  completedAt       DateTime?
+  idempotencyKey    String?   @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([organizationId, status, createdAt])
 }

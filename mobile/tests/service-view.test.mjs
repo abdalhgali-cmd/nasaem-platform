@@ -23,6 +23,7 @@ test("published shortcuts expose available services, with VISA code winning over
 
 test("prices come from the catalog, keep the original currency and show SDG only when the server sent it", () => {
   assert.equal(startingPrice(catalog.services[0]), null, "a zero price is not announced");
+  assert.equal(startingPrice({ basePrice: 5200, currency: "SAR", pricingMode: "QUOTE" }), null, "a quoted package does not advertise a provisional catalog amount as its price");
   const ferry = startingPrice(catalog.services[1]);
   assert.equal(ferry.currency, "USD");
   assert.match(priceText(ferry), /USD/);
@@ -42,7 +43,7 @@ test("service directory exposes published journeys without duplicate Umrah recor
   assert.deepEqual(serviceDirectoryItems({ services: catalog.services, visaTypes: [] }).map((item) => item.id), ["s1", "s2", "s3"]);
   const hotel = { id: "hotel", code: "SVC-HOTEL", name: "فنادق", basePrice: "150", currency: "USD" };
   const withHotel = { ...catalog, services: [...catalog.services, hotel] };
-  assert.ok(!serviceDirectoryItems(withHotel).some((item) => item.code === "SVC-HOTEL"), "hotel discovery is postponed");
+  assert.ok(serviceDirectoryItems(withHotel).some((item) => item.code === "SVC-HOTEL"), "published hotels are open for requests");
   assert.ok(!homeFeaturedServices(withHotel).some((item) => item.code === "SVC-HOTEL"), "no home hotel offers");
 });
 
@@ -104,15 +105,15 @@ test("published mobile directory groups travel, visas and other services", () =>
   const grouped = groupServiceDirectory(example);
   assert.deepEqual(grouped.map((g) => g.key), ["umrah", "egypt", "travel", "other"]);
   assert.deepEqual(grouped.flatMap((g) => g.items.map((x) => x.code)), [
-    "SVC-UMRAH", "VISA-EGYPT-CLEARANCE", "SVC-FLIGHT", "SVC-FERRY", "SVC-OTHER",
-  ], "a published hotel service stays out of the directory (postponed)");
+    "SVC-UMRAH", "VISA-EGYPT-CLEARANCE", "SVC-FLIGHT", "SVC-FERRY", "SVC-HOTEL", "SVC-OTHER",
+  ], "published hotel service belongs to travel and accommodation");
   assert.equal(groupServiceDirectory({ services: [], visaTypes: [] }).length, 0);
 });
 
 test("home bento keeps primary journeys compact and shows published travel services", async () => {
   const { homeBentoTiles } = await import("../www/js/service-view.js");
   const withHotel = { ...catalog, services: [...catalog.services, { id: "h", code: "SVC-HOTEL", name: "فنادق" }] };
-  assert.deepEqual(homeBentoTiles(withHotel).map((t) => t.key), ["egypt", "flights", "ferries"]);
+  assert.deepEqual(homeBentoTiles(withHotel).map((t) => t.key), ["egypt", "flights", "hotels", "ferries"]);
   assert.deepEqual(homeBentoTiles({ services: [], visaTypes: [] }), []);
 });
 
@@ -129,7 +130,7 @@ test("service count reports all distinct published journeys", async () => {
       { id: "v3", code: "VISA-INTERNATIONAL", category: "INTERNATIONAL", serviceId: null },
     ],
   };
-  assert.equal(publishedServiceCount(cat), 4, "three offered services (hotels are postponed) plus an unlinked international visa");
+  assert.equal(publishedServiceCount(cat), 5, "four offered services plus an unlinked international visa");
   assert.equal(publishedServiceCount({ services: [], visaTypes: [] }), 0);
   assert.equal(publishedServiceCount({ services: [], visaTypes: [{ id: "u", code: "VISA-UMRAH", category: "UMRAH" }] }), 1,
     "Umrah published only as a visa type is still one service");
@@ -184,4 +185,33 @@ test("home featured list never offers an Umrah package outside the Umrah chooser
     visaTypes: [],
   };
   assert.deepEqual(homeFeaturedServices(cat, []), []);
+});
+
+
+test("travel packages have their own directory group and home hub; Umrah tiers stay in Umrah", async () => {
+  const { travelPackageItems, homeBentoTiles, publishedServiceCount, PACKAGES_HUB_ITEM } = await import("../www/js/service-view.js");
+  const packages = ["FAMILY", "HONEYMOON", "BUSINESS"].map((kind) => ({ id: kind, code: `SVC-PKG-${kind}`, category: "package", active: true }));
+  const sample = { services: [...packages,
+    { id: "umrah", code: "SVC-UMRAH-SEA", category: "UMRAH_PACKAGE" },
+    { id: "old-umrah", code: "SVC-UMRAH-GROUP", category: "package" },
+    { id: "disabled", code: "SVC-PKG-OFF", category: "package", active: false },
+  ], visaTypes: [] };
+  assert.deepEqual(travelPackageItems(sample).map(item => item.id), packages.map(item => item.id));
+  assert.deepEqual(serviceDirectoryItems(sample).map(item => item.id), packages.map(item => item.id));
+  assert.equal(publishedServiceCount(sample), 3);
+  assert.deepEqual(groupServiceDirectory(sample).map(group => group.key), ["packages"]);
+  const [hub] = homeBentoTiles(sample);
+  assert.equal(hub.key, "packages");
+  assert.equal(hub.hubId, PACKAGES_HUB_ITEM.id);
+  assert.equal(hub.count, 3);
+});
+
+test("inactive service records do not become home shortcuts when all services are open", () => {
+  const sample = { services: [
+    { id: "hotel", code: "SVC-HOTEL", active: false },
+    { id: "flight", code: "SVC-FLIGHT", active: false },
+    { id: "appointment", code: "SVC-TASHEEL", active: false },
+  ], visaTypes: [{ id: "visa", code: "VISA-WORK", active: false }] };
+  assert.deepEqual(resolveShortcuts(sample), []);
+  assert.deepEqual(serviceDirectoryItems(sample), []);
 });

@@ -3,10 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { MotionConfig, motion } from "framer-motion";
-import { ArrowLeft, FileCheck2, Hotel, PackageOpen, Plane, Ship, Sparkles, Stamp, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarCheck, FileCheck2, Hotel, PackageOpen, Plane, Ship, Sparkles, Stamp, type LucideIcon } from "lucide-react";
 
 export type ShowcaseService = {
-  key: "umrah" | "egypt" | "visas" | "flights" | "ferries" | "hotels" | "packages";
+  key: "umrah" | "egypt" | "visas" | "flights" | "ferries" | "hotels" | "packages" | "tasheel";
   title: string;
   description: string;
   href: string;
@@ -21,6 +21,7 @@ const ICONS: Record<ShowcaseService["key"], LucideIcon> = {
   ferries: Ship,
   hotels: Hotel,
   packages: PackageOpen,
+  tasheel: CalendarCheck,
 };
 
 // A soft gold light follows the pointer across the card (CSS variables set on

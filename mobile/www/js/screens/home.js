@@ -6,7 +6,7 @@ import { loadCatalog, loadPackages } from "../catalog.js";
 import { catalogDisplayMode } from "../catalog-display-policy.js";
 import { go, goToTab } from "../router.js";
 import { openServiceById, openServiceItem, VISAS_HUB_CODE } from "./services.js";
-import { homeBentoTiles, hubVisaTypes, serviceCountText } from "../service-view.js";
+import { homeBentoTiles, serviceCountText } from "../service-view.js";
 import { firstName, greeting, readPendingPayment } from "../experience-core.js";
 import { stagger, tapFeedback } from "../motion.js";
 import { loadAgency, whatsappLink } from "../agency.js";
@@ -87,7 +87,7 @@ export async function renderHomeScreen({ bodyEl }) {
     <section class="hc-bento-wrap" aria-label="خدمات الوكالة">
       <div class="hc-section-intro">
         <h2>اختر خدمتك</h2>
-        <p>ابدأ طلب العمرة أو الموافقة الأمنية لمصر، دون إنشاء حساب.</p>
+        <p>خدمات السفر والتأشيرات والإقامة، مع متابعة طلبك دون إنشاء حساب.</p>
       </div>
       <p class="field-hint stale-note" id="catalogStale" hidden>${icon("wifi-off", { size: 14 })} تعذر تحديث الخدمات الآن؛ المعروض آخر نسخة محفوظة وقد لا تكون محدثة.</p>
       <div class="hc-bento" id="homeBento">${skeletonGrid(4)}</div>
@@ -245,13 +245,10 @@ async function loadCatalogSection(bodyEl) {
       return;
     }
 
-    // Bento in priority order: Umrah feature, flights, ferries, the visas hub
-    // (with its live count), Egypt clearance, family visit, then every
-    // service. Each tile opens the real published service; counts come from
-    // the catalog. Hotels are postponed and never shown.
+    // Each tile opens a published service or a hub of its published options.
+    // Counts, prices and availability come from the agency catalog.
     const umrah = publishedUmrah(catalog);
     const shortcuts = homeBentoTiles(catalog);
-    const visaCount = hubVisaTypes(catalog).length;
     // Egypt approval: its own card with both entry methods' fixed prices
     // (USD + the server's SDG) when the agency published them.
     const egyptOptions = egyptVariantOptions(catalog);
@@ -260,9 +257,9 @@ async function loadCatalogSection(bodyEl) {
       umrah ? umrahTile() : "",
       egyptCard,
       ...shortcuts.filter((shortcut) => !(egyptCard && shortcut.key === "egypt")).map((shortcut) => shortcut.hub
-        ? `<button type="button" class="hc-tile hc-tile-wide" data-key="visas">
-            <span class="hc-tile-icon">${icon("visa", { size: 22 })}</span>
-            <span class="hc-tile-label">التأشيرات والموافقات<small>${esc(serviceCountText(visaCount))}</small></span>
+        ? `<button type="button" class="hc-tile hc-tile-wide" data-key="${esc(shortcut.key)}">
+            <span class="hc-tile-icon">${icon(shortcut.icon, { size: 22 })}</span>
+            <span class="hc-tile-label">${esc(shortcut.label)}<small>${esc(serviceCountText(shortcut.count))}</small></span>
             ${icon("chevron-start", { size: 18 })}
           </button>`
         : bentoTile(shortcut)),
@@ -281,7 +278,7 @@ async function loadCatalogSection(bodyEl) {
       button.addEventListener("click", () => {
         tapFeedback();
         const shortcut = shortcuts.find((candidate) => candidate.key === button.dataset.key);
-        if (shortcut?.hub) openServiceById(VISAS_HUB_CODE, catalog);
+        if (shortcut?.hub) openServiceById(shortcut.hubId, catalog);
         else if (shortcut?.item) openServiceItem(shortcut.item);
       });
     });

@@ -23,6 +23,7 @@ describe("customer data isolation (IDOR/BOLA)", () => {
       basePrice: 50,
       pricingMode: "FIXED",
       currency: "SAR",
+      pricingMode: "FIXED",
     });
     assert.equal(res.status, 201);
     service = res.body.data;
