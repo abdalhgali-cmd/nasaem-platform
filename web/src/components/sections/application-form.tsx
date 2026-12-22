@@ -154,6 +154,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const slots = check?.documents ?? [];
   const price = check?.price ?? null;
   const priceKey = price ? `${price.total} ${price.currency}` : "";
+  // "المسافر 2 (الاسم)": which person a file or a problem is about.
+  const who = (index: number) => `المسافر ${index + 1}${travelers[index]?.fullName.trim() ? ` (${travelers[index].fullName.trim()})` : ""}`;
   const setTraveler = (index: number, patch: Partial<Traveler>) => setTravelers((list) => list.map((t, i) => (i === index ? { ...t, ...patch } : t)));
 
   function removeTraveler(index: number) {
@@ -181,7 +183,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     if (busy) return;
     const missing = [
       ...(check?.errors ?? []).map((e) => e.message),
-      ...(form!.documentsRequired ? slots.filter((s) => s.required && !files[slotKey(s)]).map((s) => `${s.travelerIndex === null ? "" : `المسافر ${s.travelerIndex + 1} — `}${requirementOf.get(s.requirementId)?.name}: ارفع الملف.`) : []),
+      ...(form!.documentsRequired ? slots.filter((s) => s.required && !files[slotKey(s)]).map((s) => `${s.travelerIndex === null ? "" : `${who(s.travelerIndex)} — `}${requirementOf.get(s.requirementId)?.name}: ارفع الملف.`) : []),
       ...(contact.name.trim().length < 2 ? ["اكتب اسمك."] : []),
       ...(contact.phone.replace(/\D/g, "").length < 8 ? ["اكتب رقم هاتف صحيحًا."] : []),
       ...(price && confirmed !== priceKey ? ["أكّد الإجمالي قبل الإرسال."] : []),
@@ -208,7 +210,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       set("travelers", JSON.stringify(people.map((p, index) => ({ ...p, isPrimary: index === 0 }))));
       set("applicationDetails", JSON.stringify(details));
       if (price) { set("acceptedTotal", price.total); set("acceptedCurrency", price.currency); }
-      set("documentLabels", JSON.stringify(chosen.map((s) => requirementOf.get(s.requirementId)?.name ?? "مستند")));
+      set("documentLabels", JSON.stringify(chosen.map((s) => `${requirementOf.get(s.requirementId)?.name ?? "مستند"}${s.travelerIndex === null ? "" : ` — ${travelers[s.travelerIndex].fullName.trim()}`}`.slice(0, 120))));
       set("documentRequirementIds", JSON.stringify(chosen.map((s) => s.requirementId)));
       set("documentTravelerIndexes", JSON.stringify(chosen.map((s) => (s.travelerIndex === null ? "" : String(s.travelerIndex)))));
       for (const s of chosen) body.append("documents", files[slotKey(s)]);

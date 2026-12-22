@@ -412,7 +412,7 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
     const visaType = await prisma.visaType.findUnique({ where: { id: draft.visaTypeId }, select: { code: true, active: true, pricingMode: true, basePrice: true, currency: true } });
     intakeCode = visaType?.code;
     // Its own form is the only way to apply (application-forms/).
-    if (applicationForm(visaType?.code)) return { error: "APPLICATION_DETAILS_REQUIRED" };
+    if (applicationForm(visaType?.code) && !applicationForm(visaType.code).optional) return { error: "APPLICATION_DETAILS_REQUIRED" };
     const unavailable = egyptVariantBookingError(visaType, { acceptedTotal });
     if (unavailable) return unavailable;
     const egypt = applyEgyptEntryMode(visaType?.code, requirementsSnapshot, answers);

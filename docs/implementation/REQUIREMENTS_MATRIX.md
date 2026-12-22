@@ -80,3 +80,20 @@ Migration: `20261222200000_egypt_approval_valid_until`. الاختبارات: `e
 | S03-07 | تغيير تاريخ السفر بموافقة الموظف | TESTED | `application-requests.js` | — |
 | S03-08 | عرض تذكرة بعد الإصدار، بلا تكرار | TESTED | نفسها | السعر بعرض من الوكالة |
 | S03-09 | الأسعار | BLOCKED_EXTERNAL | `/admin/service-prices` | B-01: تعمل «السعر بعد المراجعة» |
+
+## الزيارة العائلية للسعودية (S06، ‏PR 6)
+
+قاعدة البيانات: `20261222230000_family_visit` ‏(`SupportingDocument`، `BiometricAppointment`). الاختبارات: `familyVisit`، `application-view.test.mjs`، `service-program-family-visit.spec.ts`، ورحلة الزيارة في `service-journeys` و`mobile-app`.
+
+| المعرّف | المتطلب | الحالة | أين | ملاحظة |
+|---|---|---|---|---|
+| S06-01 | عائلة كاملة في طلب واحد بمستنداتها الأساسية | TESTED | `family-visit.js`، نموذج الخادم | — |
+| S06-02 | قواعد القرابة قابلة للضبط، وموافقة الأب لمن دون 18 | TESTED | `family-visit-rules.js`، `family-visit-manager.tsx` | الحالات غير الواضحة لمراجعة موظف، لا رفض آلي |
+| S06-03 | حالات المستند: الصورة، المراجعة، الأصل، التوثيق، الجاهزية | TESTED | `supporting-documents.js`، `family-visit-case.tsx` | نقص المستند لا يمنع الدفع |
+| S06-04 | مساعدة مدفوعة في المستندات بموافقة العميل | TESTED | `service-addons/` | بلا سعر: عرض من الوكالة. خيار 170 ريالاً لم يُنفَّذ |
+| S06-05 | السعر حسب العمر، بلا فئات متداخلة، مع إظهار الفجوات | TESTED | `service-prices/` | B-02 |
+| S06-06 | إيصالات السفارة متاحة للعميل | TESTED | `family-visit.routes.js` | لا تُحسب تأشيرة |
+| S06-07 | موعد البصمة: تفضيل العميل، حجز الموظف، البديل بموافقة العميل | TESTED | `biometric-appointments.js` | موعد مفتوح واحد لكل طلب |
+| S06-08 | عدم الحضور 285 ريالاً للشخص، منفصل عن رسوم التغيير، ولا يُفرض آلياً | TESTED | نفسها | قابلة للتعديل |
+| S06-09 | التذكيرات: قبل 24 ساعة، بعد الموعد، ثم متابعة المنصة | TESTED | `travel-reminders.service.js` | مرور الوقت لا يثبت الحضور |
+| S06-10 | تسليم كل تأشيرة فور صدورها، ثم الطيران والعبّارة وسؤال كرت الحمى الصفراء | TESTED | `application-requests.js` | — |

@@ -16,7 +16,6 @@ import { applicationForm, fieldShown, hasApplicationForm } from "./application-f
 
 export const APPLICATION_FLIGHT = "APPLICATION_FLIGHT";
 export const TRAVEL_DATE_CHANGE = "APPLICATION_TRAVEL_DATE";
-const FLIGHT_SERVICE = "SVC-FLIGHT";
 
 const VISA_LABEL = { PENDING: "قيد الإجراءات", IN_PROGRESS: "قيد الإجراءات", NEEDS_REVIEW: "قيد الإجراءات", EXTERNAL_AUTHORITY: "لدى الجهة المختصة", DELAYED: "متأخرة", REJECTED: "مرفوضة" };
 const OPEN_VISA = "في انتظار صدور التأشيرة";
@@ -30,15 +29,20 @@ function rowsOf(fields, values, context = {}) {
   }));
 }
 
-export function applicationFlight(request) {
-  const application = request.intakeData?.application;
-  const inquiry = (request.linkedRequests || []).find((linked) => linked.linkKind === APPLICATION_FLIGHT);
-  if (inquiry) return { state: inquiry.deliverables?.length ? "READY" : "REQUESTED", inquiryId: inquiry.id };
-  if (request.status === "CLOSED" && request.outcome !== "COMPLETED") return { state: "NONE", inquiryId: null };
+// The tickets a service offers after the visa: a flight, and for the family
+// visit a ferry too. `linkKind` keeps one inquiry of each.
+const TICKETS = Object.freeze({ AIR: { linkKind: APPLICATION_FLIGHT, service: "SVC-FLIGHT", name: "تذاكر الطيران", label: "تذكرة طيران" }, SEA: { linkKind: "APPLICATION_FERRY", service: "SVC-FERRY", name: "حجوزات البواخر", label: "تذكرة عبّارة" } });
+const ticketModes = (request) => applicationForm(request.visaType?.code)?.tickets || ["AIR"];
+
+export function applicationTicket(request, mode = "AIR") {
+  const inquiry = (request.linkedRequests || []).find((linked) => linked.linkKind === TICKETS[mode].linkKind);
+  const base = { mode, label: TICKETS[mode].label };
+  if (inquiry) return { ...base, state: inquiry.deliverables?.length ? "READY" : "REQUESTED", inquiryId: inquiry.id };
+  if (request.status === "CLOSED" && request.outcome !== "COMPLETED") return { ...base, state: "NONE", inquiryId: null };
   const issued = evaluateDelivery(request).coveredTravelerIds.length > 0;
   // Offered after a visa is out, when no ticket was bought or uploaded.
   const hasTicket = (request.documents || []).some((d) => !d.supersededAt && (request.requirementsSnapshot || []).some((r) => r.id === d.requirementId && r.attachmentType === "airline_ticket"));
-  return { state: application && issued && !hasTicket ? "OFFERED" : "NONE", inquiryId: null };
+  return { ...base, state: issued && !hasTicket ? "OFFERED" : "NONE", inquiryId: null };
 }
 
 /** Settings, calendar and changes of each application, loaded once. */
@@ -84,7 +88,7 @@ export function applicationView(request, { staff = false, now = new Date() } = {
     }),
     target: processing ? { startedAt: processing.startedAt, dueAt: processing.dueAt, hours: processing.hours, speed: application.target?.speed || null, state: state?.state || null, hoursLeft: state?.hoursLeft ?? null }
       : application.target ? { startedAt: null, dueAt: null, hours: application.target.hours, speed: application.target.speed, state: null, hoursLeft: null } : null,
-    flight: applicationFlight(request),
+    tickets: ticketModes(request).map((mode) => applicationTicket(request, mode)).filter((ticket) => ticket.state !== "NONE"),
     changes: changes.map((change) => changeView(change, { staff })),
     availableChanges: open ? [] : availableChangeKinds(request, { customer: !staff }),
     // Already in the lines of a fixed price.
@@ -147,38 +151,42 @@ registerChangeKind(TRAVEL_DATE_CHANGE, {
   },
 });
 
-/** One linked, quoted flight inquiry; asking twice returns the first. */
-export async function requestApplicationFlight(id, scope, { system = false } = {}) {
+/** One linked, quoted ticket inquiry of each mode; asking twice returns the first. */
+export async function requestApplicationTicket(id, scope, { system = false, mode = "AIR" } = {}) {
   const result = await withLockedRequest(id, scope, async (tx, parent) => {
     if (!hasApplicationForm(parent)) refuseWith({ status: 409, code: "WRONG_SERVICE", message: "هذا الإجراء غير متاح لهذا الطلب." });
-    const flight = applicationFlight(parent);
-    if (flight.inquiryId) return { inquiryId: flight.inquiryId, created: false };
-    if (!system && flight.state !== "OFFERED") refuseWith({ status: 409, code: "FLIGHT_NOT_OFFERED", message: "يمكن طلب التذكرة بعد صدور التأشيرة." });
-    const service = await tx.service.findFirst({ where: { code: FLIGHT_SERVICE }, select: { id: true, name: true } });
+    if (!ticketModes(parent).includes(mode)) refuseWith({ status: 400, code: "MODE_INVALID", message: "نوع التذكرة غير متاح لهذا الطلب." });
+    const kind = TICKETS[mode];
+    const ticket = applicationTicket(parent, mode);
+    if (ticket.inquiryId) return { inquiryId: ticket.inquiryId, created: false };
+    if (!system && ticket.state !== "OFFERED") refuseWith({ status: 409, code: "FLIGHT_NOT_OFFERED", message: "يمكن طلب التذكرة بعد صدور التأشيرة." });
+    const service = await tx.service.findFirst({ where: { code: kind.service }, select: { id: true, name: true } });
     const trips = parent.intakeData.application.travelers;
     const inquiry = await tx.contactRequest.create({
       data: {
         organizationId: parent.organizationId, customerId: parent.customerId, name: parent.name, phone: parent.phone, phoneNormalized: parent.phoneNormalized, email: parent.email,
-        serviceId: service?.id || null, service: service?.name || "تذاكر الطيران", requestKind: "SERVICE_APPLICATION", pricingMode: "QUOTE",
-        message: [`طلب تذكرة طيران مرتبط بطلب ${parent.visaType.name} (${parent.id}).`, ...parent.travelers.map((t, i) => `${t.fullName}: ${trips[i]?.departureCity || "غير محدد"} ← ${trips[i]?.arrivalAirport || "غير محدد"}، ${trips[i]?.travelDate || "بلا تاريخ"}.`), "لا يوجد سعر أو حجز بعد."].join("\n").slice(0, 2000),
-        parentRequestId: parent.id, linkKind: APPLICATION_FLIGHT, intakeData: { linkedFrom: parent.id, trips }, travelerCount: parent.travelers.length,
-        travelers: { create: parent.travelers.map((t, index) => ({ fullName: t.fullName, isPrimary: index === 0, sortOrder: index })) },
+        serviceId: service?.id || null, service: service?.name || kind.name, requestKind: "SERVICE_APPLICATION", pricingMode: "QUOTE",
+        message: [`طلب ${kind.label} مرتبط بطلب ${parent.visaType.name} (${parent.id}).`, ...parent.travelers.map((t, i) => `${t.fullName}: ${trips[i]?.departureCity || "غير محدد"} ← ${trips[i]?.arrivalAirport || "غير محدد"}، ${trips[i]?.travelDate || "بلا تاريخ"}.`), "لا يوجد سعر أو حجز بعد."].join("\n").slice(0, 2000),
+        parentRequestId: parent.id, linkKind: kind.linkKind, intakeData: { linkedFrom: parent.id, trips }, travelerCount: parent.travelers.length,
+        travelers: { create: parent.travelers.map((t, index) => ({ fullName: t.fullName, passportNo: t.passportNo, birthDate: t.birthDate, nationality: t.nationality, isPrimary: index === 0, sortOrder: index })) },
         customerMessages: pendingConfirmationCreate(parent.phoneNormalized, parent.email),
       },
       select: { id: true },
     });
-    await auditInTransaction(tx, { action: "APPLICATION_FLIGHT_REQUESTED", entityId: id, organizationId: parent.organizationId, newValue: { inquiryId: inquiry.id } });
-    return { inquiryId: inquiry.id, created: true, parent };
+    await auditInTransaction(tx, { action: "APPLICATION_FLIGHT_REQUESTED", entityId: id, organizationId: parent.organizationId, newValue: { inquiryId: inquiry.id, mode } });
+    return { inquiryId: inquiry.id, created: true, parent, label: kind.label };
   });
-  if (result.created) await notifyAdmins({ organizationId: result.parent.organizationId, contactRequestId: result.inquiryId, alsoRoles: ["EMPLOYEE"], type: "APPLICATION_FLIGHT_REQUESTED", title: "طلب تذكرة مرتبط بتأشيرة", message: `طلب ${result.parent.name} تذكرة طيران مع ${result.parent.visaType.name}. للتسعير والمتابعة.` });
+  if (result.created) await notifyAdmins({ organizationId: result.parent.organizationId, contactRequestId: result.inquiryId, alsoRoles: ["EMPLOYEE"], type: "APPLICATION_FLIGHT_REQUESTED", title: "طلب تذكرة مرتبط بتأشيرة", message: `طلب ${result.parent.name} ${result.label} مع ${result.parent.visaType.name}. للتسعير والمتابعة.` });
   return result;
 }
 
 const SCOPES = { tracking: (req) => trackingScope(req.trackingPhone), customer: (req) => ({ customerId: req.customer.id }) };
-export function applicationFlightHandler(audience) {
+export function applicationTicketHandler(audience) {
   return async (req, res, next) => {
     try {
-      const result = await requestApplicationFlight(req.params.id, SCOPES[audience](req));
+      const mode = req.body?.mode || "AIR";
+      if (!Object.hasOwn(TICKETS, mode)) return res.status(400).json({ success: false, code: "MODE_INVALID", message: "اختر الطيران أو العبّارة." });
+      const result = await requestApplicationTicket(req.params.id, SCOPES[audience](req), { mode });
       if (result.refusal) return sendRefusal(res, result.refusal);
       if (result.error) return res.status(404).json({ success: false, message: "الطلب غير موجود" });
       return res.status(result.created ? 201 : 200).json({ success: true, data: { inquiryId: result.inquiryId } });

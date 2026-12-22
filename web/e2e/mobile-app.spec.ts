@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
+import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode, uploadApplicationSlots } from "./helpers";
 
 // The customer app (mobile/www) against the real backend and back-office:
 // requests with several travelers, documents on the right traveler, staff
@@ -383,16 +383,18 @@ test.describe.serial("customer app: requests, documents, price and payment", () 
   test("family visit for two visitors: each visitor's passport goes to that visitor, and a missing document blocks sending", async ({ page }) => {
     await skipOnboarding(page);
     await startKeptService(page, "VISA-FAMILY-VISIT");
-    await fillData(page, { name: "عبدالله محمد", phone: family.phone, travelers: family.travelers });
+    await fillFamilyVisit(page, { name: "عبدالله محمد", phone: family.phone, travelers: family.travelers });
 
     // Nothing uploaded yet -> cannot send, and it says exactly what is missing
-    await expect(page.locator("[data-slot-input]").first()).toBeAttached();
-    await page.locator("#nextStepBtn").click();
-    await expect(page.locator("#stepErrors")).toContainText("المسافر 2");
-    await expect(page.locator("#stepErrors")).toContainText("فاطمة علي");
+    await page.locator("#sendApplicationBtn").click();
+    await expect(page.locator("#applicationErrors")).toContainText("المسافر 2");
+    await expect(page.locator("#applicationErrors")).toContainText("فاطمة علي");
+    await expect(page.locator("#requestReference")).toHaveCount(0);
 
-    await uploadAllSlots(page);
-    family.id = await submitFromReview(page);
+    await uploadApplicationSlots(page, file("doc.png"));
+    await page.locator("#sendApplicationBtn").click();
+    await expect(page.locator("#requestReference")).toBeVisible({ timeout: 30_000 });
+    family.id = (await page.locator("#requestReference").innerText()).trim();
     expect(family.id.length).toBeGreaterThan(10);
 
     const api = await staff(page);
@@ -639,7 +641,7 @@ test.describe.serial("customer app: requests, documents, price and payment", () 
     await expect(page.locator(".check-row.check-rejected")).toHaveCount(0, { timeout: 15_000 });
 
     const after = await staffRequest(api, family.id);
-    const current = after.documents.filter((d: { travelerId: string; supersededAt: string | null }) => d.travelerId === second.id && !d.supersededAt);
+    const current = after.documents.filter((d: { travelerId: string; requirementId: string; supersededAt: string | null }) => d.travelerId === second.id && d.requirementId === doc.requirementId && !d.supersededAt);
     expect(current).toHaveLength(1);
     expect(current[0].fileName).toBe("replacement.png");
 

@@ -3,7 +3,7 @@ import { esc, errorState, setLoading, toast } from "../ui.js";
 import { icon } from "../icons.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
 import { newSubmissionKey, showSubmitted, submitFailureMessage, submitRequestForm } from "../submission.js";
-import { validateContact, validateFile } from "../intake-core.js";
+import { travelerLabel, validateContact, validateFile } from "../intake-core.js";
 import { detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, slotKeyOf, summaryHtml } from "../application-view.js";
 
 // The app's side of a server-described application (application-view.js).
@@ -157,7 +157,7 @@ export async function renderApplicationForm({ bodyEl, item }) {
     const slots = check?.documents || [];
     const problems = [
       ...(check?.errors || []).map((e) => e.message),
-      ...(form.documentsRequired ? slots.filter((s) => s.required && !files.has(slotKeyOf(s))).map((s) => `${s.travelerIndex === null ? "" : `المسافر ${s.travelerIndex + 1} — `}${requirements.get(s.requirementId)?.name}: ارفع الملف.`) : []),
+      ...(form.documentsRequired ? slots.filter((s) => s.required && !files.has(slotKeyOf(s))).map((s) => `${s.travelerIndex === null ? "" : `${travelerLabel(values.travelers, s.travelerIndex)} — `}${requirements.get(s.requirementId)?.name}: ارفع الملف.`) : []),
       ...Object.values(validateContact(values)),
       ...(check?.price && confirmedFor !== priceKey() ? ["أكّد الإجمالي قبل الإرسال."] : []),
       ...(check?.priceUnavailable ? ["تعذّر تحديث السعر الآن. أعد المحاولة بعد قليل."] : []),
@@ -174,7 +174,7 @@ export async function renderApplicationForm({ bodyEl, item }) {
       name: values.name, phone: values.phone, ...(values.email ? { email: values.email } : {}), service: item.name, message: `طلب ${item.name}`, visaTypeId: item.id, ...(item.serviceId ? { serviceId: item.serviceId } : {}),
       travelerCount: String(values.travelers.length), travelers: JSON.stringify(people().map((p, index) => ({ ...p, isPrimary: index === 0 }))), applicationDetails: JSON.stringify(detailsOf(form, values)),
       ...(check.price ? { acceptedTotal: check.price.total, acceptedCurrency: check.price.currency } : {}),
-      documentLabels: JSON.stringify(chosen.map((s) => requirements.get(s.requirementId).name)), documentRequirementIds: JSON.stringify(chosen.map((s) => s.requirementId)),
+      documentLabels: JSON.stringify(chosen.map((s) => `${requirements.get(s.requirementId).name}${s.travelerIndex === null ? "" : ` — ${values.travelers[s.travelerIndex].fullName.trim()}`}`.slice(0, 120))), documentRequirementIds: JSON.stringify(chosen.map((s) => s.requirementId)),
       documentTravelerIndexes: JSON.stringify(chosen.map((s) => (s.travelerIndex === null ? "" : String(s.travelerIndex)))),
     };
     for (const [key, value] of Object.entries(fields)) payload.set(key, value);

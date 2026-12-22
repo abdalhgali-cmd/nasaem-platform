@@ -4,6 +4,7 @@ import * as React from "react";
 import { CheckCircle2, Clock3, Loader2, Plane } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { FamilyVisitSection, type FamilyVisit } from "@/components/sections/family-visit-section";
 import { customerErrorMessage } from "@/lib/network-error";
 
 // A submitted application on /track (backend application-requests.js
@@ -15,7 +16,8 @@ export type ApplicationView = {
   rows: Row[];
   travelers: { id: string; name: string; rows: Row[]; visa: { issued: boolean; label: string; reason: string | null; followUpAt: string | null } }[];
   target: { dueAt: string | null; hours: number } | null;
-  flight: { state: "NONE" | "OFFERED" | "REQUESTED" | "READY"; inquiryId: string | null };
+  tickets: { mode: "AIR" | "SEA"; label: string; state: "OFFERED" | "REQUESTED" | "READY"; inquiryId: string | null }[];
+  familyVisit?: FamilyVisit;
   changes: { id: string; label: string; status: string; statusText: string; canCancel: boolean; requested: { entryDate?: string } | null; reviewNote?: string | null }[];
   availableChanges: { kind: string; label: string }[];
 };
@@ -30,18 +32,20 @@ export function ApplicationSection({ requestId, application, closed, onActionCom
   const [moving, setMoving] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  async function send(path: string, body: object) {
-    if (busy) return;
+  async function send(path: string, body: object | FormData): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     setError("");
     try {
-      const res = await fetch(`${API_URL}/tracking/requests/${encodeURIComponent(requestId)}/${path}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const res = await fetch(`${API_URL}/tracking/requests/${encodeURIComponent(requestId)}/${path}`, { method: "POST", credentials: "include", ...(body instanceof FormData ? { body } : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
       const payload = await res.json().catch(() => null);
       if (!res.ok || payload?.success === false) throw new Error(payload?.message || "تعذّر حفظ طلبك");
       setMoving(false);
       await onActionComplete();
+      return true;
     } catch (err) {
       setError(customerErrorMessage(err, "تعذّر حفظ طلبك، حاول مرة أخرى"));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -73,10 +77,15 @@ export function ApplicationSection({ requestId, application, closed, onActionCom
           <div className="flex gap-2"><Button type="submit" size="sm" variant="gold" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : null}إرسال الطلب</Button><Button type="button" size="sm" variant="ghost" onClick={() => setMoving(false)}>إلغاء</Button></div>
         </form>
       ) : null}
-      {application.flight.state !== "NONE" ? (
-        <div className="mt-3 border-t border-border pt-3 text-sm" data-testid="application-flight">
-          {application.flight.state === "OFFERED" ? <><p className="flex items-center gap-2 font-bold"><Plane className="size-4 text-primary" />صدرت التأشيرة. هل تريد حجز تذكرة الطيران معنا؟</p><Button type="button" size="sm" variant="gold" className="mt-2" disabled={busy} onClick={() => void send("application/flight", {})}>نعم، أرسلوا لي السعر</Button></>
-            : <p className="text-xs text-muted-foreground">{application.flight.state === "READY" ? "تذكرتك جاهزة في طلب التذكرة المرتبط." : "طلب تذكرة الطيران لدى الوكالة، وسيصلك السعر."}</p>}
+      {application.familyVisit ? <FamilyVisitSection requestId={requestId} visit={application.familyVisit} closed={closed} issued={application.travelers.some((t) => t.visa.issued)} canChange={!closed && application.availableChanges.some((c) => c.kind === "BIOMETRIC_APPOINTMENT")} busy={busy} send={send} /> : null}
+      {application.tickets.length ? (
+        <div className="mt-3 border-t border-border pt-3 text-sm" data-testid="application-tickets">
+          {application.tickets.some((t) => t.state === "OFFERED") ? <p className="flex items-center gap-2 font-bold"><Plane className="size-4 text-primary" />صدرت التأشيرة. هل تريد حجز التذكرة معنا؟ (اختياري)</p> : null}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {application.tickets.map((ticket) => ticket.state === "OFFERED"
+              ? <Button key={ticket.mode} type="button" size="sm" variant="gold" disabled={busy} onClick={() => void send("application/ticket", { mode: ticket.mode })}>{ticket.label}: أرسلوا لي السعر</Button>
+              : <p key={ticket.mode} className="text-xs text-muted-foreground">{ticket.label}: {ticket.state === "READY" ? "جاهزة في الطلب المرتبط." : "الطلب لدى الوكالة، وسيصلك السعر."}</p>)}
+          </div>
         </div>
       ) : null}
       {error ? <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p> : null}

@@ -1,6 +1,7 @@
 import { esc } from "../ui.js";
 import { icon } from "../icons.js";
 import { loadPublicSettings, parseFaq } from "../catalog.js";
+import { renderApplicationForm } from "./application-form.js";
 import { renderIntakeScreen } from "./intake.js";
 
 export async function renderSaudiFamilyVisitScreen({ bodyEl, params }) {
@@ -21,7 +22,9 @@ export async function renderSaudiFamilyVisitScreen({ bodyEl, params }) {
   `;
 
   loadFaq(bodyEl.querySelector("#familyVisitFaq"));
-  await renderIntakeScreen({ bodyEl: bodyEl.querySelector("#familyVisitIntakeMount"), setTitle: () => {}, item });
+  const mount = bodyEl.querySelector("#familyVisitIntakeMount");
+  if (item.applicationForm) await renderApplicationForm({ bodyEl: mount, item });
+  else await renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item });
 }
 
 async function loadFaq(el) {

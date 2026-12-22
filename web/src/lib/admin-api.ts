@@ -4,7 +4,8 @@ export async function adminRequest<T = unknown>(path: string, init?: RequestInit
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
     credentials: "include",
-    headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
+    // A FormData body sets its own multipart boundary.
+    headers: { ...(init?.body instanceof FormData ? {} : { "Content-Type": "application/json" }), ...(init?.headers || {}) },
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !payload?.success) throw new Error(payload?.message || "تعذر إتمام العملية");

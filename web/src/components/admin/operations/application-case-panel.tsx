@@ -4,6 +4,7 @@ import * as React from "react";
 import { AlertTriangle, Clock3, Loader2, Plane } from "lucide-react";
 import { adminRequest } from "@/lib/admin-api";
 import { Notice, cx } from "@/components/admin/operations/ops-ui";
+import { FamilyVisitCase, type FamilyVisitCaseData } from "@/components/admin/operations/family-visit-case";
 import { CaseChanges } from "@/components/admin/egypt/case-changes";
 import { VisaStateControl, type VisaStateValue } from "@/components/admin/umrah/visa-state-control";
 import { formatDateTime } from "@/components/admin/operations/ops-model";
@@ -16,7 +17,8 @@ type Application = {
   rows: Row[];
   travelers: { id: string; name: string; rows: Row[]; visa: { issued: boolean; label: string; state: VisaStateValue | null; reason: string | null; followUpAt: string | null } }[];
   target: { startedAt: string | null; dueAt: string | null; hours: number; speed: string | null; state: "ON_TIME" | "DUE_SOON" | "OVERDUE" | null; hoursLeft: number | null } | null;
-  flight: { state: string; inquiryId: string | null };
+  tickets: { mode: string; label: string; inquiryId: string | null }[];
+  familyVisit?: FamilyVisitCaseData;
   extras: { key: string; label: string; amount: string; currency: string }[];
   warnings: string[];
 };
@@ -44,9 +46,10 @@ export function ApplicationCasePanel({ caseId, canSetState, onChanged }: { caseI
         <Rows rows={data.rows} />
         {target ? <p className="flex items-center gap-2 text-sm"><Clock3 className="size-4" aria-hidden="true" />{target.dueAt ? <>المستهدف {formatDateTime(target.dueAt)}{target.state ? <span className={cx("rounded-md px-2 text-xs font-bold", target.state === "ON_TIME" ? "bg-[var(--nh-success-soft)] text-[var(--nh-success-ink)]" : "bg-[var(--nh-warning-soft)] text-[var(--nh-warning-ink)]")}>{TARGET_AR[target.state]}{target.hoursLeft ? ` · ${target.hoursLeft} ساعة عمل` : ""}</span> : null}</> : `${target.hours} ساعة عمل بعد تأكيد السداد`}{target.speed === "EXPRESS" ? <b>· سريع</b> : null}</p> : null}
         {data.extras.map((extra) => <p key={extra.key} className="text-sm">اختار العميل: {extra.label} <bdi dir="ltr">{extra.amount} {extra.currency}</bdi>. أضفها إلى عرض السعر.</p>)}
-        {data.flight.inquiryId ? <p className="flex items-center gap-2 text-sm"><Plane className="size-4" aria-hidden="true" /><a className="font-bold text-[var(--nh-primary-ink)] underline" href={`/admin/cases?requestId=${encodeURIComponent(data.flight.inquiryId)}`}>طلب التذكرة المرتبط</a></p> : null}
+        {data.tickets.filter((t) => t.inquiryId).map((t) => <p key={t.mode} className="flex items-center gap-2 text-sm"><Plane className="size-4" aria-hidden="true" /><a className="font-bold text-[var(--nh-primary-ink)] underline" href={`/admin/cases?requestId=${encodeURIComponent(t.inquiryId!)}`}>{t.label}: الطلب المرتبط</a></p>)}
       </section>
       <CaseChanges key={`changes-${reload}`} caseId={caseId} onChanged={() => { setReload((n) => n + 1); onChanged(); }} describe={(change) => <>{change.original?.entryDate ? <>من <bdi dir="ltr">{String(change.original.entryDate)}</bdi> </> : null}{change.requested?.entryDate ? <>إلى <bdi dir="ltr" className="font-bold">{String(change.requested.entryDate)}</bdi></> : null}</>} />
+      {data.familyVisit ? <FamilyVisitCase caseId={caseId} visit={data.familyVisit} travelers={data.travelers} onChanged={() => { setReload((n) => n + 1); onChanged(); }} /> : null}
       {data.travelers.map((traveler) => (
         <section key={traveler.id} className="space-y-2 rounded-[14px] border border-border bg-card p-4" data-testid="application-case-traveler">
           <h3 className="flex flex-wrap items-center justify-between gap-2 text-sm font-extrabold">{traveler.name}<span className={cx("rounded-md px-2 text-xs", traveler.visa.issued ? "bg-[var(--nh-success-soft)] text-[var(--nh-success-ink)]" : "bg-muted text-muted-foreground")}>{traveler.visa.label}</span></h3>

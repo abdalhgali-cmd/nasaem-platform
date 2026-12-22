@@ -24,6 +24,8 @@ export const WORKFLOW_INCLUDE = {
   travelers: { orderBy: { sortOrder: "asc" } },
   guarantors: { orderBy: { sortOrder: "asc" } },
   refunds: { orderBy: { createdAt: "asc" } },
+  supportingDocuments: { orderBy: { createdAt: "asc" } },
+  biometricAppointments: { orderBy: { createdAt: "desc" } },
   umrahTravelPlan: true,
   paymentReceipt: { select: { amount: true, currency: true, paidAt: true } },
   deliverables: { orderBy: { createdAt: "desc" } },

@@ -65,7 +65,9 @@ const rowsHtml = (rows, esc) => (rows || []).map((row) => `<div class="review-ro
 /** The submitted request (backend applicationView). */
 export function applicationHtml(application, esc, { closed = false } = {}) {
   if (!application) return "";
-  const { target, flight } = application;
+  const { target, tickets = [] } = application;
+  const issued = application.travelers.some((t) => t.visa.issued);
+  const offered = tickets.filter((t) => t.state === "OFFERED");
   return `
     <div class="detail-block review" id="applicationBlock">
       <h4>تفاصيل الطلب</h4>
@@ -79,7 +81,55 @@ export function applicationHtml(application, esc, { closed = false } = {}) {
         </div>`).join("")}
       ${application.changes.slice(0, 3).map((c) => `<p class="info-note" data-change-status="${esc(c.status)}"><b>${esc(c.label)}</b>${c.requested?.entryDate ? ` إلى <bdi>${esc(c.requested.entryDate)}</bdi>` : ""}: ${esc(c.statusText)}${c.status === "REJECTED" && c.reviewNote ? ` — ${esc(c.reviewNote)}` : ""}${c.canCancel ? ` <button type="button" class="link-btn" data-cancel-change="${esc(c.id)}">إلغاء</button>` : ""}</p>`).join("")}
       ${closed ? "" : (application.availableChanges || []).filter((c) => c.kind === "APPLICATION_TRAVEL_DATE").map((c) => `<button type="button" class="secondary" id="applicationDateBtn">${esc(c.label)}</button>`).join("")}
-      ${flight?.state === "OFFERED" ? `<p><b>صدرت التأشيرة. هل تريد حجز تذكرة الطيران معنا؟</b></p><button type="button" class="primary" id="applicationFlightBtn">نعم، أرسلوا لي السعر</button>`
-        : flight?.state === "REQUESTED" ? '<p class="field-hint">طلب تذكرة الطيران لدى الوكالة، وسيصلك السعر.</p>' : flight?.state === "READY" ? '<p class="field-hint">تذكرتك جاهزة في طلب التذكرة المرتبط.</p>' : ""}
+      ${application.familyVisit ? familyVisitHtml(application.familyVisit, esc, { closed, issued, canChange: !closed && (application.availableChanges || []).some((c) => c.kind === "BIOMETRIC_APPOINTMENT") }) : ""}
+      ${offered.length ? "<p><b>صدرت التأشيرة. هل تريد حجز التذكرة معنا؟ (اختياري)</b></p>" : ""}
+      ${tickets.map((t) => (t.state === "OFFERED" ? `<button type="button" class="primary" data-application-ticket="${esc(t.mode)}">${esc(t.label)}: أرسلوا لي السعر</button>` : `<p class="field-hint">${esc(t.label)}: ${t.state === "READY" ? "جاهزة في الطلب المرتبط." : "الطلب لدى الوكالة، وسيصلك السعر."}</p>`)).join("")}
     </div>`;
+}
+
+const feeText = (fee) => `${fee.perPerson} ${fee.currency} × ${fee.people} = ${fee.total} ${fee.currency}`;
+
+/** The family visit's own part (backend family-visit-view.js). */
+export function familyVisitHtml(visit, esc, { closed = false, issued = false, canChange = false } = {}) {
+  const a = visit.appointment;
+  const doc = (d) => `
+    <div class="info-note" data-supporting="${esc(d.id)}" data-state="${esc(d.state)}">
+      <b>${esc(d.label)}${d.traveler ? ` — ${esc(d.traveler)}` : ""}</b>: ${esc(d.stateLabel)}
+      <p class="field-hint">${esc(d.reason)}. ${esc(d.hint)}</p>
+      ${d.attestations.length && d.state !== "WAIVED" ? `<p class="field-hint">التوثيق: ${d.attestations.map((x) => `${esc(x.authority)}${x.done ? " ✓" : ""}`).join("، ")}${d.originalRequired ? " · الأصل مطلوب" : ""}</p>` : ""}
+      ${d.note ? `<p>${esc(d.note)}</p>` : ""}
+      ${d.canUpload ? `<label class="chip-btn slot-pick"><span>${d.state === "MISSING" ? "رفع صورة المستند" : "رفع صورة بديلة"}</span><input type="file" class="sr-only" accept="image/*,.pdf" data-supporting-upload="${esc(d.id)}" aria-label="رفع ${esc(d.label)}"></label>` : ""}
+      ${d.assistance.map((h) => (h.request
+        ? `<p class="field-hint">${h.type === "OBTAIN" ? "طلبت استخراجه" : "طلبت توثيقه"}: ${h.request.paymentStatus === "CONFIRMED" ? "تأكد السداد والعمل جارٍ." : h.request.paymentStatus === "NOT_REQUIRED" ? "ستصلك الوكالة بالسعر." : "أكمل السداد من الطلب المرتبط في طلباتي."}</p>`
+        : `<button type="button" class="link-btn" data-assistance="${esc(d.id)}" data-type="${esc(h.type)}" data-total="${esc(h.price?.total || "")}" data-currency="${esc(h.price?.currency || "")}">${esc(h.label)}${h.price ? ` (<bdi>${esc(h.price.total)} ${esc(h.price.currency)}</bdi>)` : ""}</button>`)).join(" ")}
+    </div>`;
+  return `
+    ${visit.documents.length ? `<h4>مستندات إثبات القرابة</h4><p class="field-hint">الصورة للمراجعة الأولية. ما يلزم أصله يُسلَّم في الفرع قبل موعد البصمة.</p>${visit.documents.map(doc).join("")}` : ""}
+    <div id="biometricBlock" data-status="${esc(a?.status || "NONE")}">
+      <h4>موعد البصمة</h4>
+      ${a ? `<p><b>${esc(a.label)}</b> — ${esc(a.center)}، ${a.time ? `<bdi>${esc(a.time)}</bdi>` : `التاريخ المفضل <bdi>${esc(a.preferredDate)}</bdi>`}</p>` : visit.canRequest ? "" : '<p class="field-hint">يُطلب الموعد بعد تأكيد السداد.</p>'}
+      ${a?.status === "CONFIRMED" ? `<p class="field-hint">احضر إلى فرع الوكالة قبل الموعد بـ${esc(visit.arriveBeforeHours)} ساعة لاستلام الأوراق.</p>` : ""}
+      ${a?.status === "PROPOSED" ? '<button type="button" class="primary" data-proposal="yes">أوافق على هذا الموعد</button><button type="button" class="secondary" data-proposal="no">لا يناسبني</button>' : ""}
+      ${visit.noShowFee && !visit.canRequest ? (visit.noShowFee.request
+        ? '<p class="info-note">أكمل سداد رسوم عدم الحضور من الطلب المرتبط، ثم اطلب موعدًا جديدًا.</p>'
+        : `<label class="confirm-check"><input type="checkbox" id="noShowAgree"> <span>لطلب موعد جديد أوافق على رسوم عدم الحضور: <bdi>${esc(feeText(visit.noShowFee))}</bdi>.</span></label><button type="button" class="primary" id="noShowBtn" disabled>الموافقة والانتقال للسداد</button>`) : ""}
+      ${visit.canRequest ? '<button type="button" class="primary" id="biometricRequestBtn">طلب موعد البصمة</button>' : ""}
+      ${canChange ? '<button type="button" class="secondary" id="biometricChangeBtn">تغيير موعد البصمة</button>' : ""}
+    </div>
+    ${visit.embassyReceipts.length ? `<h4>إيصالات رسوم السفارة</h4>${visit.embassyReceipts.map((r) => `<button type="button" class="secondary deliverable-btn" data-id="${esc(r.id)}">${esc(r.label)}</button>`).join("")}` : ""}
+    ${issued && !(closed && visit.yellowCard) ? `<h4>هل لدى المسافرين كرت الحمى الصفراء؟</h4>${visit.yellowCard === "HAVE" ? "<p>نعم، لديهم الكرت.</p>" : visit.yellowCard === "NONE" ? "<p>أبلغنا الموظف وسيتواصل معك.</p>" : '<button type="button" class="secondary" data-yellow-card="yes">لدي الكرت</button><button type="button" class="secondary" data-yellow-card="no">ليس لدي</button>'}` : ""}`;
+}
+
+/** The form for a preferred (or changed) biometric date. */
+export function biometricFormHtml(visit, esc, { change = false, tomorrow }) {
+  const fee = change ? visit.changeFee : null;
+  return `
+    <form id="biometricForm" class="form detail-block">
+      <h4>${change ? "تغيير موعد البصمة" : "طلب موعد البصمة"}</h4>
+      <label class="field"><span>المركز *</span><select name="centerId" required>${visit.centers.map((c) => `<option value="${esc(c.id)}" ${c.id === visit.preferredCenter ? "selected" : ""}>${esc(c.name)} — ${esc(c.city)}</option>`).join("")}</select></label>
+      <label class="field"><span>التاريخ المفضل *</span><input name="preferredDate" type="date" min="${esc(tomorrow)}" required></label>
+      ${visit.centers[0]?.suggested.length ? `<p class="field-hint">نقترح: ${visit.centers[0].suggested.map((d) => `<button type="button" class="chip-btn" data-suggested="${esc(d)}"><bdi>${esc(d)}</bdi></button>`).join(" ")}</p>` : ""}
+      ${fee ? `<label class="confirm-check"><input type="checkbox" name="agree" required> <span>أوافق على رسوم التغيير: <bdi>${esc(feeText(fee))}</bdi>.</span></label>` : `<p class="field-hint">${change ? "يراجع موظف طلبك أولًا. لا رسوم قبل موافقتك." : "تحجز الوكالة الموعد، ولا يُعد مؤكدًا قبل إشعارك."}</p>`}
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
 }

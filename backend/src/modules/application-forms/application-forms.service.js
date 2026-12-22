@@ -1,6 +1,7 @@
 import prisma from "../../config/database.js";
 import { publicOrganizationId } from "../../utils/publicOrganization.js";
 import { parseDateOnly, todayInKhartoum } from "../egypt-clearance/egypt-approval-rules.js";
+import { PUBLIC_REQUIREMENT_SELECT, getPublicChecklist } from "../requirements/requirements.service.js";
 import { rulePrice } from "../contact-request-pricing/fixed-price.js";
 import { addWorkingHours } from "../working-calendar/working-calendar.js";
 import { workingCalendar } from "../working-calendar/working-calendar.settings.js";
@@ -63,7 +64,7 @@ export async function checkApplication(visaType, { details: input, travelers = [
  */
 export async function resolveApplication(visaType, { details, travelers, requirements, documents }, options = {}) {
   if (!applicationForm(visaType?.code)) return { application: null };
-  if (!details || typeof details !== "object") return { error: "APPLICATION_DETAILS_REQUIRED" };
+  if (!details || typeof details !== "object") return applicationForm(visaType.code).optional ? { application: null } : { error: "APPLICATION_DETAILS_REQUIRED" };
   const checked = await checkApplication(visaType, { details, travelers, requirements }, options);
   const errors = [...checked.errors];
   if (checked.form.documentsRequired) {
@@ -79,6 +80,12 @@ export async function resolveApplication(visaType, { details, travelers, require
     application: { kind: checked.form.kind, ...checked.details, target: checked.target ? { hours: checked.target.hours, speed: checked.target.speed || null } : null, warnings: checked.warnings, extras: checked.extras },
     checked,
   };
+}
+
+/** The checklist of the form, or the visa type's own. */
+export async function formChecklist(visaType) {
+  const form = applicationForm(visaType?.code);
+  return form?.requirements ? form.requirements(visaType.id, PUBLIC_REQUIREMENT_SELECT) : getPublicChecklist({ visaTypeId: visaType.id });
 }
 
 export async function publicVisaType(id) {
