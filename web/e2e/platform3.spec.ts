@@ -816,7 +816,7 @@ test.describe("Direct service routing — no intermediate catalog browsing", () 
     const hrefs = await section.locator("a").evaluateAll((els) => els.map((el) => el.getAttribute("href")));
     expect(hrefs.length).toBeGreaterThan(0);
     for (const href of ["/umrah", "/visas/egypt-security-approval"]) expect(hrefs, `catalog link ${href}`).toContain(href);
-    for (const href of hrefs) expect(href, `catalog link ${href}`).toMatch(/^\/(umrah|flights|ferries|hotels|visas\/[a-z0-9-]+|services\/[a-z0-9-]+)$/);
+    for (const href of hrefs) expect(href, `catalog link ${href}`).toMatch(/^\/(umrah|packages|flights|ferries|hotels|visas\/[a-z0-9-]+|services\/[a-z0-9-]+)(?:\?package=[A-Za-z0-9%-]+#book)?$/);
     expect(new Set(hrefs).size, "no service is listed twice").toBe(hrefs.length);
     await page.goto("/visas/saudi-family-visit", { waitUntil: "domcontentloaded" });
     await expect(page.locator("h1")).toContainText("الزيارة العائلية");
@@ -851,8 +851,8 @@ test.describe("Direct service routing — no intermediate catalog browsing", () 
     const expectedSlug = code.toLowerCase();
 
     try {
-      // Not listed in the catalog (approved scope, see above): its own route
-      // still renders the generic dynamic template.
+      // New published services keep their own generic page, without
+      // requiring a new hand-built customer journey.
       await pollByReloading(
         page,
         (timeoutMs) => page.locator("h1").innerText({ timeout: timeoutMs }),
@@ -898,8 +898,7 @@ async function egyptCatalogCard(page: Page, icon: string) {
 }
 
 test.describe("Service media — admin-controlled icon and safe fallbacks", () => {
-  // The catalog lists only the approved services (PR #151), so the icon is
-  // checked on a real catalog card: the Egypt approval's. Its iconKey is set
+  // Check media on the published Egypt approval card. Its iconKey is set
   // for the test and restored afterwards.
   test("admin sets a service's icon and the public services catalog card renders it", async ({ page }) => {
     test.setTimeout(180_000);
@@ -961,17 +960,14 @@ test.describe("Egypt hero motion — respects prefers-reduced-motion", () => {
 // the pre-existing direct routes (Umrah, Flights, Ferries — never hardcoded
 // to the generic visa flow to begin with) are untouched by this work.
 test.describe("Service page SEO metadata and related services", () => {
-  test("Egypt page has a canonical link and OpenGraph tags, and no links to services outside the approved scope", async ({ page }) => {
+  test("Egypt page has a canonical link and OpenGraph tags, and keeps its request flow focused", async ({ page }) => {
     await page.goto("/visas/egypt-security-approval", { waitUntil: "networkidle" });
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", /\/visas\/egypt-security-approval$/);
     await expect(page.locator('meta[property="og:title"]')).toHaveCount(1);
     await expect(page.locator('meta[property="og:description"]')).toHaveCount(1);
-    // Owner decision (PR #151): no «قد تهمك أيضًا» cross-selling of other visas.
+    // Other services are available through the shared navigation. The
+    // request page itself stays focused on the approval and its follow-up.
     await expect(page.locator("section", { has: page.getByText("قد تهمك أيضًا") })).toHaveCount(0);
-    const hrefs = await page.locator("main a[href^='/']").evaluateAll((els) => els.map((el) => el.getAttribute("href") || ""));
-    for (const hidden of ["/visas/saudi-family-visit", "/services/", "/flights", "/ferries", "/hotels"]) {
-      expect(hrefs.filter((href) => href === hidden || (hidden.endsWith("/") && href.startsWith(hidden))), hidden).toEqual([]);
-    }
   });
 
   test("Saudi Family Visit page has a canonical link and OpenGraph tags", async ({ page }) => {

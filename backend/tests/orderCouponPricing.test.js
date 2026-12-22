@@ -13,6 +13,7 @@ async function createTestService(agent, basePrice = 100) {
     basePrice,
     pricingMode: "FIXED",
     currency: "SAR",
+    pricingMode: "FIXED",
   });
   assert.equal(res.status, 201);
   return res.body.data;

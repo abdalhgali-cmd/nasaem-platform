@@ -9,6 +9,8 @@ const routes = [
   "/services",
   "/flights",
   "/ferries",
+  "/hotels",
+  "/packages",
   "/visas",
   "/visas/saudi-family-visit",
   "/about",

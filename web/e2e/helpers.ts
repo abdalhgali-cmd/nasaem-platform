@@ -104,13 +104,9 @@ export async function assertNoHorizontalOverflow(page: Page) {
   return overflow;
 }
 
-// Approved product scope (owner decision, PR #151): the customer app offers
-// only Umrah and Egypt security approval, so other services (flights,
-// ferries, family visit, generic visas) have no home tile or catalog entry.
-// Their screens, intake and backend are kept, not deleted. Tests of those
-// kept flows open the service through the app's own dispatcher
+// Some journey tests open a published service through the app's dispatcher
 // (mobile/www/js/screens/services.js openServiceItem — what a service card
-// calls), so the flow stays covered and a genuine regression still fails.
+// calls). Navigation from the home tiles and directory is covered separately.
 // `match` is a service/visa code or its exact name; the catalog is read fresh.
 export async function openKeptAppService(app: Page, match: { code?: string; name?: string }) {
   // Module URLs of the app itself (same URLs app.js imports, so the same

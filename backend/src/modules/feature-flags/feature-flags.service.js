@@ -15,8 +15,8 @@ export async function listPublicFeatureFlags() {
 // in FEATURE_FLAG_KEYS is seeded (see seed.js), so this only matters for
 // a key that isn't in that list at all — which setFeatureFlagEnabled
 // already rejects, so it can't happen via the API.
-export async function isFeatureEnabled(key) {
-  const flag = await prisma.featureFlag.findUnique({ where: { key } });
+export async function isFeatureEnabled(key, db = prisma) {
+  const flag = await db.featureFlag.findUnique({ where: { key } });
   return flag ? flag.enabled : true;
 }
 

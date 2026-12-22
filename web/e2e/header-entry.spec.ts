@@ -16,9 +16,9 @@ test.describe("Site header — service start CTA", () => {
     for (const [label, href] of [["تأشيرات الزيارة والعمل", "/visas"], ["حجز تذاكر الطيران", "/flights"], ["حجز العبارات", "/ferries"]]) {
       await expect(footerServices.getByRole("link", { name: label })).toHaveAttribute("href", href);
     }
-    // Hotels are postponed: no footer entry.
-    await expect(footerServices.getByRole("link", { name: "حجز الفنادق" })).toHaveCount(0);
-    await expect(footerServices.getByRole("link", { name: "باقات السفر الشاملة" })).toHaveCount(0);
+    await expect(footerServices.getByRole("link", { name: "حجز الفنادق" })).toHaveAttribute("href", "/hotels");
+    await expect(footerServices.getByRole("link", { name: "باقات السفر", exact: true })).toHaveAttribute("href", "/packages");
+    await expect(footerServices.getByRole("link", { name: "مواعيد تساهيل" })).toHaveAttribute("href", "/services/tasheel");
   });
 
   test("desktop header routes customers to the homepage service entry", async ({ page }) => {
@@ -33,6 +33,9 @@ test.describe("Site header — service start CTA", () => {
     await page.goto("/visas");
 
     await page.getByRole("button", { name: "فتح القائمة" }).click();
+    const menu = page.getByRole("navigation", { name: "التصفح الرئيسي للجوال" });
+    await expect(menu.getByRole("link", { name: "الفنادق", exact: true })).toHaveAttribute("href", "/hotels");
+    await expect(menu.getByRole("link", { name: "باقات السفر", exact: true })).toHaveAttribute("href", "/packages");
     await expect(page.getByRole("link", { name: "ابدأ طلبك" })).toHaveAttribute("href", "/#start-request");
   });
 });

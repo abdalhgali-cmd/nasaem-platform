@@ -1,5 +1,5 @@
 import { esc, skeletonGrid, skeletonList, errorState, emptyState } from "../ui.js";
-import { startingPrice, priceText, sdgText, durationOf, shortDescription, serviceDirectoryItems, groupServiceDirectory, hubVisaTypes, VISAS_HUB_ITEM } from "../service-view.js";
+import { startingPrice, priceText, sdgText, durationOf, shortDescription, serviceDirectoryItems, groupServiceDirectory, hubVisaTypes, travelPackageItems, VISAS_HUB_ITEM, PACKAGES_HUB_ITEM } from "../service-view.js";
 import { stagger } from "../motion.js";
 import { icon, iconForService } from "../icons.js";
 import { loadCatalog, cachedCatalog } from "../catalog.js";
@@ -9,6 +9,7 @@ import { go } from "../router.js";
 import { renderIntakeScreen } from "./intake.js";
 
 export const VISAS_HUB_CODE = VISAS_HUB_ITEM.id;
+export const PACKAGES_HUB_CODE = PACKAGES_HUB_ITEM.id;
 
 function findItemById(catalog, id) {
   return catalog.services.find((s) => s.id === id) || catalog.visaTypes.find((v) => v.id === id);
@@ -22,6 +23,10 @@ function findItemById(catalog, id) {
 export async function openServiceById(id, catalogHint) {
   if (id === VISAS_HUB_CODE) {
     go("visasHub", {}, { title: "التأشيرات", tab: "home" });
+    return;
+  }
+  if (id === PACKAGES_HUB_CODE) {
+    go("packagesHub", {}, { title: "باقات السفر", tab: "services" });
     return;
   }
   let catalog = catalogHint;
@@ -107,7 +112,7 @@ function serviceRow(item) {
         <span class="svc-head"><strong>${esc(item.name)}</strong>${item.country ? `<small>${esc(item.country)}</small>` : ""}</span>
         ${description ? `<span class="svc-desc">${esc(description)}</span>` : ""}
         <span class="svc-meta">
-          ${price ? `<span class="chip chip-price">من <bdi>${esc(priceText(price))}</bdi>${sdgText(price) ? ` <i><bdi>${esc(sdgText(price))}</bdi></i>` : ""}</span>` : ""}
+          ${price ? `<span class="chip chip-price">${item.pricingMode === "FIXED" ? "" : "من "}<bdi>${esc(priceText(price))}</bdi>${sdgText(price) ? ` <i><bdi>${esc(sdgText(price))}</bdi></i>` : ""}</span>` : `<span class="chip">${item.pricingMode === "FIXED" ? "السعر غير متاح حالياً" : "السعر بعد مراجعة الطلب"}</span>`}
           ${duration ? `<span class="chip">${icon("clock", { size: 13 })} ${esc(duration)}</span>` : ""}
         </span>
         <span class="svc-cta">عرض التفاصيل ${icon("chevron-start", { size: 15 })}</span>
@@ -145,6 +150,28 @@ export async function renderVisasHubScreen({ bodyEl }) {
     });
   } catch (error) {
     bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderVisasHubScreen({ bodyEl }) });
+  }
+}
+
+export async function renderPackagesHubScreen({ bodyEl }) {
+  bodyEl.innerHTML = `<div class="svc-flow">${skeletonList(3)}</div>`;
+  try {
+    const catalog = await loadCatalog({ fresh: true });
+    if (!bodyEl.isConnected) return;
+    const packages = travelPackageItems(catalog);
+    if (!packages.length) {
+      bodyEl.innerHTML = emptyState({ icon: "package", title: "لا توجد باقات سفر منشورة حالياً" });
+      return;
+    }
+    bodyEl.innerHTML = `
+      <p class="field-hint section-intro">اختر باقة السفر، ثم حدد الوجهة والتواريخ والمسافرين ليتابع فريق الوكالة طلبك.</p>
+      <ul class="svc-flow" id="travelPackagesList">${packages.map(serviceRow).join("")}</ul>`;
+    bodyEl.querySelectorAll("[data-id]").forEach((card) => {
+      card.addEventListener("click", () => openServiceById(card.dataset.id, catalog));
+    });
+    stagger(bodyEl.querySelector("#travelPackagesList"));
+  } catch (error) {
+    if (bodyEl.isConnected) bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderPackagesHubScreen({ bodyEl }) });
   }
 }
 

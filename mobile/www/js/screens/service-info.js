@@ -65,7 +65,7 @@ export async function renderServiceInfoScreen({ bodyEl, setTitle, params }) {
   // the original item's single price (it applies to neither variant).
   const variants = isEgyptClearanceItem(item) ? egyptVariantOptions(cachedCatalog()) : [];
   const price = variants.length ? null : startingPrice(item);
-  // A fixed price is the exact amount (no «من»); a quoted one is a starting price.
+  // A fixed price is the exact amount; quoted services wait for agency review.
   const fixed = !variants.length && Boolean(fixedPricing(item));
   const duration = durationOf(item);
   const features = Array.isArray(item.features) ? item.features.filter((feature) => typeof feature === "string" && feature.trim()) : [];
@@ -82,7 +82,7 @@ export async function renderServiceInfoScreen({ bodyEl, setTitle, params }) {
       <section class="info-facts">
         <div class="info-fact">
           <small>السعر المعلن</small>
-          ${variants.length ? `<ul class="variant-prices" id="egyptVariantPrices">${variants.map((variant) => `<li><span>${esc(variant.name)}</span> <strong><bdi>${esc(variant.priceText)}</bdi>${variant.sdgText ? `<small><bdi>${esc(variant.sdgText)}</bdi></small>` : ""}</strong></li>`).join("")}</ul>` : price ? `<strong>${fixed ? "" : "من "}<bdi>${esc(priceText(price))}</bdi></strong>${sdgText(price) ? `<span><bdi>${esc(sdgText(price))}</bdi></span>` : sdgUnavailable(price) ? `<span>${esc(SDG_UNAVAILABLE_NOTICE)}</span>` : ""}` : `<strong>يُحدد بعد مراجعة طلبك</strong>`}
+          ${variants.length ? `<ul class="variant-prices" id="egyptVariantPrices">${variants.map((variant) => `<li><span>${esc(variant.name)}</span> <strong><bdi>${esc(variant.priceText)}</bdi>${variant.sdgText ? `<small><bdi>${esc(variant.sdgText)}</bdi></small>` : ""}</strong></li>`).join("")}</ul>` : price ? `<strong>${fixed ? "" : "من "}<bdi>${esc(priceText(price))}</bdi></strong>${sdgText(price) ? `<span><bdi>${esc(sdgText(price))}</bdi></span>` : sdgUnavailable(price) ? `<span>${esc(SDG_UNAVAILABLE_NOTICE)}</span>` : ""}` : `<strong>${item.pricingMode === "FIXED" ? "السعر غير متاح حالياً" : "يُحدد بعد مراجعة طلبك"}</strong>`}
         </div>
         <div class="info-fact">
           <small>مدة الإنجاز</small>

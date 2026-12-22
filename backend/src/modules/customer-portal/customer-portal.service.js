@@ -191,7 +191,12 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
       // Same category gate as contact-request intake (HOTEL_SEARCH, SECURITY_APPROVAL),
       // also under PUBLIC_INTAKE_SCOPE=ALL: a switched-off capability never gets a new order.
       const flagKey = SERVICE_CATEGORY_FEATURE_FLAGS[service.category];
-      if (flagKey && !(await isFeatureEnabled(flagKey))) return { error: "FEATURE_DISABLED" };
+      if (flagKey) {
+        // Ported from #223: hold the switch too, so turning a capability off
+        // cannot race with a checkout that has already passed the check.
+        await tx.$queryRaw`SELECT key FROM "FeatureFlag" WHERE key = ${flagKey} FOR SHARE`;
+        if (!(await isFeatureEnabled(flagKey, tx))) return { error: "FEATURE_DISABLED" };
+      }
       let priceItem = service;
       if (visaTypeId) {
         const visa = await tx.visaType.findUnique({ where: { id: visaTypeId } });
