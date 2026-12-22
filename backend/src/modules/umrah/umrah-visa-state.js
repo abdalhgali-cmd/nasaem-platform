@@ -12,7 +12,7 @@ import { coverageOf, UMRAH_VISA_KINDS } from "./umrah-delivery.js";
 //    check needs every pilgrim's visa), and nothing here closes, refunds or
 //    reprices anything: that stays an explicit, owner-controlled decision;
 //  - every change is audited with who, when, from and to.
-export const VISA_STATES = Object.freeze(["PENDING", "IN_PROGRESS", "DELAYED", "REJECTED"]);
+export const VISA_STATES = Object.freeze(["PENDING", "IN_PROGRESS", "EXTERNAL_AUTHORITY", "NEEDS_REVIEW", "DELAYED", "REJECTED"]);
 export const MIN_REASON = 5;
 
 const bodySchema = z.object({
@@ -21,7 +21,7 @@ const bodySchema = z.object({
   followUpAt: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "followUpAt must be YYYY-MM-DD").optional().nullable(),
 });
 
-const STATE_LABEL_AR = { PENDING: "بانتظار المعالجة", IN_PROGRESS: "قيد المعالجة", DELAYED: "متأخرة", REJECTED: "مرفوضة" };
+const STATE_LABEL_AR = { PENDING: "بانتظار المعالجة", IN_PROGRESS: "قيد المعالجة", EXTERNAL_AUTHORITY: "لدى الجهة المختصة", NEEDS_REVIEW: "تحتاج مراجعة", DELAYED: "متأخرة", REJECTED: "مرفوضة" };
 
 function parseDay(value) {
   const date = new Date(`${value}T00:00:00.000Z`);

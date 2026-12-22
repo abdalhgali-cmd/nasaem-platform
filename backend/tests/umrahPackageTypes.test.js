@@ -14,7 +14,7 @@ import { resolveUmrahContacts, resolveUmrahTravel, umrahPackageKind } from "../s
 // passport + the guarantor's residence and phone (required) + an optional
 // extra contact; final review, then the account in the right currency and
 // the receipt (UNDER_REVIEW until finance confirms); execution says
-// «جارٍ إصدار التأشيرة» or «جارٍ إصدار التذاكر», then delivery.
+// «في انتظار صدور التأشيرة» or «جارٍ إصدار التذاكر», then delivery.
 
 const GUARANTOR = "+966 50 123 4567";
 const PRICE = 1500;
@@ -259,7 +259,7 @@ describe("Umrah package types and contacts", () => {
   // A services package (AIR/SEA) is not complete at the visa: its included
   // services must be delivered too.
   for (const [kind, execution, servicesIncluded] of [
-    ["VISA_ONLY", "جارٍ إصدار التأشيرة", false],
+    ["VISA_ONLY", "في انتظار صدور التأشيرة", false],
     ["AIR", "جارٍ إصدار التذاكر", true],
     ["SEA", "جارٍ إصدار التذاكر", true],
   ]) {

@@ -81,7 +81,7 @@ const JOURNEYS: Journey[] = [
   // Hotel discovery and its stay form are covered in mobile-app.spec.ts.
   {
     name: "Umrah",
-    execution: "جارٍ إصدار التأشيرة",
+    execution: "في انتظار صدور التأشيرة",
     // Umrah is booked only at a fixed price: the visa-only package is priced
     // for this run in beforeAll (test fixture price); 2 pilgrims × 450 SAR.
     fixedPrice: { total: "900", currency: "SAR" },
@@ -533,10 +533,10 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       await expect(app.locator(finalFiles)).toHaveCount(2);
       await expect(app.locator("#requestProgress .progress-node-current")).toHaveCount(0);
       if (journey.name === "Umrah") {
-        await expect(app.locator("#umrahTicketsBtn")).toBeVisible();
-        await app.locator("#umrahTicketsBtn").click();
+        await expect(app.locator('.umrah-tickets-btn[data-ticket-mode="AIR"]')).toBeVisible();
+        await app.locator('.umrah-tickets-btn[data-ticket-mode="AIR"]').click();
         await expect(app.locator("#umrahTicketBooking")).toContainText("أُرسل طلب الحجز إلى الوكالة", { timeout: 15_000 });
-        await expect(app.locator("#umrahTicketsBtn")).toHaveCount(0);
+        await expect(app.locator('.umrah-tickets-btn[data-ticket-mode="AIR"]')).toHaveCount(0);
         const parent = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
         expect(parent.outcome).toBe("COMPLETED");
         expect(parent.linkedRequests.filter((r: { linkKind: string }) => r.linkKind === "UMRAH_TICKET")).toHaveLength(1);

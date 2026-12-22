@@ -5,6 +5,7 @@ import { WORKFLOW_INCLUDE } from "../contact-request-workflow/workflow-lock.js";
 import { egyptOverview } from "../egypt-clearance/egypt-approval-rules.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "../contact-request-tracking/customer-checklist.js";
 import { isPaymentOpen } from "../contact-request-tracking/contact-request-tracking.service.js";
+import { CUSTOMER_GROUP_SELECT } from "../umrah-groups/umrah-group-schedule.js";
 import { publicPrice } from "../payment-settlement/public-price.js";
 import { loadSettlement, payableOf } from "../payment-settlement/payment-settlement.service.js";
 import prisma from "../../config/database.js";
@@ -257,6 +258,7 @@ const CUSTOMER_REQUEST_INCLUDE = {
   guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
   refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
   umrahTravelPlan: true,
+  umrahGroup: { select: CUSTOMER_GROUP_SELECT },
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).

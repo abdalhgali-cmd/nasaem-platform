@@ -1174,9 +1174,23 @@ model UmrahGroup {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  members UmrahGroupMember[]
+  organizationId String    @default("org_nasaem_default")
+  // PLANNED (staff only) → PUBLISHED (customers see it) → POSTPONED (its
+  // dates were moved) → COMPLETED. umrah-groups/umrah-group-schedule.js.
+  status         String    @default("PLANNED")
+  mode           String?
+  departureAt    DateTime?
+  returnAt       DateTime?
+  publishedAt    DateTime?
+
+  members   UmrahGroupMember[]
+  requests  ContactRequest[]
+  events    UmrahGroupEvent[]
+  changes   UmrahGroupScheduleChange[]
+  suppliers UmrahGroupSupplier[]
 
   @@index([travelDate])
+  @@index([organizationId, status])
 }
 
 model UmrahGroupMember {
@@ -1445,6 +1459,9 @@ model ContactRequest {
   notifications          Notification[]
   customerMessages       CustomerMessageDelivery[]
   serviceChanges         ServiceChangeRequest[]
+  // Umrah packages: the group this request's pilgrims travel with.
+  umrahGroupId           String?
+  umrahGroup             UmrahGroup?                 @relation(fields: [umrahGroupId], references: [id], onDelete: SetNull)
   reconciliations        PaymentReconciliation[]
 
   @@unique([parentRequestId, linkKind])
@@ -1457,6 +1474,7 @@ model ContactRequest {
   @@index([organizationId])
   @@index([assignedUserId])
   @@index([travelEntryDate])
+  @@index([umrahGroupId])
 }
 
 // Smart Case Operations — Release A. A person the request/case is for, once
@@ -1502,6 +1520,8 @@ model Traveler {
   passportIssueDate  DateTime?
   passportExpiry     DateTime?
   visaNumber         String?
+  // Staff only: a note about this traveler's own file.
+  staffNote          String?
   visaIssuedAt       DateTime?
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
@@ -1549,6 +1569,8 @@ enum UmrahVisaState {
   IN_PROGRESS
   DELAYED
   REJECTED
+  EXTERNAL_AUTHORITY
+  NEEDS_REVIEW
 }
 
 enum ContactRequestDocumentStatus {
@@ -2432,4 +2454,61 @@ model ServicePrice {
   createdAt        DateTime  @default(now())
 
   @@index([organizationId, code, variant, validFrom])
+}
+
+// One line of an Umrah group's program (gathering, flight, reception, visits …).
+model UmrahGroupEvent {
+  id        String    @id @default(cuid())
+  groupId   String
+  kind      String
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime?
+  place     String?
+  mapUrl    String?
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, startsAt])
+}
+
+// «تحديث مواعيد الفوج»: the schedule before and after, never deleted.
+model UmrahGroupScheduleChange {
+  id              String   @id @default(cuid())
+  groupId         String
+  version         Int
+  reason          String
+  causedBy        String
+  postponed       Boolean  @default(false)
+  previous        Json
+  updated         Json
+  changedByUserId String?
+  createdAt       DateTime @default(now())
+
+  group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, version])
+}
+
+// What a supplier (carrier, hotel …) has confirmed for the group. Moving our
+// own dates never confirms anything with them: it turns to RECONFIRM.
+model UmrahGroupSupplier {
+  id              String    @id @default(cuid())
+  groupId         String
+  item            String
+  supplier        String
+  reference       String?
+  status          String    @default("REQUESTED")
+  note            String?
+  confirmedAt     DateTime?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
 }

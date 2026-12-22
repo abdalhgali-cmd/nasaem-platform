@@ -15,8 +15,11 @@ export const UMRAH_TICKET_LINK = "UMRAH_TICKET";
 export function umrahTicketBooking(request) {
   const inquiry = request.linkedRequests?.find((r) => r.linkKind === UMRAH_TICKET_LINK);
   const ticketsIncluded = umrahServicesRequired(request);
-  const mode = umrahObligations(request).kind === "SEA" ? "SEA" : "AIR";
-  const serviceAvailable = request.umrahTicketServices ? request.umrahTicketServices[mode] === true : true;
+  // After a visa alone the customer picks a ferry or a flight; only the
+  // booking services that are switched on are offered.
+  const modes = ["AIR", "SEA"].filter((candidate) => (request.umrahTicketServices ? request.umrahTicketServices[candidate] === true : true));
+  const mode = umrahObligations(request).kind === "SEA" && modes.includes("SEA") ? "SEA" : modes[0] || "AIR";
+  const serviceAvailable = modes.length > 0;
   const eligible = isUmrahRequest(request) && !ticketsIncluded && !["CANCELLED", "REJECTED"].includes(request.outcome) && evaluateUmrahDelivery(request).visas.complete;
   return {
     available: eligible && serviceAvailable && !inquiry,
@@ -25,6 +28,7 @@ export function umrahTicketBooking(request) {
     inquiryId: inquiry?.id || null,
     status: inquiry?.status || null,
     mode,
+    modes,
   };
 }
 

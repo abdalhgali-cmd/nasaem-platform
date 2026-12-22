@@ -81,10 +81,11 @@ function serializeMember(member) {
   };
 }
 
-export async function listGroups() {
+export async function listGroups(organizationId) {
   const groups = await prisma.umrahGroup.findMany({
+    where: { organizationId },
     orderBy: [{ travelDate: "asc" }, { createdAt: "desc" }],
-    include: { members: { include: memberInclude } },
+    include: { members: { include: memberInclude }, _count: { select: { requests: true } }, suppliers: { select: { status: true } } },
   });
   return groups.map((group) => ({
     id: group.id,
@@ -96,14 +97,25 @@ export async function listGroups() {
     transport: group.transport,
     notes: group.notes,
     createdAt: group.createdAt,
+    ...scheduleFields(group),
+    requestCount: group._count.requests,
+    suppliersPending: group.suppliers.filter((supplier) => supplier.status !== "CONFIRMED").length,
     summary: summarize(group.members),
   }));
 }
 
-export async function getGroupById(id) {
-  const group = await prisma.umrahGroup.findUnique({
-    where: { id },
-    include: { members: { include: memberInclude, orderBy: { createdAt: "asc" } } },
+const scheduleFields = (group) => ({ status: group.status, mode: group.mode, departureAt: group.departureAt, returnAt: group.returnAt, publishedAt: group.publishedAt });
+
+export async function getGroupById(id, organizationId) {
+  const group = await prisma.umrahGroup.findFirst({
+    where: { id, organizationId },
+    include: {
+      members: { include: memberInclude, orderBy: { createdAt: "asc" } },
+      events: { orderBy: { startsAt: "asc" } },
+      changes: { orderBy: { version: "desc" } },
+      suppliers: { orderBy: { createdAt: "asc" } },
+      requests: { select: { id: true, name: true, service: true, status: true, paymentStatus: true, travelers: { select: { id: true, fullName: true }, orderBy: { sortOrder: "asc" } } }, orderBy: { createdAt: "asc" } },
+    },
   });
   if (!group) return null;
 
@@ -118,50 +130,66 @@ export async function getGroupById(id) {
     notes: group.notes,
     createdAt: group.createdAt,
     updatedAt: group.updatedAt,
+    ...scheduleFields(group),
+    events: group.events,
+    changes: group.changes,
+    suppliers: group.suppliers,
+    requests: group.requests,
     summary: summarize(group.members),
     members: group.members.map(serializeMember),
   };
 }
 
-export async function createGroup(data) {
+export async function createGroup(data, organizationId) {
   const code = await generateGroupCode();
   const group = await prisma.umrahGroup.create({
     data: {
       code,
+      organizationId,
       name: data.name,
-      travelDate: data.travelDate ? new Date(data.travelDate) : null,
+      mode: data.mode || null,
+      departureAt: data.departureAt ? new Date(data.departureAt) : null,
+      returnAt: data.returnAt ? new Date(data.returnAt) : null,
+      travelDate: data.travelDate || data.departureAt ? new Date(data.travelDate || data.departureAt) : null,
       airline: data.airline || null,
       hotel: data.hotel || null,
       transport: data.transport || null,
       notes: data.notes || null,
     },
   });
-  return getGroupById(group.id);
+  return getGroupById(group.id, organizationId);
 }
 
-export async function updateGroup(id, data) {
-  const existing = await prisma.umrahGroup.findUnique({ where: { id } });
+// Dates and the travel mode are free until customers see the program; after
+// that they move only through «تحديث مواعيد الفوج» (umrah-group-schedule.js).
+const SCHEDULE_KEYS = ["travelDate", "departureAt", "returnAt", "mode"];
+
+export async function updateGroup(id, data, organizationId) {
+  const existing = await prisma.umrahGroup.findFirst({ where: { id, organizationId } });
   if (!existing) return null;
+  if (existing.publishedAt && SCHEDULE_KEYS.some((key) => key in data)) return { error: "USE_SCHEDULE_UPDATE" };
 
   await prisma.umrahGroup.update({
     where: { id },
     data: {
       ...data,
-      travelDate: "travelDate" in data ? (data.travelDate ? new Date(data.travelDate) : null) : undefined,
+      departureAt: "departureAt" in data ? (data.departureAt ? new Date(data.departureAt) : null) : undefined,
+      returnAt: "returnAt" in data ? (data.returnAt ? new Date(data.returnAt) : null) : undefined,
+      travelDate: "travelDate" in data || "departureAt" in data ? (data.travelDate || data.departureAt ? new Date(data.travelDate || data.departureAt) : null) : undefined,
     },
   });
-  return getGroupById(id);
+  return getGroupById(id, organizationId);
 }
 
-export async function addMember(groupId, data) {
-  const group = await prisma.umrahGroup.findUnique({ where: { id: groupId } });
+export async function addMember(groupId, data, organizationId) {
+  const group = await prisma.umrahGroup.findFirst({ where: { id: groupId, organizationId } });
   if (!group) return { error: "GROUP_NOT_FOUND" };
 
-  const customer = await prisma.customer.findUnique({ where: { id: data.customerId } });
+  const customer = await prisma.customer.findFirst({ where: { id: data.customerId, organizationId } });
   if (!customer) return { error: "CUSTOMER_NOT_FOUND" };
 
   if (data.orderId) {
-    const order = await prisma.order.findUnique({ where: { id: data.orderId }, select: { id: true, customerId: true } });
+    const order = await prisma.order.findFirst({ where: { id: data.orderId, organizationId }, select: { id: true, customerId: true } });
     if (!order) return { error: "ORDER_NOT_FOUND" };
     if (order.customerId !== data.customerId) return { error: "ORDER_CUSTOMER_MISMATCH" };
   }
@@ -178,12 +206,12 @@ export async function addMember(groupId, data) {
   return { member: serializeMember(member) };
 }
 
-export async function updateMember(groupId, memberId, data) {
-  const member = await prisma.umrahGroupMember.findUnique({ where: { id: memberId } });
+export async function updateMember(groupId, memberId, data, organizationId) {
+  const member = await prisma.umrahGroupMember.findFirst({ where: { id: memberId, group: { organizationId } } });
   if (!member || member.groupId !== groupId) return { error: "NOT_FOUND" };
 
   if ("orderId" in data && data.orderId) {
-    const order = await prisma.order.findUnique({ where: { id: data.orderId }, select: { id: true, customerId: true } });
+    const order = await prisma.order.findFirst({ where: { id: data.orderId, organizationId }, select: { id: true, customerId: true } });
     if (!order) return { error: "ORDER_NOT_FOUND" };
     if (order.customerId !== member.customerId) return { error: "ORDER_CUSTOMER_MISMATCH" };
   }
@@ -199,8 +227,8 @@ export async function updateMember(groupId, memberId, data) {
   return { member: serializeMember(updated) };
 }
 
-export async function removeMember(groupId, memberId) {
-  const member = await prisma.umrahGroupMember.findUnique({ where: { id: memberId } });
+export async function removeMember(groupId, memberId, organizationId) {
+  const member = await prisma.umrahGroupMember.findFirst({ where: { id: memberId, group: { organizationId } } });
   if (!member || member.groupId !== groupId) return null;
   await prisma.umrahGroupMember.delete({ where: { id: memberId } });
   return member;

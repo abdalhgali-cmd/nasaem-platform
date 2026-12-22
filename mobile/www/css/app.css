@@ -940,3 +940,9 @@ button:focus-visible, a:focus-visible, .ob-track:focus-visible { outline: 3px so
 .rate-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
 .rate-rows dt { font-size: 12px; color: #475467; }
 .rate-rows dd { margin: 2px 0 0; font-weight: 700; color: var(--navy); }
+
+/* Umrah group program: one line per event, in order. */
+.umrah-program { list-style: none; margin: 12px 0; padding: 0 14px 0 0; border-right: 2px solid var(--gold, #d6aa4b); display: grid; gap: 12px; }
+.umrah-program li { display: grid; gap: 2px; }
+.umrah-program time { font-size: 12px; color: #475467; }
+.umrah-tickets-btn { margin-top: 8px; }

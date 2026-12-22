@@ -310,9 +310,9 @@ describe("«رحلتي إلى الحرمين» — the full Umrah journey", () =
     assert.ok((await notificationTypes(id)).includes("UMRAH_ALL_VISAS_ISSUED"));
     assert.equal(journey.ticketBooking.available, true, "optional booking is offered after completion");
 
-    // The flight booking service switched off: not offered, and refused.
-    const flight = await prisma.service.findUnique({ where: { code: "SVC-FLIGHT" }, select: { id: true, active: true } });
-    await prisma.service.update({ where: { id: flight.id }, data: { active: false } });
+    // Both booking services switched off: not offered, and refused.
+    const bookable = await prisma.service.findMany({ where: { code: { in: ["SVC-FLIGHT", "SVC-FERRY"] } }, select: { id: true, active: true } });
+    await prisma.service.updateMany({ where: { id: { in: bookable.map((s) => s.id) } }, data: { active: false } });
     try {
       assert.equal((await journeyOf(customer, id)).ticketBooking.available, false, "phone tracking hides it");
       const viaAccount = (await account.get(`/api/customer/requests/${id}`)).body.data.progress.umrah.ticketBooking;
@@ -323,7 +323,7 @@ describe("«رحلتي إلى الحرمين» — the full Umrah journey", () =
       assert.equal(off.body.code, "BOOKING_SERVICE_UNAVAILABLE");
       assert.equal(await prisma.contactRequest.count({ where: { parentRequestId: id, linkKind: "UMRAH_TICKET" } }), 0);
     } finally {
-      await prisma.service.update({ where: { id: flight.id }, data: { active: flight.active } });
+      for (const s of bookable) await prisma.service.update({ where: { id: s.id }, data: { active: s.active } });
     }
     assert.equal((await journeyOf(customer, id)).ticketBooking.available, true, "offered again once the service is back");
     const tracked = (await customer.get("/api/tracking/requests")).body.data.find((r) => r.id === id);

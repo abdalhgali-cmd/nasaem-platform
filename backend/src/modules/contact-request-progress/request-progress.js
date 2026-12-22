@@ -35,7 +35,7 @@ export const SERVICE_KINDS = {
   },
   UMRAH: {
     label: "العمرة",
-    execution: "جارٍ إصدار التأشيرة",
+    execution: "في انتظار صدور التأشيرة",
     executionStep: "إصدار تأشيرة العمرة",
     deliveryStep: "تسليم التأشيرة",
   },

@@ -4,8 +4,9 @@
 
 - Plan, evidence, decisions and blockers: `docs/implementation/` (start with `MASTER_PROGRESS.md`). Stacked draft PRs on top of #231; no merge, deployment or live data.
 - TESTED LOCALLY, PR 1 (`feat/services-foundation-20261222`): #215 merged, #223's remaining guard ported, working calendar, change requests, duplicate passports refused. CI: see #233.
-- TESTED LOCALLY, PR 2 (`feat/services-pricing-invoices-20261222`): dated service prices, exchange rate at payment with customer confirmation, reconciliation of mismatched transfers, official invoices. Fixed: supplier cost and margin were visible to the customer in quotes made with the price calculator.
-- NEXT: PR 3, Umrah group schedules.
+- TESTED LOCALLY, PR 2 (#234): dated service prices, exchange rate at payment with customer confirmation, reconciliation of mismatched transfers, official invoices. Fixed: supplier cost and margin were visible to the customer in quotes made with the price calculator.
+- TESTED LOCALLY, PR 3 (`feat/umrah-group-schedules-20261222`): shared group program, «تحديث مواعيد الفوج», supplier confirmations, ferry/flight offer after a visa. Fixed: Umrah groups were visible to and editable by every agency.
+- NEXT: PR 4, Egypt circulation rules.
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 

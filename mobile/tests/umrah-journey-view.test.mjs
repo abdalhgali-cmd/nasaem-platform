@@ -14,7 +14,7 @@ function journey(overrides = {}) {
     packageKind: "AIR",
     packageLabel: "عمرة بالطيران",
     pilgrimCount: 2,
-    status: "جارٍ إصدار التأشيرة",
+    status: "في انتظار صدور التأشيرة",
     updatedAt: "2026-11-02T10:00:00.000Z",
     servicesIncluded: true,
     visasIssued: 1,
@@ -31,11 +31,11 @@ function journey(overrides = {}) {
 }
 
 test("optional tickets: only server-authorized actions are offered; an existing inquiry cannot be sent again", () => {
-  assert.doesNotMatch(umrahJourneyHtml(journey(), esc, icon), /umrahTicketsBtn/);
+  assert.doesNotMatch(umrahJourneyHtml(journey(), esc, icon), /umrah-tickets-btn/);
   assert.match(umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "SEA" } }), esc, icon), /طلب حجز تذاكر البحر/);
   const sent = umrahJourneyHtml(journey({ ticketBooking: { available: false, inquiryId: "inquiry-1", mode: "AIR" } }), esc, icon);
   assert.match(sent, /inquiry-1/);
-  assert.doesNotMatch(sent, /umrahTicketsBtn/);
+  assert.doesNotMatch(sent, /umrah-tickets-btn/);
 });
 
 test("the four sections: facts, seven stages, what happens now, the action", () => {
@@ -127,4 +127,22 @@ test("travel plan: shown for flight/sea (escaped), a placeholder until added, no
   assert.doesNotMatch(html, /فندق المدينة/, "empty rows are left out");
   assert.match(umrahJourneyHtml(journey({ travelPlan: null }), esc, icon), /ستضيف الوكالة تفاصيل الرحلة/);
   assert.doesNotMatch(umrahJourneyHtml(journey({ packageKind: "VISA_ONLY" }), esc, icon), /umrahTravelPlan/);
+});
+
+test("the group's program is shown in order, with the last change and a safe map link only", async () => {
+  const { groupProgramHtml } = await import("../www/js/umrah-journey-view.js");
+  const event = { kind: "GATHERING", title: "التجمع <x>", startsAt: "2027-01-10T05:00:00.000Z", place: "المطار", mapUrl: "javascript:alert(1)", notes: null };
+  const group = { name: "فوج", events: [event, { ...event, title: "العمرة", mapUrl: "https://maps.app.goo.gl/a" }], departureAt: "2027-01-10T08:00:00.000Z", returnAt: null, lastChange: { reason: "تأخر الناقل", postponed: true, previousDepartureAt: "2027-01-03T08:00:00.000Z" } };
+  const html = groupProgramHtml(group, esc);
+  assert.ok(html.indexOf("التجمع") < html.indexOf("العمرة"));
+  assert.match(html, /أُجّل موعد الفوج/);
+  assert.doesNotMatch(html, /javascript:|<x>/);
+  assert.match(html, /https:\/\/maps\.app\.goo\.gl\/a/);
+  assert.equal(groupProgramHtml(undefined, esc), "");
+});
+
+test("both ticket choices are offered when both services are open", () => {
+  const html = umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "AIR", modes: ["AIR", "SEA"] } }), esc, icon);
+  assert.match(html, /data-ticket-mode="AIR"/);
+  assert.match(html, /data-ticket-mode="SEA"/);
 });

@@ -11,6 +11,7 @@ import { VisaStateControl, type VisaStateValue } from "./visa-state-control";
 import { GuarantorsEditor, type CaseGuarantor } from "./guarantors-editor";
 import { VisaDetailsControl } from "./visa-details-control";
 import { TravelPlanEditor } from "./travel-plan-editor";
+import { GroupAssign, TravelerNote } from "./group-assign";
 import { CustomerMessagesPanel } from "./customer-messages-panel";
 import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrahRowSignal, type UmrahListRow } from "./umrah-model";
 
@@ -23,7 +24,7 @@ import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrah
 
 type Doc = { id: string; requirementId?: string | null; label: string; status: string; travelerId: string | null; supersededAt: string | null; classification?: string; reviewNote?: string | null };
 type SnapshotRequirement = { id: string; attachmentType?: string | null; name?: string; type?: string; scope?: string; required?: boolean };
-export type UmrahCase = Omit<UmrahListRow, "travelers"> & { documents: Doc[]; travelers: { id: string; fullName: string | null; passportNo?: string | null; guarantorId?: string | null; visaNumber?: string | null; visaIssuedAt?: string | null; visaState?: VisaStateValue | null; visaStateReason?: string | null; visaFollowUpAt?: string | null }[]; guarantors?: CaseGuarantor[]; executionStartedAt?: string | null; allowedActions?: string[]; requirementsSnapshot?: SnapshotRequirement[] | null };
+export type UmrahCase = Omit<UmrahListRow, "travelers"> & { documents: Doc[]; travelers: { id: string; fullName: string | null; passportNo?: string | null; guarantorId?: string | null; visaNumber?: string | null; staffNote?: string | null; visaIssuedAt?: string | null; visaState?: VisaStateValue | null; visaStateReason?: string | null; visaFollowUpAt?: string | null }[]; umrahGroupId?: string | null; guarantors?: CaseGuarantor[]; executionStartedAt?: string | null; allowedActions?: string[]; requirementsSnapshot?: SnapshotRequirement[] | null };
 export type CaseTabKey = "documents" | "workflow" | "travelers" | "activity" | "overview";
 
 function StatusChip({ status }: { status: string }) {
@@ -243,6 +244,7 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
                 {caseRow.status !== "CLOSED" && caseRow.allowedActions?.includes("SET_VISA_STATE") && canWork ? (
                   <VisaDetailsControl requestId={caseRow.id} travelerId={t.id} initial={{ visaNumber: t.visaNumber, visaIssuedAt: t.visaIssuedAt }} />
                 ) : null}
+                {canWork ? <TravelerNote requestId={caseRow.id} travelerId={t.id} name={t.fullName || "المعتمر"} initial={t.staffNote ?? ""} /> : null}
                 {docs.length ? (
                   <ul className="mt-2 space-y-1">{docs.map((d) => <li key={d.id} className="flex flex-wrap items-center gap-2 text-xs"><FileText className="size-3.5 text-muted-foreground" aria-hidden="true" /><a href={fileUrl(d.id)} target="_blank" rel="noopener" className="hover:underline">{d.label}</a><StatusChip status={d.status} /></li>)}</ul>
                 ) : <p className="mt-1 text-xs text-[var(--nh-warning-ink)]">لا مستندات مرفوعة لهذا المعتمر.</p>}
@@ -251,6 +253,12 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
           })}
         </ul>
       </Section>
+
+      {kind.kind === "AIR" || kind.kind === "SEA" ? (
+        <Section title="الفوج" icon={<Users className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-group-assign">
+          <GroupAssign requestId={caseRow.id} mode={kind.kind} initial={caseRow.umrahGroupId ?? null} readOnly={!canWork || caseRow.status === "CLOSED"} />
+        </Section>
+      ) : null}
 
       {kind.kind !== "VISA_ONLY" ? (
         <Section title="تفاصيل الرحلة" icon={<Plane className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-travel-plan">
