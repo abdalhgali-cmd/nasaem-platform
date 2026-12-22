@@ -245,7 +245,8 @@ test("a service changed to quote after loading clears the account price preview 
   await expect(panel).not.toContainText("تم تطبيق الكوبون بنجاح");
   await expect(panel.locator(`option[value="${ACCOUNT_HONEYMOON.id}"]`)).toHaveText(`${ACCOUNT_HONEYMOON.name} — السعر بعد مراجعة الطلب`);
   await panel.locator("form").evaluate(form => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(submitted).toEqual([{ serviceId: ACCOUNT_HONEYMOON.id, couponCode: "TEST20" }]);
+  // The confirmed price and the retry key go with the order (#217).
+  expect(submitted).toEqual([{ serviceId: ACCOUNT_HONEYMOON.id, couponCode: "TEST20", quantity: 1, acceptedTotal: 200, acceptedCurrency: "SAR", submissionKey: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
   expect(coupons).toEqual([{ code: "TEST20", serviceId: ACCOUNT_HONEYMOON.id, orderAmount: 200 }]);
 });
 
@@ -259,6 +260,7 @@ test("a fixed-price account service keeps its coupon and order flow", async ({ p
   await panel.getByRole("button", { name: "إرسال الطلب", exact: true }).click();
   await expect(panel).toContainText("تم إنشاء طلبك رقم ORD-ACCOUNT-FIXED بنجاح");
   await expect(panel.getByLabel("الخدمة", { exact: true })).toHaveValue("");
-  expect(submitted).toEqual([{ serviceId: ACCOUNT_HONEYMOON.id, couponCode: "TEST20" }]);
+  // The confirmed price and the retry key go with the order (#217).
+  expect(submitted).toEqual([{ serviceId: ACCOUNT_HONEYMOON.id, couponCode: "TEST20", quantity: 1, acceptedTotal: 200, acceptedCurrency: "SAR", submissionKey: expect.stringMatching(/^[0-9a-f-]{36}$/) }]);
   expect(coupons).toEqual([{ code: "TEST20", serviceId: ACCOUNT_HONEYMOON.id, orderAmount: 200 }]);
 });
