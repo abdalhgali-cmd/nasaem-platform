@@ -11,6 +11,8 @@ import { getPublicChecklist } from "../requirements/requirements.service.js";
 import { validateUmrahPassports } from "../requirements/umrah-passport.js";
 import { validateServiceIntakeProfile } from "../requirements/service-intake-profiles.js";
 import { isUmrahServiceCategory } from "../requirements/umrah-guarantor.js";
+import { openLinkedFlightInquiry } from "../egypt-clearance/linked-flight.service.js";
+import { resolveEgyptTicket } from "../egypt-clearance/egypt-ticket-option.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, resolveEgyptRoute } from "../egypt-clearance/egypt-clearance-variants.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
 import { attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors } from "../umrah/umrah-guarantors.js";
@@ -348,7 +350,7 @@ class DraftChanged extends Error {}
 // Everything runs in one transaction: either the request exists with all
 // its travelers and documents attached, or nothing changed and the
 // customer's draft is still intact to retry.
-export async function submitDraft(token, { submissionKey, message, acceptedTotal, acceptedCurrency, guarantorPhone, guarantors, extraContactName, extraContactPhone, preferredTravelDate, departureCity, arrivalAirport, entryPort } = {}, { customer = null } = {}) {
+export async function submitDraft(token, { submissionKey, message, acceptedTotal, acceptedCurrency, guarantorPhone, guarantors, extraContactName, extraContactPhone, preferredTravelDate, departureCity, arrivalAirport, entryPort, egyptTicketOption, egyptTravelDate } = {}, { customer = null } = {}) {
   const found = await findMutableDraft(token);
   if (found.error) return found;
 
@@ -403,6 +405,7 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   let answers = draft.answers;
   let egyptEntryMode = null;
   let egyptRoute = null;
+  let egyptTicket = null;
   let intakeCode = null;
   if (draft.visaTypeId) {
     const visaType = await prisma.visaType.findUnique({ where: { id: draft.visaTypeId }, select: { code: true, active: true, pricingMode: true, basePrice: true, currency: true } });
@@ -416,6 +419,9 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
     const route = resolveEgyptRoute(visaType?.code, { departureCity, arrivalAirport, entryPort });
     if (route.error) return route;
     egyptRoute = route.route;
+    egyptTicket = resolveEgyptTicket(egyptRoute, { egyptTicketOption, egyptTravelDate, departureCity, arrivalAirport, entryPort });
+    if (egyptTicket.error) return egyptTicket;
+    if (egyptTicket.withTicket) egyptRoute = egyptTicket.route;
   }
 
   // Umrah: the guarantor's phone and extra contact (same rule as POST /contact-requests).
@@ -506,7 +512,9 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
           ...(umrahTravel ? { umrahTravel } : {}),
           ...(umrahPackage ? { umrahPackage } : {}),
           ...(egyptRoute ? { egyptRoute } : {}),
+          ...(egyptTicket?.withTicket ? { egyptFlight: { choice: "REQUEST", updatedAt: new Date().toISOString() }, egyptTravel: egyptTicket.plan } : {}),
         },
+        ...(egyptTicket?.plan ? { travelEntryDate: new Date(`${egyptTicket.plan.entryDate}T00:00:00.000Z`) } : {}),
         requirementsSnapshot: requirementsSnapshot && requirementsSnapshot.length ? requirementsSnapshot : undefined,
         message: message || draft.notes || "طلب خدمة عبر نموذج الحجز الإلكتروني",
         travelers: namedTravelers.length
@@ -570,6 +578,10 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   if (!contactRequest) return { error: "ALREADY_SUBMITTED" };
 
   await announceNewContactRequest(contactRequest, { documentCount: draft.documents.length, customerId: contactRequest.customerId || null });
+
+  if (egyptTicket?.withTicket) {
+    await openLinkedFlightInquiry(contactRequest.id).catch((error) => console.error("[egypt-flight] inquiry not opened", error?.message));
+  }
 
   return { contactRequest };
 }

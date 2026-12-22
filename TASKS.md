@@ -6,7 +6,8 @@
 - TESTED LOCALLY, PR 1 (`feat/services-foundation-20261222`): #215 merged, #223's remaining guard ported, working calendar, change requests, duplicate passports refused. CI: see #233.
 - TESTED LOCALLY, PR 2 (#234): dated service prices, exchange rate at payment with customer confirmation, reconciliation of mismatched transfers, official invoices. Fixed: supplier cost and margin were visible to the customer in quotes made with the price calculator.
 - TESTED LOCALLY, PR 3 (`feat/umrah-group-schedules-20261222`): shared group program, «تحديث مواعيد الفوج», supplier confirmations, ferry/flight offer after a visa. Fixed: Umrah groups were visible to and editable by every agency.
-- NEXT: PR 4, Egypt circulation rules.
+- TESTED LOCALLY, PR 4 (`feat/egypt-circulation-rules-20261222`): validity terms and offers, approval with a flight or bus ticket, 72-hour rule, paid emergency circular by explicit choice, circular date change and reissue with the agency's approval.
+- NEXT: PR 5, country visas (Ethiopia, Uganda, South Sudan).
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 

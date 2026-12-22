@@ -1,6 +1,7 @@
 // What the agency can set a price for. Each service module adds its own codes
-// (definePriceCodes); nothing here carries an amount — a code without a price
-// row means «السعر بعد المراجعة» and its payment stays closed.
+// (definePriceCodes). A code without a price row means «السعر بعد المراجعة» and
+// its payment stays closed, except where the owner gave the amount in writing
+// (`fallback`): that one applies until finance sets another.
 //   variants: { KEY: label } when the same code has several prices
 //   byAge:    the price depends on the traveler's age
 //   terms:    zod schema of extra conditions kept with the price; termFields

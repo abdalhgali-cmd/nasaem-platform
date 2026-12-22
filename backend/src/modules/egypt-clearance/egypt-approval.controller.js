@@ -17,6 +17,7 @@ const queueSchema = z.object({
   from: dateOnly.optional(),
   to: dateOnly.optional(),
   search: z.string().trim().max(80).optional(),
+  route: z.string().trim().max(80).optional(),
   view: z.enum(["queue", "schedule"]).optional(),
   assignee: z.union([z.enum(["mine", "unassigned"]), z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)]).optional(),
   includeClosed: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
@@ -24,6 +25,7 @@ const queueSchema = z.object({
 
 const approvalSchema = z.object({
   issuedOn: dateOnly,
+  validUntil: dateOnly.optional().or(z.literal("").transform(() => undefined)),
   travelerIds: travelerIdsField,
   label: z.string().trim().min(2).max(120).optional(),
 });

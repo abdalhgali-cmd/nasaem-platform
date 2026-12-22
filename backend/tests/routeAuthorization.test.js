@@ -43,6 +43,8 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/services/public/packages",
   "GET /api/services/:serviceId/requirements/public",
   "GET /api/visa-types/:visaTypeId/requirements/public",
+  // Validity and payment notice shown on the Egypt form (egypt-terms.js).
+  "GET /api/egypt-terms/public",
   "GET /api/site-assets",
   "GET /api/site-assets/:key/file",
   "GET /api/flights/search",

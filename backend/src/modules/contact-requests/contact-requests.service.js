@@ -24,6 +24,7 @@ import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import { settleAddon } from "../service-addons/service-addons.service.js";
 import { reconcileBeforeConfirm } from "../payment-settlement/payment-reconciliation.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
 import { normalizePhone } from "../../utils/phone.js";
@@ -42,6 +43,7 @@ import { settlementBeingConfirmed } from "../payment-settlement/payment-settleme
 import { sanitizeQualitySignal } from "../egypt-clearance/document-quality.js";
 import { openLinkedFlightInquiry } from "../egypt-clearance/linked-flight.service.js";
 import { deliverPaymentReceipt } from "../customer-messages/customer-messages.service.js";
+import { resolveEgyptTicket } from "../egypt-clearance/egypt-ticket-option.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, isEgyptClearanceCode, resolveEgyptRoute, EGYPT_CLEARANCE_CODE, EGYPT_CLEARANCE_VARIANTS } from "../egypt-clearance/egypt-clearance-variants.js";
 import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
@@ -299,7 +301,11 @@ async function createContactRequestOnce(data, req, files) {
     if (route.error) return route;
     egyptRoute = route.route;
   }
-  const egyptFlight = egyptRoute && data.egyptFlightChoice ? { choice: data.egyptFlightChoice, updatedAt: new Date().toISOString() } : null;
+  const egyptTicket = resolveEgyptTicket(egyptRoute, data);
+  if (egyptTicket.error) return egyptTicket;
+  if (egyptTicket.withTicket) egyptRoute = egyptTicket.route;
+  const flightChoice = egyptTicket.withTicket ? "REQUEST" : data.egyptFlightChoice;
+  const egyptFlight = egyptRoute && flightChoice ? { choice: flightChoice, updatedAt: new Date().toISOString() } : null;
   const qualitySignals = files.map((_, index) => sanitizeQualitySignal(data.documentQuality?.[index]));
 
   // Fixed catalog price: recomputed here from the catalog and compared with
@@ -359,8 +365,10 @@ async function createContactRequestOnce(data, req, files) {
             ...(umrahPackage ? { umrahPackage } : {}),
             ...(egyptRoute ? { egyptRoute } : {}),
             ...(egyptFlight ? { egyptFlight } : {}),
+            ...(egyptTicket.plan ? { egyptTravel: egyptTicket.plan } : {}),
           }
         : undefined,
+    ...(egyptTicket.plan ? { travelEntryDate: new Date(`${egyptTicket.plan.entryDate}T00:00:00.000Z`) } : {}),
     requirementsSnapshot: requirementsSnapshot && requirementsSnapshot.length ? requirementsSnapshot : undefined,
     pricingMode: pricing.mode,
     pricingSnapshot: pricing.snapshot ?? undefined,
@@ -1200,6 +1208,8 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     // The paid receipt and its e-mail outbox row commit with the payment
     // itself (payment-receipts.service.js); PDF and e-mail follow after.
     const receipt = await createReceiptInTransaction(tx, contactRequest, { userId, paidAt: now, settlement: settlementBeingConfirmed(contactRequest) });
+    // A paid extra: written on its parent request, and closed.
+    const addon = await settleAddon(tx, contactRequest, { now, userId });
     const withoutReceipt = !hasCurrentReceipt(contactRequest);
     const newValue = {
       ...(receipt?.receiptNo ? { receiptNo: receipt.receiptNo } : {}),
@@ -1210,7 +1220,7 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
       ...(matches.ambiguous.length ? { referenceReview: { note: reviewNote.slice(0, 500), matches: matches.ambiguous.map((m) => ({ source: m.source, id: m.contactRequestId || m.paymentId })) } } : {}),
     };
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_CONFIRMED", entityId: contactRequestId, organizationId: contactRequest.organizationId, ...(Object.keys(newValue).length ? { newValue } : {}) });
-    return { updated, receipt };
+    return { updated, receipt, addon };
   });
   if (result.error || result.refusal || result.mismatch) return result;
   const { updated } = result;
@@ -1221,6 +1231,12 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
   // Release E: payment confirmation closes "check payment" and can open
   // "process application".
   await refreshCaseTasks(contactRequestId);
+  if (result.addon) {
+    await refreshCaseTasks(result.addon.parent.id);
+    await notifyRequestCustomer(result.addon.parent, { title: `تم سداد: ${result.addon.label}`, message: result.addon.message, type: "SERVICE_ADDON_PAID" });
+    await queueRequestWhatsApp(result.addon.parent.id, "ADDON_PAID", result.addon.message, { ref: updated.id });
+    return { contactRequest: await prisma.contactRequest.findUnique({ where: { id: updated.id } }) };
+  }
   await notifyRequestCustomer(updated, {
     title: "تم قبول الدفع",
     message: `تم قبول دفعك لطلبك (${describeRequest(updated)}). طلبك الآن بانتظار بدء التنفيذ، وسنخبرك عند بدئه.`,

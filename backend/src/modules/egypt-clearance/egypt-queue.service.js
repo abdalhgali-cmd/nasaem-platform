@@ -4,6 +4,11 @@
 import prisma from "../../config/database.js";
 import { evaluateReadiness } from "../contact-request-workflow/workflow-policy.js";
 import { EGYPT_CLEARANCE_CODE, EGYPT_CLEARANCE_VARIANTS } from "./egypt-clearance-variants.js";
+import { OPEN_CHANGE_STATUSES, changeView } from "../service-changes/service-changes.service.js";
+import { priceFor } from "../service-prices/service-prices.service.js";
+import { circularTiming } from "./egypt-circular-timing.js";
+import { emergencyView } from "./egypt-emergency.js";
+import { EMERGENCY_PRICE, approvalValidity, egyptTerms, egyptTermsSetting } from "./egypt-terms.js";
 import { alertSettings } from "./alert-settings.service.js";
 import { approvalIssuedOn, calendarDaysUntil, circularState, isApprovalIssued, linkedFlightInquiry, travelPreparation, travelTickets, REMINDER_DAYS_BEFORE } from "./egypt-approval-rules.js";
 
@@ -34,13 +39,20 @@ const QUEUE_LIMIT = 2000;
 const QUEUE_INCLUDE = {
   visaType: { select: { code: true, name: true } },
   travelers: { select: { id: true, fullName: true }, orderBy: { sortOrder: "asc" } },
-  deliverables: { where: { publishedAt: { not: null }, supersededAt: null }, select: { id: true, kind: true, publishedAt: true, supersededAt: true, travelerIds: true, issuedOn: true, label: true, version: true } },
+  deliverables: { where: { publishedAt: { not: null }, supersededAt: null }, select: { id: true, kind: true, publishedAt: true, supersededAt: true, travelerIds: true, issuedOn: true, validUntil: true, label: true, version: true } },
+  serviceChanges: { where: { status: { in: [...OPEN_CHANGE_STATUSES] } }, select: { id: true, kind: true, status: true, requested: true, original: true, createdAt: true } },
   documents: { where: { supersededAt: null }, select: { id: true, status: true, supersededAt: true, label: true, classification: true, qualitySignal: true, requirementId: true, travelerId: true } },
   linkedRequests: { select: { id: true, linkKind: true, status: true, paymentStatus: true, createdAt: true, deliverables: { where: { publishedAt: { not: null }, supersededAt: null }, select: { id: true, label: true, publishedAt: true, supersededAt: true } } } },
   customerMessages: { where: { kind: "PAYMENT_RECEIPT" }, select: { status: true, channel: true } },
   paymentReceipt: { select: { receiptNo: true, pdfStatus: true } },
   assignedUser: { select: { id: true, fullName: true } },
 };
+
+const DEFAULT_OPTIONS = { terms: egyptTermsSetting.defaults, price: null };
+async function staffOptions(organizationId) {
+  const [terms, price] = await Promise.all([egyptTerms(organizationId), priceFor(organizationId, EMERGENCY_PRICE)]);
+  return { terms, price };
+}
 
 export function egyptStage(request) {
   if (request.status === "CLOSED") return "CLOSED";
@@ -72,6 +84,7 @@ export function nextStaffAction(request, row) {
   if (request.paymentStatus === "UNDER_REVIEW") return "مراجعة إيصال الدفع وتأكيده";
   if (request.paymentStatus !== "CONFIRMED") return "بانتظار تحويل العميل";
   if (!row.approvalIssued) return row.documentsFlagged ? "تدقيق صور الجواز ثم إصدار الموافقة" : "إصدار الموافقة ورفع صورتها";
+  if (row.openChange) return `${row.openChange.label}: راجع الموعد المطلوب ${row.openChange.requested?.entryDate || ""}`.trim();
   if (row.circularStatus === "ISSUED") return row.overdue ? "تأكيد السفر وإغلاق الطلب" : "متابعة السفر";
   if (!row.preparationComplete) return `استكمال بيانات السفر: ${row.preparationMissing.join("، ")}`;
   return row.circularStatus === "PROCESSING" ? "رفع ملف التعميم" : "بدء تجهيز التعميم";
@@ -96,6 +109,9 @@ export const EGYPT_QUEUE_FILTERS = Object.freeze({
   UNASSIGNED: (row) => !row.assignedUser && row.status !== "CLOSED",
   HIGH_PRIORITY: (row) => row.priority === "HIGH" || row.priority === "URGENT",
   PAST_DUE: (row) => row.pastDue,
+  CHANGE_REQUESTED: (row) => Boolean(row.openChange),
+  UNDER_LEAD_TIME: (row) => row.circularTiming === "EMERGENCY" || row.circularTiming === "REVIEW",
+  EMERGENCY: (row) => ["PAID", "AWAITING_PAYMENT"].includes(row.emergency.state) && row.circularStatus !== "ISSUED",
 });
 
 const PRIORITY_RANK = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 };
@@ -108,7 +124,9 @@ export function entryPoint(preparation, route) {
   return null;
 }
 
-export function toQueueRow(request, now = new Date(), leadDays = REMINDER_DAYS_BEFORE) {
+export function toQueueRow(request, now = new Date(), leadDays = REMINDER_DAYS_BEFORE, options = DEFAULT_OPTIONS) {
+  const timing = circularTiming(request, options.terms, now);
+  const [change] = request.serviceChanges || [];
   const preparation = travelPreparation(request);
   const stage = egyptStage(request);
   const linked = linkedFlightInquiry(request);
@@ -134,6 +152,11 @@ export function toQueueRow(request, now = new Date(), leadDays = REMINDER_DAYS_B
     approvalIssued: isApprovalIssued(request),
     approvalIssuedOn: approvalIssuedOn(request),
     circularStatus: circularState(request).status,
+    circularTiming: timing.state,
+    hoursLeft: timing.hoursLeft === null ? null : Math.floor(timing.hoursLeft),
+    emergency: emergencyView(request, options, now),
+    validity: approvalValidity(request),
+    openChange: change ? changeView(change, { staff: true }) : null,
     travelDate: preparation.travelDate,
     preparationComplete: preparation.complete,
     preparationMissing: preparation.missing.map((m) => m.message),
@@ -151,8 +174,8 @@ export function toQueueRow(request, now = new Date(), leadDays = REMINDER_DAYS_B
   };
 }
 
-function withNextAction(request, now, leadDays) {
-  const row = toQueueRow(request, now, leadDays);
+function withNextAction(request, now, leadDays, options) {
+  const row = toQueueRow(request, now, leadDays, options);
   return { ...row, nextAction: nextStaffAction(request, row) };
 }
 
@@ -160,10 +183,11 @@ function withNextAction(request, now, leadDays) {
 // search (name, phone, reference), view "schedule" (by nearest travel date,
 // dateless last) or default (newest first). Closed requests only on demand.
 // assignee: "mine" (with `userId`), "unassigned" or a user id.
-export async function listEgyptQueue(organizationId, { stage, filter, entryMode, from, to, search, view, assignee, userId = null, includeClosed = false, now = new Date() } = {}) {
+export async function listEgyptQueue(organizationId, { stage, filter, entryMode, route, from, to, search, view, assignee, userId = null, includeClosed = false, now = new Date() } = {}) {
   const term = typeof search === "string" ? search.trim() : "";
   const { travelReminderDaysBefore: leadDays } = await alertSettings(undefined, organizationId);
   const assigneeWhere = assignee === "unassigned" ? { assignedUserId: null } : assignee === "mine" ? { assignedUserId: userId } : assignee ? { assignedUserId: assignee } : {};
+  const options = await staffOptions(organizationId);
   const requests = await prisma.contactRequest.findMany({
     where: {
       organizationId,
@@ -183,11 +207,12 @@ export async function listEgyptQueue(organizationId, { stage, filter, entryMode,
   });
   const truncated = requests.length > QUEUE_LIMIT;
   if (truncated) requests.length = QUEUE_LIMIT;
-  const all = requests.map((request) => withNextAction(request, now, leadDays));
+  const all = requests.map((request) => withNextAction(request, now, leadDays, options));
   let rows = all;
   if (stage) rows = rows.filter((row) => row.stage === stage);
   if (filter && EGYPT_QUEUE_FILTERS[filter]) rows = rows.filter(EGYPT_QUEUE_FILTERS[filter]);
   if (entryMode) rows = rows.filter((row) => row.entryMode === entryMode);
+  if (route) rows = rows.filter((row) => Object.values(row.route || {}).some((value) => String(value).includes(route)));
   if (view === "schedule") {
     // Nearest travel date first; same date: higher priority first.
     rows.sort((a, b) => {
@@ -210,7 +235,7 @@ export async function getEgyptWorkspace(contactRequestId, organizationId) {
     where: { id: contactRequestId, organizationId, visaType: { code: { in: EGYPT_CODES } } },
     include: {
       ...QUEUE_INCLUDE,
-      deliverables: { orderBy: [{ kind: "asc" }, { version: "desc" }], select: { id: true, kind: true, version: true, label: true, fileName: true, mimeType: true, issuedOn: true, publishedAt: true, supersededAt: true, travelerIds: true, createdAt: true } },
+      deliverables: { orderBy: [{ kind: "asc" }, { version: "desc" }], select: { id: true, kind: true, version: true, label: true, fileName: true, mimeType: true, issuedOn: true, validUntil: true, publishedAt: true, supersededAt: true, travelerIds: true, createdAt: true } },
       documents: { where: { supersededAt: null }, select: { id: true, label: true, status: true, supersededAt: true, qualitySignal: true, travelerId: true, requirementId: true, classification: true } },
       travelReminders: { orderBy: { createdAt: "desc" }, take: 20 },
       customerMessages: { where: { kind: "PAYMENT_RECEIPT" }, select: { id: true, status: true, channel: true, recipient: true, attempts: true, lastError: true, lastAttemptAt: true, nextAttemptAt: true } },
@@ -218,7 +243,8 @@ export async function getEgyptWorkspace(contactRequestId, organizationId) {
     },
   });
   if (!request) return null;
-  const row = withNextAction(request, new Date());
+  const { travelReminderDaysBefore: leadDays } = await alertSettings(undefined, organizationId);
+  const row = withNextAction(request, new Date(), leadDays, await staffOptions(organizationId));
   const typed = (kind) => request.deliverables.filter((d) => d.kind === kind);
   return {
     ...row,

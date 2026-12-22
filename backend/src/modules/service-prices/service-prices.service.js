@@ -25,8 +25,13 @@ export async function loadPrices(organizationId, codes, { db = prisma, at = new 
   return db.servicePrice.findMany({ where: { organizationId, code: { in: [].concat(codes) }, validFrom: { lte: at }, OR: [{ validTo: null }, { validTo: { gt: at } }] } });
 }
 
+export function fallbackPrice(code) {
+  const fallback = priceCode(code)?.fallback;
+  return fallback ? { ...fallback, code, variant: "", kind: "PRICE", label: null, terms: null, validTo: null, fallback: true } : null;
+}
+
 export async function priceFor(organizationId, code, options = {}) {
-  return pickPrice((await loadPrices(organizationId, code, options)), options);
+  return pickPrice(await loadPrices(organizationId, code, options), options) || fallbackPrice(code);
 }
 
 /** What a customer may see of a price row: never the cost. */

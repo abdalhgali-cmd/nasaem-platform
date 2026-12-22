@@ -65,12 +65,66 @@ export function egyptFiles(request) {
   return files;
 }
 
+const monthsText = (count) => (count === 1 ? "شهر واحد" : count === 2 ? "شهران" : `${count} أشهر`);
+
+export function validityText(validity) {
+  if (!validity) return "";
+  if (!validity.endsOn) return `صلاحية الموافقة ${monthsText(validity.months)} من تاريخ إصدارها.`;
+  if (validity.expired) return `انتهت صلاحية الموافقة في ${validity.endsOn}.`;
+  return `الموافقة صالحة حتى ${validity.endsOn}.${validity.travelAfterExpiry ? " تاريخ سفرك بعد انتهاء الصلاحية؛ تواصل مع الوكالة." : ""}`;
+}
+
+// The paid emergency circular: shown only when the server offers it, with its
+// price, and never preselected.
+export function egyptEmergencyHtml(emergency, esc) {
+  if (!emergency || emergency.state === "NONE") return "";
+  const { state, price } = emergency;
+  const texts = {
+    REVIEW_REQUESTED: "وصل طلبك إلى الوكالة وسيراجعه موظف. لا رسوم عليك الآن.",
+    AWAITING_PAYMENT: "اخترت التعميم الطارئ. أكمل سداده من طلب «التعميم الطارئ لمصر» في طلباتي؛ يبدأ العمل بعد تأكيد السداد.",
+    PAID: "تأكد سداد التعميم الطارئ والعمل عليه جارٍ بأولوية.",
+  };
+  return `
+    <div class="egypt-todo egypt-emergency" id="egyptEmergency" data-state="${esc(state)}">
+      <b>بقي أقل من ${esc(emergency.standardHours)} ساعة على سفرك</b>
+      ${state === "AVAILABLE" && price ? `
+        <p>يمكنك اختيار التعميم الطارئ: نستهدف إصداره خلال ${esc(emergency.targetHours)} ساعة من تأكيد السداد، ولا نضمن موعد الإصدار لأنه بيد الجهة المختصة.</p>
+        <p>الرسوم الإضافية: <bdi>${esc(price.perTraveler)} ${esc(price.currency)}</bdi> × ${esc(price.travelers)} = <b><bdi>${esc(price.total)} ${esc(price.currency)}</bdi></b></p>
+        <label class="confirm-check"><input type="checkbox" id="egyptEmergencyAgree"> <span>أوافق على الرسوم الإضافية، وأعلم أن المدة مستهدفة وليست مضمونة.</span></label>
+        <button type="button" class="primary" id="egyptEmergencyBtn" disabled>اختيار التعميم الطارئ</button>` : ""}
+      ${state === "NEEDS_REVIEW" ? `
+        <p>الوقت قصير جدًا؛ يراجع موظف إمكانية التعميم قبل أي رسوم.</p>
+        <button type="button" class="primary" id="egyptReviewBtn">اطلب مراجعة الوكالة</button>` : ""}
+      ${texts[state] ? `<p>${esc(texts[state])}</p>` : ""}
+    </div>`;
+}
+
+// «تغيير موعد التعميم» / «طلب إعادة التعميم» and where earlier ones stand.
+export function egyptChangesHtml(egypt, esc) {
+  const changes = egypt.changes || [];
+  const available = egypt.circularChange;
+  if (!changes.length && !available) return "";
+  return `
+    <div class="egypt-changes" id="egyptChanges">
+      ${changes.slice(0, 3).map((change) => `
+        <div class="info-note" data-change-status="${esc(change.status)}">
+          <b>${esc(change.label)}</b>
+          <p>${esc(change.statusText)}${change.status === "REJECTED" && change.reviewNote ? ` — ${esc(change.reviewNote)}` : ""}</p>
+          <p class="field-hint">${change.original?.entryDate ? `من <bdi>${esc(change.original.entryDate)}</bdi> ` : ""}إلى <bdi>${esc(change.requested?.entryDate || "")}</bdi></p>
+          ${change.canCancel ? `<button type="button" class="secondary" data-cancel-change="${esc(change.id)}">إلغاء طلب التغيير</button>` : ""}
+        </div>`).join("")}
+      ${available ? `<button type="button" class="secondary" id="egyptChangeBtn">${esc(available.label)}</button>` : ""}
+    </div>`;
+}
+
 export function egyptFilesHtml(request, esc, icon) {
   const files = egyptFiles(request);
   const egypt = request.egypt;
   const notes = [];
   if (egypt.approval?.issued) notes.push(`<p class="egypt-status egypt-status-done" id="egyptApprovalIssued">${icon("check-circle", { size: 16 })} تم إصدار الموافقة الأمنية${egypt.approval.issuedOn ? ` <small dir="ltr">${esc(egypt.approval.issuedOn)}</small>` : ""}</p>`);
   if (egypt.circular?.status === "ISSUED") notes.push(`<p class="egypt-status egypt-status-done" id="egyptCircularIssued">${icon("check-circle", { size: 16 })} تم إصدار التعميم</p>`);
+  const validity = validityText(egypt.validity);
+  if (validity) notes.push(`<p class="field-hint" id="egyptValidity">${esc(validity)}</p>`);
   if (egypt.receipt?.status && !egypt.receipt.available) notes.push('<p class="field-hint">إيصال السداد قيد الإنشاء.</p>');
   if (!files.length && !notes.length) return "";
   return `
@@ -102,11 +156,13 @@ export function egyptPrepHtml(request, esc, { canEditPlan = false, canChooseFlig
       ${!air && egypt.route?.entryPort ? `<p>منفذ الدخول: <b>${esc(egypt.route.entryPort)}</b></p>` : ""}
       ${todo.length
         ? `<div class="egypt-todo" role="status"><b>مطلوب منك</b><ul>${todo.map((item) => `<li>${esc(item)}</li>`).join("")}</ul></div>`
-        : `<p class="egypt-status egypt-status-done">بيانات السفر مكتملة؛ تجهّز الوكالة التعميم.</p>`}
-      ${canEditPlan ? `<button type="button" class="primary" id="egyptTravelBtn">${travel.travelDate ? "تعديل بيانات السفر" : "إضافة بيانات السفر"}</button>` : !travel.customerCanEdit && travel.travelDate ? '<p class="field-hint">صدر التعميم بهذه البيانات؛ لتعديلها تواصل مع الوكالة.</p>' : ""}
-      ${air ? `
+        : `<p class="egypt-status egypt-status-done">بيانات السفر مكتملة؛ ${egypt.circular?.status === "ISSUED" ? "صدر التعميم بها." : "تجهّز الوكالة التعميم."}</p>`}
+      ${canEditPlan ? `<button type="button" class="primary" id="egyptTravelBtn">${travel.travelDate ? "تعديل بيانات السفر" : "إضافة بيانات السفر"}</button>` : !travel.customerCanEdit && travel.travelDate && !egypt.circularChange && !egypt.changes?.length ? '<p class="field-hint">صدر التعميم بهذه البيانات؛ لتعديلها تواصل مع الوكالة.</p>' : ""}
+      ${egyptEmergencyHtml(egypt.emergency, esc)}
+      ${egyptChangesHtml(egypt, esc)}
+      ${air || canChooseFlight || egypt.flight?.choice === "REQUEST" ? `
         <div class="egypt-flight" id="egyptFlight">
-          <p><b>هل ترغب في حجز تذكرة الطيران عبر نسائم الحرمين؟</b></p>
+          <p><b>هل ترغب في حجز تذكرة ${air ? "الطيران" : "الباص"} عبر نسائم الحرمين؟</b></p>
           ${egypt.flight?.choice ? `<p class="field-hint" id="egyptFlightChoice">${esc(FLIGHT_AR[egypt.flight.choice] || "")}</p>` : ""}
           ${canChooseFlight ? `
             <div class="chip-row">

@@ -30,7 +30,7 @@ import {
 
 const control = "h-11 w-full rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring";
 // Alert counts shown above the table; each one applies its server filter.
-const ALERT_FILTERS = ["PAST_DUE", "URGENT", "WITHIN_3_DAYS", "UNASSIGNED"] as const;
+const ALERT_FILTERS = ["PAST_DUE", "URGENT", "CHANGE_REQUESTED", "EMERGENCY", "UNDER_LEAD_TIME", "WITHIN_3_DAYS", "UNASSIGNED"] as const;
 
 export function egyptCaseHref(id: string) {
   return `/admin/cases?requestId=${encodeURIComponent(id)}&tab=egypt`;
@@ -105,6 +105,8 @@ function QueueTable({ rows }: { rows: EgyptQueueRow[] }) {
             <span className="break-words font-bold text-foreground">{row.name}</span>
             <span className="text-xs text-muted-foreground"><span dir="ltr">{row.phone}</span> · <span dir="ltr">{shortRef(row.id)}</span> · {row.travelerCount} مسافر</span>
             <Signal row={row} />
+            {row.openChange ? <span className="w-fit rounded-md bg-[var(--nh-warning-soft)] px-2 text-xs font-bold text-[var(--nh-warning-ink)]" data-egypt-flag="change">{row.openChange.label}</span> : null}
+            {row.emergency && row.emergency.state === "PAID" ? <span className="w-fit rounded-md bg-[var(--nh-danger-soft)] px-2 text-xs font-bold text-[var(--nh-danger-ink)]" data-egypt-flag="emergency">تعميم طارئ مدفوع</span> : null}
           </span>
           <span role="cell" className="flex items-center justify-between gap-2 lg:block"><span className="text-xs text-muted-foreground lg:hidden">تاريخ السفر</span><TravelDate row={row} /></span>
           <span role="cell" className="flex items-center justify-between gap-2 lg:flex-col lg:items-start lg:justify-start lg:gap-0">
@@ -254,6 +256,9 @@ export function EgyptQueue() {
           </label>
           <label className="text-xs font-bold text-muted-foreground">طريقة الدخول
             <select aria-label="طريقة الدخول" value={filters.entryMode} onChange={set("entryMode")} className={cx(control, "mt-1")}><option value="">الكل</option><option value="AIR">جوي</option><option value="BORDER">بري</option></select>
+          </label>
+          <label className="text-xs font-bold text-muted-foreground">خط السير
+            <input aria-label="خط السير" value={filters.route} onChange={set("route")} maxLength={80} placeholder="مدينة أو مطار أو منفذ" className={cx(control, "mt-1 font-normal")} />
           </label>
           <label className="text-xs font-bold text-muted-foreground">السفر من
             <input aria-label="السفر من" type="date" value={filters.from} onChange={set("from")} className={cx(control, "mt-1")} />

@@ -1,6 +1,7 @@
 import servicePriceRoutes from "../modules/service-prices/service-prices.routes.js";
 import workingCalendarRoutes from "../modules/working-calendar/working-calendar.settings.js";
 import serviceChangeRoutes from "../modules/service-changes/service-changes.routes.js";
+import egyptTermsRoutes from "../modules/egypt-clearance/egypt-terms.js";
 import { Router } from "express";
 
 import prisma from "../config/database.js";
@@ -90,6 +91,7 @@ router.use("/staff-departments", staffDepartmentRoutes);
 router.use("/service-prices", servicePriceRoutes);
 router.use("/working-calendar", workingCalendarRoutes);
 router.use("/service-changes", serviceChangeRoutes);
+router.use("/egypt-terms", egyptTermsRoutes);
 router.use("/finance", financeRoutes);
 router.use("/homepage", homepageRoutes);
 router.use("/theme", themeRoutes);

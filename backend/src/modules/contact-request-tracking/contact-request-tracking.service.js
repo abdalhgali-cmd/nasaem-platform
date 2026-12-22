@@ -18,7 +18,7 @@ import path from "path";
 import { notifyAdmins, refreshCaseTasks } from "../contact-requests/contact-requests.service.js";
 import { ACTIONS, allowedActions, checkAction, paymentLockReasons, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
-import { egyptOverview, isApprovalIssued } from "../egypt-clearance/egypt-approval-rules.js";
+import { isApprovalIssued } from "../egypt-clearance/egypt-approval-rules.js";
 import { CUSTOMER_GROUP_SELECT } from "../umrah-groups/umrah-group-schedule.js";
 import { publicPrice } from "../payment-settlement/public-price.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
@@ -29,6 +29,7 @@ import { buildCustomerChecklist, buildCustomerNextActions } from "./customer-che
 const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
+import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 
 // Sends a one-time tracking code over WhatsApp, the only channel that proves
@@ -175,7 +176,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
   }
 
   // Whether an optional Umrah ticket booking can be offered now.
-  return (await withUmrahTicketServices(requests)).map((request) => {
+  return (await withEgyptOptions(await withUmrahTicketServices(requests))).map((request) => {
     const selectedOffer = request.offers.find((offer) => offer.id === request.selectedOfferId);
     const paymentCurrency = request.invoice?.currency || selectedOffer?.currency || null;
     const checklist = buildCustomerChecklist(request);
@@ -200,7 +201,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
     }
 
     // Who recorded execution and their note are staff-only.
-    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, ...customerRequest } = request;
+    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, ...customerRequest } = request;
 
     return {
       ...customerRequest,
@@ -230,7 +231,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       officialInvoice: paymentReceipt ? { number: paymentReceipt.receiptNo, ready: paymentReceipt.pdfStatus === "READY" } : null,
       paymentRate: settlementByRequest.get(request.id)?.rate || null,
       // Egypt security approval: its own timeline and typed files.
-      egypt: egyptOverview(request, { receipt: paymentReceipt }),
+      egypt: egyptCustomerView(request, { receipt: paymentReceipt }),
       paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason
         ? { reason: request.paymentRejectionReason, at: request.paymentRejectedAt }
         : null,

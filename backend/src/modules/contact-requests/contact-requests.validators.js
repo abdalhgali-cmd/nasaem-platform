@@ -70,6 +70,10 @@ export const createContactRequestSchema = z.object({
   // (a linked booking inquiry is opened; never a fare or a booking), already
   // booked it, or decides later.
   egyptFlightChoice: z.enum(["REQUEST", "BOOKED", "LATER"]).optional().or(z.literal("")),
+  // Egypt variants: the approval alone, or with a ticket (air: flight, over
+  // land: bus). With a ticket the trip itself is required.
+  egyptTicketOption: z.enum(["APPROVAL_ONLY", "WITH_TICKET"]).optional().or(z.literal("")),
+  egyptTravelDate: z.string().trim().max(20).optional().or(z.literal("")),
   // Parallel to `documents`: image-quality hints measured on the device
   // (egypt-clearance/document-quality.js sanitizes them). Hints only.
   documentQuality: z.preprocess(parseIfJsonString, z.array(z.any()).max(40).optional()),

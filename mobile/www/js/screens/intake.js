@@ -15,7 +15,7 @@ import { loadCatalog, loadPackages } from "../catalog.js";
 import { findFreshPricedItem, assessLiveFixedPrice } from "../live-price-check.js";
 import { MAX_PILGRIMS_PER_GUARANTOR, emptyGuarantor, guarantorOf, guarantorsPayload, pilgrimCounts, removeGuarantorFiles, travelersAfterGuarantorRemoval, validateGuarantors } from "../umrah-guarantors.js";
 import { isUmrahPackage, umrahNeedsGuarantor, umrahTravelDateRequired, validateUmrahContacts, validateUmrahTravelDate, UMRAH_TRAVEL_DATE_NOTE } from "../umrah-view.js";
-import { EGYPT_AIR_ROUTE_DEFAULTS, egyptVariantEntryMode, validateEgyptRoute } from "../egypt-view.js";
+import { EGYPT_AIR_ROUTE_DEFAULTS, egyptTicketWanted, egyptVariantEntryMode, validateEgyptRoute, validateEgyptTicket } from "../egypt-view.js";
 import { selectOptions } from "../egypt-view.js";
 import { QUALITY_MESSAGES, analyzePassportFile } from "../passport-quality.js";
 
@@ -181,6 +181,10 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       arrivalAirport: EGYPT_AIR_ROUTE_DEFAULTS.arrivalAirport,
       entryPort: "",
       flightChoice: "",
+      // Egypt «موافقة + تذكرة»: the trip (backend egypt-ticket-option.js).
+      ticketDate: "",
+      busTicket: false,
+      busCity: "",
     },
   };
   const draft = readDraft(storageKey);
@@ -279,8 +283,12 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       state.values.departureCity = read("departureCity").trim();
       state.values.arrivalAirport = read("arrivalAirport").trim();
       state.values.flightChoice = stepBody.querySelector('[name="flightChoice"]:checked')?.value || "";
+      state.values.ticketDate = read("ticketDate").trim();
     } else if (egyptMode === "BORDER") {
       state.values.entryPort = read("entryPort").trim();
+      state.values.busTicket = Boolean(stepBody.querySelector('[name="busTicket"]')?.checked);
+      state.values.busCity = read("busCity").trim();
+      state.values.ticketDate = read("ticketDate").trim();
     }
     if (egyptMode && stepBody.querySelector('[name="email"]')) state.values.email = read("email").trim();
     state.values.travelers = state.values.travelers.map((traveler, index) => ({
@@ -446,11 +454,17 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
             <label class="choice-row"><input type="radio" name="flightChoice" value="BOOKED" ${v.flightChoice === "BOOKED" ? "checked" : ""}> <span>حجزت تذكرتي بالفعل</span></label>
             <label class="choice-row"><input type="radio" name="flightChoice" value="LATER" ${v.flightChoice === "LATER" ? "checked" : ""}> <span>لاحقًا</span></label>
           </fieldset>
+          <label class="field" data-ticket-date ${v.flightChoice === "REQUEST" ? "" : "hidden"}><span>تاريخ السفر *</span><input name="ticketDate" type="date" min="${new Date().toISOString().slice(0, 10)}" value="${esc(v.ticketDate || "")}"></label>
           <p class="field-hint">الموافقة الأمنية لا تتطلب شراء التذكرة من نسائم.</p>
         </section>` : egyptMode === "BORDER" ? `
         <section class="form-section" id="egyptRouteSection">
           <h3>خط السير</h3>
           <label class="field"><span>منفذ الدخول *</span><input name="entryPort" maxlength="80" value="${esc(v.entryPort || "")}" placeholder="اسم المنفذ البري"></label>
+          <label class="confirm-check"><input type="checkbox" name="busTicket" ${v.busTicket ? "checked" : ""}> <span>أريد أيضًا تذكرة باص عبر نسائم <small>(تتواصل معك الوكالة بالسعر)</small></span></label>
+          <div data-ticket-date ${v.busTicket ? "" : "hidden"}>
+            <label class="field"><span>مدينة المغادرة *</span><input name="busCity" maxlength="80" value="${esc(v.busCity || "")}"></label>
+            <label class="field"><span>تاريخ السفر *</span><input name="ticketDate" type="date" min="${new Date().toISOString().slice(0, 10)}" value="${esc(v.ticketDate || "")}"></label>
+          </div>
         </section>` : ""}
       ${needsGuarantor || shared.length ? `
         <section class="form-section" id="${needsGuarantor ? "umrahContactsSection" : "sharedDocsSection"}">
@@ -693,7 +707,12 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
     }
     if (input.id === "confirmTotal") return;
     if (input.matches?.("[data-guarantor-select]")) { syncData(); renderForm(); return; }
-    if (input.name === "flightChoice") { syncData(); return; }
+    if (input.name === "flightChoice" || input.name === "busTicket") {
+      syncData();
+      const trip = stepBody.querySelector("[data-ticket-date]");
+      if (trip) trip.hidden = !egyptTicketWanted(egyptMode, state.values);
+      return;
+    }
     syncData();
     // An answer can reveal or hide another question (conditional requirements).
     if (visibleSignature() !== stepBody.dataset.visible) {
@@ -770,6 +789,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       ...Object.values(validateTravelers(state.values.travelers)),
       ...(egyptMode ? validateEgyptTravelers(state.values.travelers).map(p => p.message) : []),
       ...validateEgyptRoute(egyptMode, state.values),
+      ...validateEgyptTicket(egyptMode, state.values),
       ...(egyptMode && state.values.email && !EMAIL_PATTERN.test(state.values.email) ? ["البريد الإلكتروني غير صالح؛ صحّحه أو اتركه فارغًا."] : []),
       ...validateSlots(slots(), state.files).map((problem) => problem.message),
       ...(needsGuarantor ? validateUmrahContacts(state.values) : []),
@@ -837,6 +857,12 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       if (v.flightChoice) payload.set("egyptFlightChoice", v.flightChoice);
     } else if (egyptMode === "BORDER") {
       payload.set("entryPort", v.entryPort);
+    }
+    if (egyptMode) {
+      const wanted = egyptTicketWanted(egyptMode, v);
+      payload.set("egyptTicketOption", wanted ? "WITH_TICKET" : "APPROVAL_ONLY");
+      if (wanted) payload.set("egyptTravelDate", v.ticketDate);
+      if (wanted && egyptMode === "BORDER") payload.set("departureCity", v.busCity);
     }
     payload.set("service", item.name);
     if (item.id) payload.set(item.isVisaType ? "visaTypeId" : "serviceId", item.id);

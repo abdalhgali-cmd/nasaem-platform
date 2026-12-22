@@ -9,6 +9,7 @@ import { requireCustomerAuth } from "../customer-auth/customer-auth.middleware.j
 import { requireFeatureEnabled } from "../feature-flags/feature-flags.middleware.js";
 import { uploadContactRequestDocument } from "../../middleware/upload.middleware.js";
 import { getOverview, getOrders, getOrder, getRequests, getRequest, uploadRequestDocument, downloadRequestDeliverable, getNotifications, readNotification, getDocuments, getCoupons, storeSelfOrder } from "./customer-portal.controller.js";
+import { emergencyHandler } from "../egypt-clearance/egypt-emergency.js";
 import { downloadAccountReceipt, postAccountFlightChoice } from "../egypt-clearance/egypt-customer.controller.js";
 
 const router = Router();
@@ -29,6 +30,7 @@ router.post("/requests/:id/documents", requireFeatureEnabled("CUSTOMER_UPLOAD"),
 router.get("/requests/:id/deliverables/:deliverableId/file", downloadRequestDeliverable);
 router.get("/requests/:id/payment-receipt/file", downloadAccountReceipt);
 router.post("/requests/:id/egypt/flight", postAccountFlightChoice);
+router.post("/requests/:id/egypt/emergency", emergencyHandler((req) => ({ customerId: req.customer.id })));
 router.post("/requests/:id/umrah/tickets", postAccountUmrahTickets);
 router.post("/requests/:id/payment-rate", confirmRateHandler("customer"));
 const changes = changeHandlers("customer");

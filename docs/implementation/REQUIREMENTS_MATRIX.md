@@ -9,7 +9,7 @@
 | CORE-01 | فتح كل خدمات الوكالة في الموقع والتطبيق (#215) | TESTED | دمج #215 | `20261211120000_travel_package_intake_profiles` | — | السلسلة الكاملة | — |
 | CORE-02 | منع شراء خدمة تغيّر سعرها أو أُوقفت أثناء الدفع (BE-01، ‏#217، ‏#223) | TESTED | `customer-portal.service.js` | — | `POST /api/customer/orders` | `customerOrderPricingMode`، `customerOrderFeatureFlags` | — |
 | CORE-03 | أيام العمل والعطل ومدة الإنجاز المستهدفة | TESTED | `working-calendar/`، `working-calendar-manager.tsx` | `Setting` | `GET/PUT /api/working-calendar` | `serviceFoundation`، `service-program-calendar` | — |
-| CORE-04 | طلب تغيير لا يُنفَّذ إلا بموافقة موظف، مع حفظ القيمتين | TESTED (الخادم) | `service-changes/` | `ServiceChangeRequest` | `…/requests/:id/changes`، `/api/service-changes` | `serviceFoundation` | الشاشات مع أول خدمة تستعمله (PR 4) |
+| CORE-04 | طلب تغيير لا يُنفَّذ إلا بموافقة موظف، مع حفظ القيمتين | TESTED | `service-changes/`، `case-changes.tsx` | `ServiceChangeRequest` | `…/requests/:id/changes`، `/api/service-changes` | `serviceFoundation` | — |
 | CORE-05 | منع تكرار المسافر داخل الطلب | TESTED | `contact-requests.service.js` | — | `POST /api/contact-requests` | `serviceFoundation` | — |
 
 ## الأسعار والدفع والفواتير (PR 2)
@@ -47,3 +47,19 @@ Migration: `20261222170000_umrah_group_schedules`. الاختبارات: `umrahG
 | S01-07 | «تحديث مواعيد الفوج»: مواعيد فقط، حفظ السابق، إبلاغ الجميع، بلا رسوم | TESTED | نفسها | إرسال واتساب: B-05 |
 | S01-08 | تأكيد المورد منفصل، ويُطلب من جديد بعد أي تغيير | TESTED | نفسها | — |
 | S01-09 | عزل الأفواج بين الوكالات | TESTED | `umrah-groups.service.js` | لم يكن موجوداً |
+
+## الموافقة الأمنية لمصر (S02، ‏PR 4)
+
+Migration: `20261222200000_egypt_approval_valid_until`. الاختبارات: `egyptCirculationRules`، `egypt-circulation.test.mjs`، `service-program-egypt-circulation.spec.ts`.
+
+| المعرّف | المتطلب | الحالة | أين | ملاحظة |
+|---|---|---|---|---|
+| S02-01 | موافقة فقط بلا تاريخ، أو مع تذكرة طيران (جوي) أو باص (بري) ببيانات الرحلة | TESTED | `egypt-ticket-option.js`، النموذجان | السعر بعرض من الوكالة |
+| S02-02 | عدة مسافرين في الطلب، وموافقة جماعية بملف واحد | TESTED | موجود، وأُضيف للموقع | إضافة المسافرين في الموقع: تحقق أنواع فقط، بلا اختبار متصفح |
+| S02-03 | الصلاحية 3 أشهر، وعروض بمدة أخرى، والمدفوع يبقى على ما اشتراه، والبداية من تاريخ الإصدار | TESTED | `egypt-terms.js`، إعدادات الموقع | — |
+| S02-04 | بيانات السفر من صفحة المتابعة | TESTED (الخادم والتطبيق) | `egypt-circulation.tsx` | كان الموقع يحيل العميل إلى واتساب |
+| S02-05 | قاعدة 72 ساعة | TESTED | `egypt-circular-timing.js` | تُحسب من وقت التقديم |
+| S02-06 | الطارئ: 100 دولار للمسافر، باختيار صريح وبعد عرض السعر، والأقصر يذهب للموظف بلا رسوم | TESTED | `egypt-emergency.js`، `service-addons/` | سداد مستقل بفاتورته |
+| S02-07 | «تغيير موعد التعميم» و«طلب إعادة التعميم» بموافقة موظف، مجاناً، مع حفظ السابق | TESTED | `egypt-circular-change.js` | — |
+| S02-08 | لوحة مرتبة زمنياً بفلاتر التاريخ وخط السير والطريقة والحالة | TESTED | `egypt-queue.service.js`، `/admin/egypt` | أُضيف: طلبات التغيير، أقل من المدة، الطارئ |
+| S02-09 | الرسوم غير قابلة للاسترداد: تنبيه قصير فقط | TESTED | `egypt-terms.js` | — |
