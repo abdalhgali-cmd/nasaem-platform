@@ -1,3 +1,4 @@
+import { changeHandlers } from "../service-changes/service-changes.controller.js";
 import { Router } from "express";
 import { postTrackedUmrahTickets } from "../umrah/umrah-ticket-booking.js";
 import rateLimit from "express-rate-limit";
@@ -64,6 +65,10 @@ router.get("/requests/:id/deliverables/:deliverableId/file", requireTrackingAuth
 router.post("/requests/:id/egypt/flight", requireTrackingAuth, postMyFlightChoice);
 router.post("/requests/:id/umrah/tickets", requireTrackingAuth, postTrackedUmrahTickets);
 router.get("/requests/:id/payment-receipt/file", requireTrackingAuth, downloadMyReceipt);
+const changes = changeHandlers("tracking");
+router.get("/requests/:id/changes", requireTrackingAuth, changes.list);
+router.post("/requests/:id/changes", requireTrackingAuth, changes.submit);
+router.post("/requests/:id/changes/:changeId/cancel", requireTrackingAuth, changes.cancel);
 router.post("/logout", requireTrackingAuth, logout);
 
 export default router;

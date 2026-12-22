@@ -1,3 +1,4 @@
+import { changeHandlers } from "../service-changes/service-changes.controller.js";
 import { Router } from "express";
 import { postAccountUmrahTickets } from "../umrah/umrah-ticket-booking.js";
 import { postGuarantorExtraction, putCustomerGuarantors } from "../umrah/umrah-guarantors.controller.js";
@@ -26,6 +27,10 @@ router.get("/requests/:id/deliverables/:deliverableId/file", downloadRequestDeli
 router.get("/requests/:id/payment-receipt/file", downloadAccountReceipt);
 router.post("/requests/:id/egypt/flight", postAccountFlightChoice);
 router.post("/requests/:id/umrah/tickets", postAccountUmrahTickets);
+const changes = changeHandlers("customer");
+router.get("/requests/:id/changes", changes.list);
+router.post("/requests/:id/changes", changes.submit);
+router.post("/requests/:id/changes/:changeId/cancel", changes.cancel);
 router.put("/requests/:id/umrah/guarantors", putCustomerGuarantors);
 router.post("/requests/:id/umrah/guarantors/:guarantorId/extract", postGuarantorExtraction);
 router.get("/notifications", getNotifications);

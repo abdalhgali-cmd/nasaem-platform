@@ -1,0 +1,19 @@
+# تنفيذ الخدمات الثماني — سجل التقدم
+
+الحالات: `NOT_STARTED` · `PARTIAL` · `IMPLEMENTED` · `TESTED` (اختبار آلي ناجح) · `VERIFIED` (دليل CI على SHA محدد) · `BLOCKED_EXTERNAL`.
+بدائل الاختبار (mocks) لا تُسجَّل كتكامل حي.
+
+نقطة البداية: `#231` (885d6d0). كل PR مسودة فوق سابقه؛ لا دمج في main ولا نشر.
+
+| # | الفرع | المحتوى | الحالة |
+|---|---|---|---|
+| 1 | `feat/services-foundation-20261222` | دمج #215، حماية #223، تقويم العمل، طلبات التغيير، منع تكرار المسافر | TESTED |
+| 2 | `feat/services-pricing-invoices` | الأسعار والعملات والفواتير | NOT_STARTED |
+| 3 | `feat/umrah-group-schedules` | مواعيد أفواج العمرة | NOT_STARTED |
+| 4 | `feat/egypt-circulation-rules` | قواعد الموافقة والتعميم | NOT_STARTED |
+| 5 | `feat/country-visas` | إثيوبيا وأوغندا وجنوب السودان | NOT_STARTED |
+| 6 | `feat/family-visit` | الزيارة العائلية | NOT_STARTED |
+| 7 | `feat/ferry-booking` | العبّارات | NOT_STARTED |
+| 8 | `feat/flight-providers` | الطيران | NOT_STARTED |
+| 9 | `feat/service-operations` | الإسناد والتسريع والمحادثة واللوحات | NOT_STARTED |
+| 10 | `feat/services-acceptance` | القبول والتقرير النهائي | NOT_STARTED |

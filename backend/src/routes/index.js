@@ -1,3 +1,5 @@
+import workingCalendarRoutes from "../modules/working-calendar/working-calendar.settings.js";
+import serviceChangeRoutes from "../modules/service-changes/service-changes.routes.js";
 import { Router } from "express";
 
 import prisma from "../config/database.js";
@@ -84,6 +86,8 @@ router.use("/flights", flightRoutes);
 router.use("/flight-bookings", flightBookingRoutes);
 router.use("/umrah-groups", umrahGroupRoutes);
 router.use("/staff-departments", staffDepartmentRoutes);
+router.use("/working-calendar", workingCalendarRoutes);
+router.use("/service-changes", serviceChangeRoutes);
 router.use("/finance", financeRoutes);
 router.use("/homepage", homepageRoutes);
 router.use("/theme", themeRoutes);

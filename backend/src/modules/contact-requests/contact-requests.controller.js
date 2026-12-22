@@ -80,6 +80,7 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   FEATURE_DISABLED: "This service is currently unavailable",
   // Smart Case Operations — Release A.
   TRAVELER_NOT_FOUND: "One of the uploaded documents references a traveler that wasn't submitted",
+  DUPLICATE_TRAVELER: "رقم جواز مكرر داخل الطلب نفسه. لكل مسافر جواز واحد؛ احذف التكرار أو صحّح الرقم.",
   SUBMISSION_KEY_CONFLICT: "تعذر إكمال الإرسال، يرجى المحاولة مرة أخرى",
 };
 
