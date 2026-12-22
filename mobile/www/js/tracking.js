@@ -93,6 +93,10 @@ export async function uploadPaymentReceipt(requestId, file, onProgress, settleme
   return trackingUpload(`/tracking/requests/${requestId}/payment-receipt`, form, onProgress);
 }
 
+export async function confirmPaymentRate(requestId, body) {
+  return api(`/tracking/requests/${requestId}/payment-rate`, { method: "POST", headers: { ...(await trackingHeaders()), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
 export async function uploadDocument(requestId, form, onProgress) {
   return trackingUpload(`/tracking/requests/${requestId}/documents`, form, onProgress);
 }

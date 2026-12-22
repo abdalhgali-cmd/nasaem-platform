@@ -15,6 +15,9 @@ import { validateFile } from "../intake-core.js";
 import { formatAmount } from "../payment-view.js";
 import {
   bindCopyButtons,
+  bindRateNotice,
+  rateBlocksPayment,
+  rateNoticeHtml,
   bindReceiptPicker,
   isAlreadySubmitted,
   needsRefresh,
@@ -99,7 +102,8 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
   }
   const paymentParams = { ...params, steps: egyptPayment ? "EGYPT" : params.steps || null };
   const amountText = formatAmount(summary.amount, summary.currency);
-  const sdgText = summary.currency !== "SDG" && Number(summary.amountSdg) > 0 ? formatAmount(summary.amountSdg, "SDG") : "";
+  const rateOpen = rateBlocksPayment(summary.paymentRate);
+  const sdgText = !rateOpen && summary.currency !== "SDG" && Number(summary.amountSdg) > 0 ? formatAmount(summary.amountSdg, "SDG") : "";
   const options = normalizeSettlementOptions(summary);
   const underReview = summary.paymentStatus === "UNDER_REVIEW";
   const confirmed = summary.paymentStatus === "CONFIRMED";
@@ -114,11 +118,12 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
       <h4>الدفع بالتحويل البنكي</h4>
       ${canTransfer && options.length ? paymentSafetyHtml() : ""}
       <p class="payment-amount">قيمة الفاتورة: <strong id="directPaymentAmount"><bdi>${esc(amountText)}</bdi></strong></p>
-      ${sdgText ? `<p class="field-hint">ما يعادل <bdi>${esc(sdgText)}</bdi> بسعر الصرف المثبّت على الفاتورة وقت تأكيد الطلب</p>`
-        : summary.currency && summary.currency !== "SDG" ? `<p class="field-hint" id="paymentSdgUnavailable">المقابل بالجنيه السوداني غير متاح لهذه الفاتورة.</p>` : ""}
+      ${sdgText ? `<p class="field-hint">ما يعادل <bdi>${esc(sdgText)}</bdi> بسعر الصرف المعتمد لهذه الفاتورة</p>`
+        : !rateOpen && summary.currency && summary.currency !== "SDG" ? `<p class="field-hint" id="paymentSdgUnavailable">المقابل بالجنيه السوداني غير متاح لهذه الفاتورة.</p>` : ""}
       ${summary.rejectionReason ? `<p class="field-error" role="alert">لم يُقبل الإشعار السابق: ${esc(summary.rejectionReason)}</p>` : ""}
       ${underReview ? `<p class="status-note" id="paymentUnderReview" role="status"><b>بانتظار مراجعة الدفع</b> — وصل إشعار التحويل، ويؤكد موظف الوكالة استلام المبلغ بعد مطابقته مع البنك.</p>` : ""}
       ${confirmed ? `<p class="status-note status-success" id="paymentConfirmed" role="status"><b>تم تأكيد الدفع</b> — لا تحتاج إلى إجراء آخر الآن. طلبك في انتظار بدء التنفيذ من فريق الوكالة.</p>` : ""}
+      ${canTransfer ? rateNoticeHtml(summary.paymentRate, esc) : ""}
       ${canTransfer
         ? options.length
           ? `
@@ -131,7 +136,7 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
             <button type="submit" class="primary" id="sendReceiptBtn">إرسال إشعار التحويل</button>
             <small>يؤكد موظف الوكالة استلام المبلغ، وحتى ذلك تكون حالة الدفع «بانتظار مراجعة الدفع». رفع الإشعار لا يعني أن الدفع تم.</small>
           </form>`
-          : noSettlementAccountHtml(esc, summary.currency)
+          : rateOpen ? "" : noSettlementAccountHtml(esc, summary.currency)
         : !underReview ? `<p class="field-hint"><b>${esc(summary.paymentStatusLabel || "")}</b></p>${(summary.lockReasons || []).map((reason) => `<p class="field-hint">${esc(reason)}</p>`).join("")}` : ""}
       ${!underReview && !confirmed ? `<button type="button" class="secondary" id="paymentLaterBtn">${summary.paymentOpen ? options.length ? "سأحوّل لاحقًا" : "متابعة بدون دفع الآن" : "متابعة"}</button>` : ""}
       <button type="button" class="secondary" id="trackRequestNowBtn">عرض مراحل الطلب في طلباتي</button>
@@ -140,6 +145,13 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
     </div>`;
 
   bindCopyButtons(bodyEl, toast);
+  bindRateNotice(bodyEl, summary.paymentRate, {
+    confirm: (body) => api(`${paymentPath(params.id)}/rate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    reload: async (message) => {
+      if (message) toast(message, { tone: "error" });
+      await renderRequestPaymentScreen({ bodyEl, params: paymentParams });
+    },
+  });
   bodyEl.querySelector("#paymentLaterBtn")?.addEventListener("click", () => finish(paymentParams, summary, { keepPending: canTransfer }));
   bodyEl.querySelector("#trackRequestNowBtn").addEventListener("click", () => {
     if (params.phone) setTrackingPrefill(params.phone);

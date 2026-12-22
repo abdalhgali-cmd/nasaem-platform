@@ -7,8 +7,8 @@
 
 | # | الفرع | المحتوى | الحالة |
 |---|---|---|---|
-| 1 | `feat/services-foundation-20261222` | دمج #215، حماية #223، تقويم العمل، طلبات التغيير، منع تكرار المسافر | TESTED |
-| 2 | `feat/services-pricing-invoices` | الأسعار والعملات والفواتير | NOT_STARTED |
+| 1 (#233) | `feat/services-foundation-20261222` | دمج #215، حماية #223، تقويم العمل، طلبات التغيير، منع تكرار المسافر | TESTED |
+| 2 | `feat/services-pricing-invoices-20261222` | الأسعار والعملات والتسويات والفواتير | TESTED |
 | 3 | `feat/umrah-group-schedules` | مواعيد أفواج العمرة | NOT_STARTED |
 | 4 | `feat/egypt-circulation-rules` | قواعد الموافقة والتعميم | NOT_STARTED |
 | 5 | `feat/country-visas` | إثيوبيا وأوغندا وجنوب السودان | NOT_STARTED |

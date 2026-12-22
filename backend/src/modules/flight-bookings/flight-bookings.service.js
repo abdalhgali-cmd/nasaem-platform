@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import prismaPackage from "@prisma/client";
 import prisma from "../../config/database.js";
+import { createReceiptForPayment } from "../payment-receipts/payment-receipts.service.js";
 import { resolveUploadPath, resolveStoredUploadPath } from "../../config/uploadRoot.js";
 import { publicOrganizationId } from "../../utils/publicOrganization.js";
 import { detectMimeTypeFromSignature, ALLOWED_MIME_TYPES } from "../../middleware/upload.middleware.js";
@@ -406,7 +407,7 @@ export async function confirmPayment(id, userId, note, organizationId) {
     if (order.currency !== booking.currency) {
       throw httpError(409, "عملة الحجز تختلف عن عملة الطلب المرتبط.", "CURRENCY_MISMATCH");
     }
-    await tx.payment.create({
+    const payment = await tx.payment.create({
       data: {
         orderId: booking.order_id,
         amount: booking.amount,
@@ -423,6 +424,7 @@ export async function confirmPayment(id, userId, note, organizationId) {
       },
     });
     await recalculateOrderPaymentStatus(tx, booking.order_id);
+    await createReceiptForPayment(tx, payment.id, { userId });
     await tx.order.update({ where: { id: booking.order_id }, data: { status: "PROCESSING" } });
   });
   return getFlightBooking(booking.id);

@@ -5,12 +5,17 @@
 // that currency. In addition, when the agency has explicitly marked an SDG
 // account «يقبل المقابل بالجنيه» (PaymentAccount.acceptsForeignInvoices), an
 // invoice issued in another currency may be settled with the SDG equivalent
-// that was frozen on the invoice when it was issued (Invoice.amountSdg at
-// Invoice.exchangeRateToSdg) — never a rate computed now, never another
-// amount. The invoice itself (amount, currency, rate) is never changed.
+// stored on the invoice (Invoice.amountSdg at Invoice.exchangeRateToSdg).
+// Owner rule 2026-12-22: the amount to pay follows the agency's current rate
+// when the customer enters the payment. When the rate moved since the invoice
+// was issued, the SDG option waits until the customer confirms the new amount
+// (payable-rate.js); once a receipt was sent, its amount is kept.
 //
 // A receipt only records what the customer says they paid; staff verify it
 // against the bank before confirming (contact-requests.service.js).
+
+import { getCurrencyRates } from "../flights/flights.service.js";
+import { payableRate, rateBlocksSdg } from "./payable-rate.js";
 
 const ACCOUNT_SELECT = { id: true, name: true, bankName: true, accountName: true, accountNumber: true, iban: true, currency: true, acceptsForeignInvoices: true };
 
@@ -28,7 +33,7 @@ export function frozenSdgEquivalent(invoice) {
 }
 
 // Pure: the ways this invoice may be paid, given active agency accounts.
-export function settlementOptions(invoice, accounts) {
+export function settlementOptions(invoice, accounts, rate = null) {
   if (!invoice) return [];
   const options = [];
   for (const account of accounts) {
@@ -38,7 +43,7 @@ export function settlementOptions(invoice, accounts) {
     }
   }
   const sdg = frozenSdgEquivalent(invoice);
-  if (sdg) {
+  if (sdg && !rateBlocksSdg(rate)) {
     for (const account of accounts) {
       if (account.currency !== "SDG" || !account.acceptsForeignInvoices) continue;
       const { acceptsForeignInvoices, ...publicAccount } = account;
@@ -66,9 +71,22 @@ export async function loadSettlementAccounts(db, invoices) {
   });
 }
 
-export async function loadSettlementOptions(db, invoice) {
-  if (!invoice) return [];
-  return settlementOptions(invoice, await loadSettlementAccounts(db, [invoice]));
+export async function loadSettlementOptions(db, invoice, documents = []) {
+  return (await loadSettlement(db, invoice, documents)).options;
+}
+
+// The options, and (when the agency takes SDG for this invoice) where the
+// exchange rate stands: what the payment screen shows before the options.
+export function settlementView(invoice, accounts, rates, documents = []) {
+  const takesSdg = Boolean(invoice) && invoice.currency !== "SDG" && accounts.some((account) => account.currency === "SDG" && account.acceptsForeignInvoices);
+  const rate = takesSdg ? payableRate(invoice, rates, documents) : null;
+  return { options: settlementOptions(invoice, accounts, rate), rate };
+}
+
+export async function loadSettlement(db, invoice, documents = []) {
+  if (!invoice) return { options: [], rate: null };
+  const [accounts, rates] = await Promise.all([loadSettlementAccounts(db, [invoice]), getCurrencyRates()]);
+  return settlementView(invoice, accounts, rates, documents);
 }
 
 // What the customer pays: the approved invoice, or the offer they chose
@@ -114,7 +132,7 @@ function refuse(code, message) {
 // A client that sends no account (older app versions) keeps working: the
 // receipt is recorded as a transfer in the invoice's own currency, the only
 // settlement offered before this existed.
-export async function resolveSettlement(db, invoice, { accountId, invoiceVersion } = {}) {
+export async function resolveSettlement(db, invoice, { accountId, invoiceVersion } = {}, documents = []) {
   // Nothing priced to compare with (legacy rows): recorded as before.
   if (!invoice) return { settlement: null };
   const versioned = invoice.version !== null && invoice.version !== undefined;
@@ -138,8 +156,11 @@ export async function resolveSettlement(db, invoice, { accountId, invoiceVersion
   // are read after any change committed before (each statement reads the
   // latest committed state).
   await db.$queryRaw`SELECT id FROM "PaymentAccount" WHERE id = ${accountId} FOR SHARE`;
-  const options = await loadSettlementOptions(db, invoice);
+  const { options, rate } = await loadSettlement(db, invoice, documents);
   const option = options.find((candidate) => candidate.accountId === accountId);
+  if (!option && rateBlocksSdg(rate) && (await db.paymentAccount.findFirst({ where: { id: accountId, active: true, currency: "SDG", acceptsForeignInvoices: true }, select: { id: true } }))) {
+    return { refusal: { ...refuse(rate.state === "UNAVAILABLE" ? "EXCHANGE_RATE_UNAVAILABLE" : "EXCHANGE_RATE_CHANGED", rate.message), details: { rate } } };
+  }
   if (!option) {
     return { refusal: refuse("SETTLEMENT_ACCOUNT_INVALID", "الحساب المختار غير متاح لهذا الدفع. حدّث صفحة الدفع واختر أحد الحسابات الظاهرة.") };
   }

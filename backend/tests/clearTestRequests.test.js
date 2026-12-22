@@ -100,7 +100,7 @@ test("clear-test-requests: deletes requests and their records, keeps refund evid
 
   // Idempotent.
   const again = await clearTestRequests();
-  assert.deepEqual(again.deleted, { requestNotifications: 0, contactRequests: 0, intakeDrafts: 0, flightBookings: 0, orders: 0 });
+  assert.deepEqual(again.deleted, { requestNotifications: 0, paymentReceipts: 0, contactRequests: 0, intakeDrafts: 0, flightBookings: 0, orders: 0 });
 
   await fs.rm(path.join(UPLOAD_ROOT, unrelated), { force: true });
   await fs.rm(path.join(UPLOAD_ROOT, confirmedFile), { force: true });
@@ -112,6 +112,12 @@ test("clear-test-requests --include-financial-test-data: paid and receipted test
   const paid = await prisma.contactRequest.create({ data: { name: "مدفوع تجريبي", phone: "0912000001", message: "paid", paymentStatus: "CONFIRMED" } });
   await prisma.paymentReceipt.create({ data: { contactRequestId: paid.id, receiptNo: `RF-${tag}`, amount: 10, currency: "SAR", customerName: "x", serviceName: "x", paidAt: new Date(), storagePath: receiptFile } });
   const plain = await prisma.contactRequest.create({ data: { name: "عادي", phone: "0912000002", message: "plain" } });
+  // A paid order with its own invoice and a corrected copy of it.
+  const correctedFile = await writeUpload(`payment-receipts/fix-${tag}.pdf`);
+  const buyer = await prisma.customer.create({ data: { customerNo: `C-${tag}`, fullName: "TEST مشترٍ" } });
+  const order = await prisma.order.create({ data: { orderNumber: `O-${tag}`, customerId: buyer.id, totalAmount: 10, payments: { create: { amount: 10, paymentMethod: "BANK_TRANSFER", status: "PAID" } } }, include: { payments: true } });
+  await prisma.paymentReceipt.create({ data: { paymentId: order.payments[0].id, receiptNo: `RO-${tag}`, amount: 10, currency: "SAR", customerName: "x", serviceName: "x", paidAt: new Date(),
+    corrections: { create: { version: 1, customerName: "y", serviceName: "x", reason: "TEST", storagePath: correctedFile } } } });
   await new Promise((r) => setTimeout(r, 20));
   const cutoff = new Date().toISOString();
   await new Promise((r) => setTimeout(r, 20));
@@ -136,6 +142,8 @@ test("clear-test-requests --include-financial-test-data: paid and receipted test
   const result = await clearTestRequests(prisma, scope, { expectedFinancial: financial });
   assert.equal(await prisma.contactRequest.count({ where: { id: { in: [paid.id, plain.id] } } }), 0);
   assert.equal(await prisma.paymentReceipt.count({ where: { contactRequestId: paid.id } }), 0, "its receipt goes with it");
+  assert.equal(await prisma.order.count({ where: { id: order.id } }), 0, "a paid order goes with its invoice");
+  assert.ok(result.files.includes(correctedFile), "and the corrected copy's file is a deletion candidate");
   assert.equal(await prisma.contactRequest.count({ where: { id: later.id } }), 1, "a request made after the cutoff is kept");
   assert.equal(result.after.contactRequestsToDelete, 0);
   assert.ok(result.files.includes(receiptFile), "the receipt's file is a deletion candidate");

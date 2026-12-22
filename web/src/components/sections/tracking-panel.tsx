@@ -9,10 +9,12 @@ import { LegalDisclosure } from "@/components/legal-disclosure";
 import { customerErrorMessage } from "@/lib/network-error";
 import {
   BankTransferPayment,
+  type PaymentRate,
   normalizeSettlementOptions,
   type LegacyPaymentAccount,
   type SettlementOption,
 } from "@/components/sections/payment-transfer";
+import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
 import { EgyptJourneySection, egyptDeliverableIds, type EgyptOverview } from "@/components/sections/egypt-journey-section";
 
@@ -166,6 +168,9 @@ type TrackedRequest = {
   // How the payment may be settled (backend payment-settlement.service.js);
   // absent on older servers, empty once the payment is no longer open.
   paymentSettlementOptions?: SettlementOption[];
+  paymentRate?: PaymentRate | null;
+  // The official invoice of the confirmed payment, for every service.
+  officialInvoice?: { number: string; ready: boolean } | null;
   // Egypt security approval: timeline and typed files (egyptOverview).
   egypt?: EgyptOverview | null;
   documents: TrackedDocument[];
@@ -745,6 +750,8 @@ function RequestPaymentStep({
           currency={due.currency}
           amountSdg={due.amountSdg}
           options={options}
+          rate={req.paymentRate}
+          rateUrl={`${API_URL}/tracking/requests/${req.id}/payment-rate`}
           invoiceVersion={req.invoice?.version}
           canUpload={mayDo(req, "UPLOAD_RECEIPT")}
           submitLabel="رفع الإيصال للمراجعة"
@@ -1437,6 +1444,7 @@ export function TrackingPanel() {
                 </div>
                 <div id={`payment-${req.id}`} className="scroll-mt-24">
                   <RequestPaymentStep req={req} onActionComplete={refreshRequests} />
+                  {req.egypt ? null : <OfficialInvoiceButton requestId={req.id} invoice={req.officialInvoice} channel="tracking" />}
                 </div>
                 <div id={`documents-${req.id}`} className="scroll-mt-24">
                   <RequestChecklistPanel req={req} />

@@ -31,6 +31,16 @@ export type SettlementOption = {
   currency?: string | null;
 };
 
+// Where the exchange rate of an open payment stands (backend payable-rate.js).
+export type PaymentRate = {
+  state: "CURRENT" | "LOCKED" | "CHANGED" | "UNAVAILABLE";
+  stored?: { rate: string; amountSdg: string } | null;
+  current?: { rate: string; amountSdg: string };
+  amount?: string;
+  currency?: string;
+  message?: string;
+};
+
 export type LegacyPaymentAccount = {
   id: string;
   name?: string | null;
@@ -63,6 +73,57 @@ export function normalizeSettlementOptions({
     payAmount: amount,
   }));
 }
+
+// The rate moved since the invoice was issued, or none is set: the SDG amount
+// is not payable until the customer confirms the new one (or a rate is back).
+function RateNotice({ rate, url, headers, withCredentials, onChanged }: { rate: PaymentRate; url: string; headers?: Record<string, string>; withCredentials?: boolean; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (failure) {
+      setError(failure instanceof Error && failure.message ? failure.message : OFFLINE_RATE_MESSAGE);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const confirm = () => run(async () => {
+    const response = await fetch(url, {
+      method: "POST",
+      credentials: withCredentials ? "include" : "same-origin",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({ rate: rate.current?.rate, amountSdg: rate.current?.amountSdg }),
+    }).catch(() => null);
+    const payload = await response?.json().catch(() => null);
+    // Show the amounts as they are now in both cases.
+    await onChanged();
+    if (!response?.ok || !payload?.success) throw new Error(payload?.message || OFFLINE_RATE_MESSAGE);
+  });
+  const changed = rate.state === "CHANGED" && rate.current;
+  return (
+    <div className="mt-4 rounded-2xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm" role="status" data-testid="payment-rate-notice" data-rate-state={rate.state}>
+      <p className="font-bold text-foreground">{changed ? "تغيّر سعر الصرف" : "الدفع بالجنيه متوقف مؤقتًا"}</p>
+      <p className="mt-1 leading-6 text-muted-foreground">{rate.message}</p>
+      {changed ? (
+        <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+          <div><dt className="text-muted-foreground">سعر الخدمة</dt><dd className="font-bold"><bdi dir="ltr">{formatAmount(rate.amount, rate.currency)}</bdi></dd></div>
+          <div><dt className="text-muted-foreground">سعر الصرف الحالي</dt><dd className="font-bold"><bdi dir="ltr">{Number(rate.current?.rate).toLocaleString("en-US")}</bdi></dd></div>
+          {rate.stored ? <div><dt className="text-muted-foreground">المبلغ السابق</dt><dd className="line-through"><bdi dir="ltr">{formatAmount(rate.stored.amountSdg, "SDG")}</bdi></dd></div> : null}
+          <div><dt className="text-muted-foreground">المبلغ الجديد</dt><dd className="font-black text-foreground"><bdi dir="ltr" data-testid="payment-rate-new-amount">{formatAmount(rate.current?.amountSdg, "SDG")}</bdi></dd></div>
+        </dl>
+      ) : null}
+      {error ? <p className="mt-2 font-semibold text-red-600 dark:text-red-400" role="alert">{error}</p> : null}
+      <Button type="button" size="sm" variant={changed ? "gold" : "outline"} className="mt-3" disabled={busy} onClick={() => void (changed ? confirm() : run(onChanged))}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : null}
+        {changed ? "أوافق على المبلغ الجديد" : "إعادة المحاولة"}
+      </Button>
+    </div>
+  );
+}
+const OFFLINE_RATE_MESSAGE = "تعذّر الاتصال. تحقق من الإنترنت ثم أعد المحاولة.";
 
 export const RECEIPT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export const RECEIPT_PDF_TYPE = "application/pdf";
@@ -178,6 +239,8 @@ export function BankTransferPayment({
   currency,
   amountSdg,
   options,
+  rate,
+  rateUrl,
   invoiceVersion,
   canUpload,
   submitLabel,
@@ -196,6 +259,9 @@ export function BankTransferPayment({
   /** The SDG equivalent frozen on the invoice when it was issued. */
   amountSdg: string | null;
   options: SettlementOption[];
+  rate?: PaymentRate | null;
+  /** Where the customer's confirmation of a new SDG amount is sent. */
+  rateUrl?: string;
   invoiceVersion: number | null | undefined;
   canUpload: boolean;
   submitLabel: string;
@@ -286,7 +352,7 @@ export function BankTransferPayment({
         return;
       }
       const code = payload?.code;
-      if (status === 409 && (code === "INVOICE_CHANGED" || code === "SETTLEMENT_ACCOUNT_INVALID")) {
+      if (status === 409 && (["INVOICE_CHANGED", "SETTLEMENT_ACCOUNT_INVALID", "EXCHANGE_RATE_CHANGED", "EXCHANGE_RATE_UNAVAILABLE"].includes(code || ""))) {
         // Show the current accounts and amount, keep the receipt already
         // picked, and say why.
         setPicked("");
@@ -310,7 +376,8 @@ export function BankTransferPayment({
   }
 
   const amountText = formatAmount(amount, currency);
-  const sdgText = currency && currency !== "SDG" && Number(amountSdg) > 0 ? formatAmount(amountSdg, "SDG") : "";
+  const rateOpen = Boolean(rate && rateUrl && (rate.state === "CHANGED" || rate.state === "UNAVAILABLE"));
+  const sdgText = !rateOpen && currency && currency !== "SDG" && Number(amountSdg) > 0 ? formatAmount(amountSdg, "SDG") : "";
   const hasSdgOption = options.some((option) => option.kind === "SDG_EQUIVALENT");
 
   return (
@@ -322,14 +389,16 @@ export function BankTransferPayment({
         </div>
         {sdgText ? (
           <p className="mt-1 text-xs text-muted-foreground" data-testid="payment-amount-sdg">
-            ما يعادل <bdi dir="ltr">{sdgText}</bdi> بسعر الصرف المثبّت على الفاتورة وقت تأكيد الطلب
+            ما يعادل <bdi dir="ltr">{sdgText}</bdi> بسعر الصرف المعتمد لهذه الفاتورة
           </p>
-        ) : currency && currency !== "SDG" && !hasSdgOption ? (
+        ) : !rateOpen && currency && currency !== "SDG" && !hasSdgOption ? (
           <p className="mt-1 text-xs text-muted-foreground">المقابل بالجنيه السوداني غير متاح لهذه الفاتورة؛ حوّل بالعملة الظاهرة.</p>
         ) : null}
       </div>
 
-      {options.length === 0 ? (
+      {rateOpen && rate && rateUrl ? <RateNotice rate={rate} url={rateUrl} headers={requestHeaders} withCredentials={withCredentials} onChanged={refreshOptions} /> : null}
+
+      {options.length === 0 && rateOpen ? null : options.length === 0 ? (
         <p className="mt-4 rounded-xl border border-border bg-muted/30 p-4 text-sm text-muted-foreground" role="status" data-testid="no-payment-account">
           لا يوجد حاليًا حساب دفع مفعّل يقبل السداد{" "}
           {currency && currency !== "SDG" ? `بعملة الفاتورة (${currency}) أو بمقابلها بالجنيه` : "لهذه العملة"}. لا تحوّل أي مبلغ قبل أن تتواصل معك الوكالة؛ طلبك محفوظ ويمكنك متابعته من{" "}
@@ -383,7 +452,7 @@ export function BankTransferPayment({
                   </label>
                   {sdg ? (
                     <p className="mt-2 rounded-xl bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-300" data-testid="settlement-sdg-note">
-                      سداد بالجنيه السوداني بالمبلغ المثبّت على فاتورتك عند إصدارها (سعر الصرف{" "}
+                      سداد بالجنيه السوداني بالمبلغ المعتمد لفاتورتك (سعر الصرف{" "}
                       <bdi dir="ltr">{option.rate ? Number(option.rate).toLocaleString("en-US") : "—"}</bdi>). فاتورتك الأصلية{" "}
                       <bdi dir="ltr">{amountText}</bdi> لا تتغيّر.
                     </p>

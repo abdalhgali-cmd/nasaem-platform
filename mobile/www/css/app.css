@@ -934,3 +934,9 @@ button:focus-visible, a:focus-visible, .ob-track:focus-visible { outline: 3px so
 /* Umrah package type, inclusions and exclusions (issue #99) */
 .package-card .package-kind { display: inline-block; margin: 4px 0; padding: 2px 8px; border-radius: 999px; background: var(--surface-2, rgba(13, 59, 128, .08)); color: var(--navy); font-weight: 700; }
 .package-card .package-included, .package-card .package-excluded { display: block; margin-top: 2px; }
+
+/* Exchange rate changed before payment: the old and new amounts side by side. */
+.rate-notice { border-color: #d9a441; background: #fff9ec; margin: 12px 0; }
+.rate-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0; }
+.rate-rows dt { font-size: 12px; color: #475467; }
+.rate-rows dd { margin: 2px 0 0; font-weight: 700; color: var(--navy); }

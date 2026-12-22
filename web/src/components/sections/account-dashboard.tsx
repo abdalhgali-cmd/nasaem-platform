@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { customerApi, customerUpload, CustomerApiError } from "@/lib/customer-api";
+import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
 import { API_URL } from "@/lib/api-url";
 import { clearCustomerToken } from "@/lib/customer-session";
@@ -73,6 +74,7 @@ type CustomerRequest = {
   nextAction: string;
   notes: string | null;
   invoice: { id: string; amount: string; currency: string; description: string | null; status: string; createdAt: string; decidedAt: string | null } | null;
+  officialInvoice?: { number: string; ready: boolean } | null;
   offers: RequestOffer[];
   selectedOfferId: string | null;
   documents: RequestDocument[];
@@ -905,6 +907,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
           </div>
           {detail.notes ? <p className="mt-4 rounded-xl bg-background p-4 text-sm text-muted-foreground">{detail.notes}</p> : null}
           {detail.invoice ? <div className="mt-4 rounded-xl border border-border p-4 text-sm"><p className="font-bold">الفاتورة</p><p className="mt-2">{formatMoney(detail.invoice.amount, detail.invoice.currency)} — {detail.invoice.status}</p></div> : null}
+          <OfficialInvoiceButton requestId={detail.id} invoice={detail.officialInvoice} channel="account" />
           {detail.offers.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">العروض</p><div className="mt-3 grid gap-2">{detail.offers.map((offer) => <div key={offer.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{offer.carrier}</span><strong dir="ltr">{formatMoney(offer.amount, offer.currency)}</strong></div>{offer.description ? <p className="mt-1 text-xs text-muted-foreground">{offer.description}</p> : null}</div>)}</div></div> : null}
           <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">المستندات</p><div className="mt-2"><LegalDisclosure sensitive /></div>{detail.documents.length ? <div className="mt-3 grid gap-2">{detail.documents.map((doc) => <div key={doc.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{doc.label || doc.fileName}</span><span className="text-xs text-muted-foreground">{doc.status}</span></div>{doc.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{doc.reviewNote}</p> : null}</div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">لم تُرفع مستندات بعد.</p>}{detail.checklist?.some((item) => item.kind === "DOCUMENT") ? (
             <ul className="mt-4 grid gap-2" data-testid="account-checklist" id={`documents-${detail.id}`}>

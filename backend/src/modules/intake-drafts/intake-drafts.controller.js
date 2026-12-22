@@ -1,3 +1,4 @@
+import { PRICE_UNAVAILABLE_MESSAGE } from "../contact-request-pricing/fixed-price.js";
 import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import {
   addDraftDocumentSchema,
@@ -23,6 +24,8 @@ import { newApplicationRefusal, SERVICE_NOT_OFFERED_MESSAGE } from "../service-s
 // tracking/contact-request controllers already short-circuit their own
 // service error codes.
 const DRAFT_ERROR_RESPONSES = {
+  PRICE_UNAVAILABLE: { status: 409, message: PRICE_UNAVAILABLE_MESSAGE },
+  DUPLICATE_TRAVELER: { status: 400, message: "رقم جواز مكرر داخل الطلب نفسه. لكل مسافر جواز واحد؛ احذف التكرار أو صحّح الرقم." },
   FEATURE_DISABLED: { status: 403, message: "هذه الخدمة غير متاحة للطلب حاليًا." },
   SERVICE_INTAKE_INCOMPLETE: { status: 400, message: "أكمل معلومات الخدمة المطلوبة وبيانات المتقدمين قبل إرسال الطلب." },
   NOT_FOUND: { status: 404, message: "الطلب غير موجود" },

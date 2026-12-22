@@ -17,6 +17,7 @@ import { attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors
 import { announceNewContactRequest } from "../contact-requests/contact-requests.service.js";
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
 import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
+import { hasDuplicatePassport } from "../case-intelligence/case-intelligence.service.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
 import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
@@ -394,6 +395,7 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   // Only named travelers are created; keep each one's index in the
   // submitted list so document refs (by that index) find the right person.
   const namedTravelers = travelers.map((traveler, index) => ({ traveler, index })).filter(({ traveler }) => traveler?.fullName);
+  if (hasDuplicatePassport(travelers)) return { error: "DUPLICATE_TRAVELER" };
   const positionBySubmittedIndex = new Map(namedTravelers.map(({ index }, position) => [index, position]));
 
   // Egypt clearance: the variant fixes the entry method (recorded as the
@@ -452,8 +454,8 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   // the total and currency the server recomputes; without a confirmation it
   // is a quote request (reason kept); a mismatch creates nothing (409).
   const pricing = await resolveSubmissionPricing(
-    { serviceId: draft.serviceId, visaTypeId: draft.visaTypeId, travelerCount: draft.travelerCount, acceptedTotal, acceptedCurrency },
-    { travelers: namedTravelers.length }
+    { serviceId: draft.serviceId, visaTypeId: draft.visaTypeId, travelerCount: draft.travelerCount, answers, acceptedTotal, acceptedCurrency },
+    { travelers: namedTravelers.length, travelerRows: namedTravelers.map(({ traveler }) => traveler), organizationId: draft.organizationId }
   );
   if (pricing.error) return pricing;
 

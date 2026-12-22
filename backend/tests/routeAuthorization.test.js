@@ -29,6 +29,7 @@ const PUBLIC_ROUTES = new Set([
   // (X-Payment-Access) is required — paymentAccess.test.js.
   "GET /api/contact-requests/:id/payment-access",
   "POST /api/contact-requests/:id/payment-access/receipt",
+  "POST /api/contact-requests/:id/payment-access/rate",
   "POST /api/tracking/request-code",
   "POST /api/tracking/verify-code",
   "POST /api/tracking/logout",

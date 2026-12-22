@@ -1,3 +1,5 @@
+import { downloadMyOrderInvoice } from "../payment-receipts/invoices.controller.js";
+import { confirmRateHandler } from "../payment-settlement/payment-settlement.controller.js";
 import { changeHandlers } from "../service-changes/service-changes.controller.js";
 import { Router } from "express";
 import { postAccountUmrahTickets } from "../umrah/umrah-ticket-booking.js";
@@ -20,6 +22,7 @@ router.use(requireCustomerAuth);
 router.get("/overview", getOverview);
 router.get("/orders", getOrders);
 router.get("/orders/:id", getOrder);
+router.get("/orders/:id/invoice", downloadMyOrderInvoice);
 router.get("/requests", getRequests);
 router.get("/requests/:id", getRequest);
 router.post("/requests/:id/documents", requireFeatureEnabled("CUSTOMER_UPLOAD"), uploadContactRequestDocument, uploadRequestDocument);
@@ -27,6 +30,7 @@ router.get("/requests/:id/deliverables/:deliverableId/file", downloadRequestDeli
 router.get("/requests/:id/payment-receipt/file", downloadAccountReceipt);
 router.post("/requests/:id/egypt/flight", postAccountFlightChoice);
 router.post("/requests/:id/umrah/tickets", postAccountUmrahTickets);
+router.post("/requests/:id/payment-rate", confirmRateHandler("customer"));
 const changes = changeHandlers("customer");
 router.get("/requests/:id/changes", changes.list);
 router.post("/requests/:id/changes", changes.submit);

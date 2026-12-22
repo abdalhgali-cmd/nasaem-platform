@@ -5,6 +5,7 @@ import * as React from "react";
 import { CheckCircle2, CircleDot, Circle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { ReceivedAmountFields, receivedProblem, type Received } from "@/components/admin/received-amount";
 
 // The request workflow inside the case workspace: price, payment receipt,
 // execution, final files and closing. Every control is shown only when the
@@ -31,7 +32,7 @@ type Detail = {
   offers: { id: string; carrier: string; amount: string; currency: string }[];
   selectedOfferId: string | null;
   travelers: { id: string; fullName: string }[];
-  documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null; transferReference?: string | null }[];
+  documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null; transferReference?: string | null; paymentSettlement?: { payCurrency?: string } | null }[];
   // Refunds recorded against the confirmed payment (administrators only).
   refunds?: { id: string; amount: string; currency: string; reason: string; createdAt: string }[];
   deliverables: Deliverable[];
@@ -128,6 +129,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
+  const [receivedDraft, setReceived] = React.useState<Received | null>(null);
   const [confirmReason, setConfirmReason] = React.useState("");
   // The receipt's bank reference is used by another request: an administrator
   // may still confirm, with a written reason (the server checks the role).
@@ -186,6 +188,9 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
   const base = `/contact-requests/${encodeURIComponent(detail.id)}`;
   const nameOf = (id: string) => detail.travelers.find((t) => t.id === id)?.fullName ?? "—";
   const receipts = detail.documents.filter((d) => d.classification === "FINANCIAL_DOCUMENT" && !d.supersededAt);
+  // The currency the customer transferred in, else the price's own.
+  const claim = receipts.find((d) => d.status === "PENDING")?.paymentSettlement;
+  const received: Received = receivedDraft ?? { amount: "", currency: claim?.payCurrency || detail.invoice?.currency || "SAR" };
   const hasReceipt = receipts.some((d) => d.status !== "REJECTED");
 
   return (
@@ -278,10 +283,13 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
             {hasReceipt ? null : (
               <label className="flex flex-col text-xs font-bold text-amber-800">لا يوجد إيصال. سبب التأكيد بدون إيصال (يُسجَّل)<input value={confirmReason} onChange={(event) => setConfirmReason(event.target.value)} maxLength={500} data-testid="workflow-confirm-reason" className="mt-1 h-9 w-64 rounded-lg border bg-background px-2 text-sm font-normal text-foreground" /></label>
             )}
+            <ReceivedAmountFields idPrefix="workflow" value={received} onChange={setReceived} />
             <Button type="button" size="sm" disabled={busy} data-testid="workflow-confirm-payment" onClick={() => {
+              const problem = receivedProblem(received);
+              if (problem) return setError(problem);
               const reason = confirmReason.trim();
               if (!hasReceipt && reason.length < 5) return setError("اكتب سبب تأكيد الدفع بدون إيصال (5 أحرف على الأقل).");
-              void run(() => postJson(`${base}/confirm-payment`, hasReceipt ? {} : { reason }), "تم قبول الدفع.");
+              void run(() => postJson(`${base}/confirm-payment`, { received, ...(hasReceipt ? {} : { reason }) }), "تم قبول الدفع.");
             }}>قبول الدفع</Button>
             {referenceReview ? (
               <div className="flex w-full flex-wrap items-end gap-2 rounded-lg border border-amber-500/60 bg-amber-50 p-2 dark:bg-amber-950/30" data-testid="reference-review">
@@ -290,7 +298,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
                   <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} className="mt-1 h-9 w-72 rounded-lg border bg-background px-2 text-sm font-normal text-foreground" data-testid="reference-review-note" />
                 </label>
                 <Button type="button" size="sm" variant="outline" disabled={busy || reviewNote.trim().length < 5} onClick={() => {
-                  void run(() => postJson(`${base}/confirm-payment`, { referenceReviewNote: reviewNote.trim() }), "تم قبول الدفع بعد المراجعة، وسُجّلت الملاحظة.");
+                  void run(() => postJson(`${base}/confirm-payment`, { received, referenceReviewNote: reviewNote.trim() }), "تم قبول الدفع بعد المراجعة، وسُجّلت الملاحظة.");
                 }}>تأكيد بعد مراجعة الكشف</Button>
               </div>
             ) : null}
@@ -301,7 +309,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
                   <input value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} maxLength={500} className="mt-1 h-9 w-72 rounded-lg border bg-background px-2 text-sm font-normal text-foreground" />
                 </label>
                 <Button type="button" size="sm" variant="outline" disabled={busy || overrideReason.trim().length < 5} onClick={() => {
-                  void run(() => postJson(`${base}/confirm-payment`, { duplicateOverrideReason: overrideReason.trim() }), "تم قبول الدفع رغم تكرار المرجع، وسُجّل السبب.");
+                  void run(() => postJson(`${base}/confirm-payment`, { received, duplicateOverrideReason: overrideReason.trim() }), "تم قبول الدفع رغم تكرار المرجع، وسُجّل السبب.");
                 }}>تأكيد رغم التكرار</Button>
               </div>
             ) : null}
