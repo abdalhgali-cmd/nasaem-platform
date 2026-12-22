@@ -4,6 +4,7 @@ import * as React from "react";
 import { CalendarDays, CheckCircle2, Ship, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/container";
+import { ApplicationForm } from "@/components/sections/application-form";
 import { API_URL } from "@/lib/api-url";
 
 const inputClass = "h-11 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary";
@@ -18,6 +19,10 @@ const FALLBACK_CARRIERS = ["تاركو البحرية", "الجودي", "كنز�
 const MAX_PASSENGERS = 20;
 
 export function FerryServiceClient() {
+  // Published sailings are booked and paid directly; any other route (or a
+  // time without a timetable) is a request the agency answers.
+  const [bookable, setBookable] = React.useState<boolean | null>(null);
+  const [special, setSpecial] = React.useState(false);
   const [serviceId, setServiceId] = React.useState("");
   const [routeOptions, setRouteOptions] = React.useState<string[]>(FALLBACK_ROUTES);
   const [carrierOptions, setCarrierOptions] = React.useState<string[]>(FALLBACK_CARRIERS);
@@ -51,6 +56,7 @@ export function FerryServiceClient() {
     }).catch(() => setError("تعذر تحميل خدمة العبارات، حاول تحديث الصفحة.")).finally(() => setLoading(false));
 
     fetch(`${API_URL}/ferries/public`).then((r) => r.json()).then((payload) => {
+      setBookable(Boolean(payload?.data?.sailings?.length));
       const operators: { name: string }[] = payload?.data?.operators ?? [];
       const schedules: { origin: string; destination: string }[] = payload?.data?.schedules ?? [];
 
@@ -68,6 +74,7 @@ export function FerryServiceClient() {
       // No operators/schedules configured yet: silently keep the fallback
       // options set at mount — never blank the form.
     }).catch(() => {
+      setBookable(false);
       // Never blank the form's dropdowns just because this optional
       // enrichment fetch failed — the fallback options already in state
       // keep the form fully usable.
@@ -95,9 +102,14 @@ export function FerryServiceClient() {
     finally { setSubmitting(false); }
   }
 
+  const direct = bookable && !special && Boolean(serviceId);
   return <>
     <section className="bg-primary py-16 text-primary-foreground"><Container><div className="mx-auto max-w-4xl text-center"><div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-white/10"><Ship className="size-7" /></div><p className="mt-5 text-sm font-bold text-secondary">الرحلات البحرية</p><h1 className="mt-2 text-3xl font-black sm:text-5xl">احجز رحلتك بالعبارة</h1><p className="mx-auto mt-4 max-w-2xl text-sm leading-7 text-primary-foreground/75 sm:text-base">أرسل بيانات الرحلة والعدد والتاريخ، وسيقوم فريق نسائم الحرمين بمتابعة التوفر والإجراءات معك.</p></div></Container></section>
-    <section className="-mt-8 pb-20"><Container><div className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-6 shadow-2xl sm:p-8">
+    {direct ? <section className="-mt-8 pb-20"><Container><div className="mx-auto max-w-3xl rounded-3xl bg-background p-3 shadow-2xl sm:p-6">
+      <ApplicationForm visaTypeId={null} serviceId={serviceId} serviceName="حجز العبارات" />
+      <p className="mt-6 text-center text-sm text-muted-foreground">لا تجد رحلتك أو تريد ذهابًا وعودة؟ <button type="button" className="font-bold text-primary underline dark:text-secondary" onClick={() => setSpecial(true)}>أرسل طلبًا خاصًا</button></p>
+    </div></Container></section> : null}
+    <section hidden={Boolean(direct) || bookable === null} className="-mt-8 pb-20"><Container><div className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-6 shadow-2xl sm:p-8">
       {success ? <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-emerald-800"><CheckCircle2 className="size-7"/><h2 className="mt-3 text-xl font-black">تم إرسال طلبك</h2><p className="mt-2 text-sm leading-7">{success}</p></div> : <form onSubmit={submit} className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-2"><span className="text-sm font-bold">الاسم الكامل</span><input className={inputClass} value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>

@@ -208,9 +208,12 @@ async function createContactRequestOnce(data, req, files) {
   // live reference — an admin editing/deactivating a requirement later
   // must never change what this specific application's checklist said at
   // submission time.
-  const formVisa = data.visaTypeId && data.applicationDetails ? await prisma.visaType.findUnique({ where: { id: data.visaTypeId }, select: { id: true, code: true } }) : null;
-  const requirementsSnapshot = formVisa
-    ? await formChecklist(formVisa)
+  // A service or visa applied for through a server-described form.
+  const formItem = data.visaTypeId
+    ? await prisma.visaType.findUnique({ where: { id: data.visaTypeId } })
+    : data.serviceId && data.applicationDetails ? await prisma.service.findUnique({ where: { id: data.serviceId } }) : null;
+  const requirementsSnapshot = data.applicationDetails && formItem
+    ? await formChecklist(formItem, { service: !data.visaTypeId })
     : data.visaTypeId
     ? await getPublicChecklist({ visaTypeId: data.visaTypeId })
     : data.serviceId
@@ -314,8 +317,8 @@ async function createContactRequestOnce(data, req, files) {
   if (egyptTicket.withTicket) egyptRoute = egyptTicket.route;
   const flightChoice = egyptTicket.withTicket ? "REQUEST" : data.egyptFlightChoice;
   const egyptFlight = egyptRoute && flightChoice ? { choice: flightChoice, updatedAt: new Date().toISOString() } : null;
-  const { application, error: applicationError, details: applicationProblems } = data.visaTypeId
-    ? await resolveApplication(await prisma.visaType.findUnique({ where: { id: data.visaTypeId } }), {
+  const { application, error: applicationError, details: applicationProblems } = formItem
+    ? await resolveApplication(formItem, {
       details: data.applicationDetails, travelers, requirements: requirementsSnapshot,
       documents: files.map((_, i) => ({ requirementId: documentRequirementIds[i] || null, travelerIndex: documentTravelerIndexes[i] == null || documentTravelerIndexes[i] === "" ? null : Number(documentTravelerIndexes[i]) })),
     }, { organizationId: req.customer?.organizationId || publicOrganizationId() })
@@ -456,7 +459,7 @@ async function createContactRequestOnce(data, req, files) {
             return guarantorIds[guarantorRef(documentGuarantorIndexes[index]) ?? 0] ?? null;
           };
 
-          if (application) await applicationForm(formVisa.code).onCreate?.({ tx, request: created, application, travelers, organizationId: created.organizationId });
+          if (application) await applicationForm(formItem.code).onCreate?.({ tx, request: created, application, travelers, organizationId: created.organizationId });
 
           if (files.length) {
             await tx.contactRequestDocument.createMany({
@@ -626,7 +629,8 @@ const CONTACT_REQUEST_CASE_INCLUDE = {
   umrahTravelPlan: true,
   // Selected fields only — staff need the human-readable name/category
   // for a Service Intake submission, not the full catalog row.
-  serviceRef: { select: { id: true, name: true, category: true, features: true } },
+  serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   // Smart Case Operations — Release C groundwork.
   assignedUser: { select: safeUserSelect },

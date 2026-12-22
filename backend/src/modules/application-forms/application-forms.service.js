@@ -7,27 +7,30 @@ import { addWorkingHours } from "../working-calendar/working-calendar.js";
 import { workingCalendar } from "../working-calendar/working-calendar.settings.js";
 import { applicationForm, documentSlots, readDetails } from "./application-forms.js";
 
-async function context(visaType, organizationId, now) {
-  const form = applicationForm(visaType.code);
-  const settings = form.settings ? await form.settings(visaType.code, organizationId) : null;
-  return { form, ctx: { code: visaType.code, visaType, organizationId, settings, now } };
+async function context(item, organizationId, now) {
+  const form = applicationForm(item.code);
+  const settings = form.settings ? await form.settings(item.code, organizationId) : null;
+  return { form, ctx: { code: item.code, item, organizationId, settings, now } };
 }
 
 /** What the clients draw. */
-export async function describeForm(visaType, organizationId = publicOrganizationId(), now = new Date()) {
-  const { form, ctx } = await context(visaType, organizationId, now);
+export async function describeForm(item, organizationId = publicOrganizationId(), now = new Date()) {
+  const { form, ctx } = await context(item, organizationId, now);
   return {
-    kind: form.kind, code: visaType.code, title: visaType.name, basics: { passportNo: Boolean(form.basics.passportNo), birthDate: Boolean(form.basics.birthDate) },
+    kind: form.kind, code: item.code, title: item.name, basics: { passportNo: Boolean(form.basics.passportNo), birthDate: Boolean(form.basics.birthDate), nationality: Boolean(form.basics.nationality), arabicFourNames: Boolean(form.basics.arabicFourNames) },
     maxTravelers: form.maxTravelers || 6, fields: form.fields(ctx), notices: form.notices ? form.notices(ctx) : [], documentsRequired: form.documentsRequired,
   };
 }
 
+const FOUR_NAMES = /^[\u0621-\u064A\u064B-\u0652\u0670]+(\s+[\u0621-\u064A\u064B-\u0652\u0670]+){3,}$/;
 function basicsErrors(form, travelers) {
   const today = todayInKhartoum();
   return travelers.flatMap((traveler, travelerIndex) => {
     const errors = [];
     const who = `المسافر ${travelerIndex + 1}`;
     if (String(traveler?.fullName || "").trim().length < 2) errors.push({ key: "fullName", travelerIndex, message: `${who} — الاسم كما في الجواز: مطلوب.` });
+    else if (form.basics.arabicFourNames && !FOUR_NAMES.test(String(traveler.fullName).trim())) errors.push({ key: "fullName", travelerIndex, message: `${who} — اكتب الاسم رباعيًا بالعربية كما في الجواز.` });
+    if (form.basics.nationality && String(traveler?.nationality || "").trim().length < 2) errors.push({ key: "nationality", travelerIndex, message: `${who} — الجنسية: مطلوبة.` });
     if (form.basics.passportNo && !String(traveler?.passportNo || "").trim()) errors.push({ key: "passportNo", travelerIndex, message: `${who} — رقم الجواز: مطلوب.` });
     if (form.basics.birthDate && (!parseDateOnly(traveler?.birthDate || "") || traveler.birthDate > today)) errors.push({ key: "birthDate", travelerIndex, message: `${who} — تاريخ الميلاد: مطلوب كما في الجواز.` });
     return errors;
@@ -40,8 +43,8 @@ function basicsErrors(form, travelers) {
  * price: the exact lines and total, null when the agency prices it after
  * review, or { error: "PRICE_UNAVAILABLE" }.
  */
-export async function checkApplication(visaType, { details: input, travelers = [], requirements = [] }, { organizationId = publicOrganizationId(), now = new Date() } = {}) {
-  const { form, ctx } = await context(visaType, organizationId, now);
+export async function checkApplication(item, { details: input, travelers = [], requirements = [] }, { organizationId = publicOrganizationId(), now = new Date() } = {}) {
+  const { form, ctx } = await context(item, organizationId, now);
   const rows = travelers.length ? travelers : [{}];
   const { details, errors } = readDetails(form.fields(ctx), input, rows.length);
   errors.unshift(...basicsErrors(form, rows));
@@ -49,7 +52,7 @@ export async function checkApplication(visaType, { details: input, travelers = [
   if (target) target.completesAt = addWorkingHours(now, target.hours, await workingCalendar(organizationId))?.toISOString() || null;
   const checked = form.check ? await form.check({ details, travelers: rows, ctx, target }) : {};
   errors.push(...(checked.errors || []));
-  const price = await rulePrice(visaType, { applicationDetails: details }, { travelers: rows, organizationId, now });
+  const price = await rulePrice(item, { applicationDetails: details }, { travelers: rows, organizationId, now });
   return {
     form, details, errors, warnings: checked.warnings || [], target,
     documents: documentSlots(form, { details, travelers: rows, requirements }),
@@ -62,10 +65,10 @@ export async function checkApplication(visaType, { details: input, travelers = [
  * The submission's side: nothing is stored unless the whole application is
  * valid. → { application } (null without a form) or { error }.
  */
-export async function resolveApplication(visaType, { details, travelers, requirements, documents }, options = {}) {
-  if (!applicationForm(visaType?.code)) return { application: null };
-  if (!details || typeof details !== "object") return applicationForm(visaType.code).optional ? { application: null } : { error: "APPLICATION_DETAILS_REQUIRED" };
-  const checked = await checkApplication(visaType, { details, travelers, requirements }, options);
+export async function resolveApplication(item, { details, travelers, requirements, documents }, options = {}) {
+  if (!applicationForm(item?.code)) return { application: null };
+  if (!details || typeof details !== "object") return applicationForm(item.code).optional ? { application: null } : { error: "APPLICATION_DETAILS_REQUIRED" };
+  const checked = await checkApplication(item, { details, travelers, requirements }, options);
   const errors = [...checked.errors];
   if (checked.form.documentsRequired) {
     const names = new Map((requirements || []).map((r) => [r.id, r.name]));
@@ -82,13 +85,17 @@ export async function resolveApplication(visaType, { details, travelers, require
   };
 }
 
-/** The checklist of the form, or the visa type's own. */
-export async function formChecklist(visaType) {
-  const form = applicationForm(visaType?.code);
-  return form?.requirements ? form.requirements(visaType.id, PUBLIC_REQUIREMENT_SELECT) : getPublicChecklist({ visaTypeId: visaType.id });
+/** The checklist of the form, or the item's own. */
+export async function formChecklist(item, { service = false } = {}) {
+  const form = applicationForm(item?.code);
+  return form?.requirements ? form.requirements(item.id, PUBLIC_REQUIREMENT_SELECT) : getPublicChecklist(service ? { serviceId: item.id } : { visaTypeId: item.id });
 }
 
-export async function publicVisaType(id) {
-  const visaType = await prisma.visaType.findFirst({ where: { id, active: true } });
-  return visaType && applicationForm(visaType.code) ? visaType : null;
+/** A visa type or a service applied for through a form. */
+export async function publicFormItem(id) {
+  const [visaType, service] = await Promise.all([prisma.visaType.findFirst({ where: { id, active: true } }), prisma.service.findFirst({ where: { id, active: true } })]);
+  const item = visaType || service;
+  const form = applicationForm(item?.code);
+  if (!form || (form.available && !(await form.available(publicOrganizationId())))) return null;
+  return { item, service: !visaType };
 }

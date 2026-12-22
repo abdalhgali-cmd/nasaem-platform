@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applicationHtml, biometricFormHtml, familyVisitHtml, detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, summaryHtml } from "../www/js/application-view.js";
+import { ferryTripHtml, ticketCaseFormHtml, ticketCasesHtml, withValue, applicationHtml, biometricFormHtml, familyVisitHtml, detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, summaryHtml } from "../www/js/application-view.js";
 
 const esc = (value) => String(value ?? "").replace(/</g, "&lt;");
 const form = { fields: [{ key: "option", scope: "CASE" }, { key: "city", scope: "TRAVELER", shared: true }, { key: "relation", scope: "TRAVELER" }] };
@@ -54,4 +54,26 @@ test("family visit: documents, the appointment request, and nothing imposed", ()
 test("changing an appointment shows its fee, or says a person reviews it", () => {
   assert.match(biometricFormHtml(visit, esc, { change: true, tomorrow: "2027-01-01" }), /يراجع موظف طلبك أولًا/);
   assert.match(biometricFormHtml({ ...visit, changeFee: { perPerson: "100", people: 1, total: "100", currency: "SAR" } }, esc, { change: true, tomorrow: "2027-01-01" }), /name="agree" required/);
+});
+
+test("an answer that depended on the changed one is dropped", () => {
+  const fields = [{ key: "direction" }, { key: "sailing", showWhen: { direction: "A" } }, { key: "classKey", showWhen: { sailing: "s1" } }];
+  assert.deepEqual(withValue(fields, { direction: "A", sailing: "s1", classKey: "BED" }, "direction", "B"), { direction: "B" });
+  assert.deepEqual(withValue(fields, { direction: "A", sailing: "s1", classKey: "BED" }, "direction", "A"), { direction: "A", sailing: "s1", classKey: "BED" });
+});
+
+const trip = { vessel: "دليلة", classLabel: "درجة أولى بسرير", status: "SCHEDULED", statusText: "في موعدها", origin: "سواكن", destination: "جدة", date: "2027-02-01", arriveBy: "14:00", supplierBooked: false, messages: [{ id: "m", title: "تغيير موعد الحضور", body: "<b>الساعة 12</b>", at: "2027-01-20T00:00:00Z" }] };
+test("a sailing is booked only when the carrier confirmed; its messages are escaped", () => {
+  assert.match(ferryTripHtml(trip, esc), /لم يتأكد الحجز لدى شركة النقل بعد/);
+  assert.match(ferryTripHtml({ ...trip, supplierBooked: true }, esc), /أكدت شركة النقل الحجز/);
+  assert.doesNotMatch(ferryTripHtml(trip, esc), /<b>الساعة/);
+});
+
+test("a cancellation shows every amount, asks for the account and for agreement", () => {
+  const quoted = { id: "c", kind: "CANCEL", label: "إلغاء التذكرة", status: "QUOTED", statusText: "بانتظار موافقتك", travelers: ["أ"], canWithdraw: false, quote: { base: "400", lines: [{ label: "رسوم", amount: "100" }], total: "0", refundable: "300", currency: "SAR", conditions: "خصم" } };
+  const html = ticketCasesHtml({ cases: [quoted], canAsk: false, travelers: [] }, esc);
+  for (const part of [/400 SAR/, /- 100 SAR/, /300 SAR/, /name="accountNumber"/, /name="agree" required/]) assert.match(html, part);
+  assert.doesNotMatch(ticketCasesHtml({ cases: [{ ...quoted, quote: { ...quoted.quote, refundable: "0" } }], canAsk: false, travelers: [] }, esc), /accountNumber/);
+  assert.equal(ticketCasesHtml({ cases: [], canAsk: false, travelers: [] }, esc), "");
+  assert.match(ticketCaseFormHtml("MODIFY", { travelers: [{ id: "1", name: "أ" }, { id: "2", name: "ب" }], wholeRequest: true }, [{ id: "s", directionLabel: "من سواكن إلى جدة", date: "2027-02-01", vessel: "دليلة", classes: [{ key: "BED", label: "سرير" }] }], esc), /value="s\|BED"/);
 });

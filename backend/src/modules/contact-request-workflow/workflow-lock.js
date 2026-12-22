@@ -29,7 +29,8 @@ export const WORKFLOW_INCLUDE = {
   umrahTravelPlan: true,
   paymentReceipt: { select: { amount: true, currency: true, paidAt: true } },
   deliverables: { orderBy: { createdAt: "desc" } },
-  serviceRef: { select: { id: true, name: true, category: true, features: true } },
+  serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  ferrySchedule: { include: { vessel: true, operator: { select: { id: true, name: true } }, messages: { select: { id: true, event: true, body: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 } } },
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   // Open system tasks: the Egypt travel-plan tasks gate completion.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },

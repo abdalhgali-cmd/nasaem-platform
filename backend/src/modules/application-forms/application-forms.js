@@ -3,7 +3,7 @@
 // the price, the processing target and the warnings. The website and the app
 // draw what this describes, so a service's rules exist once, here.
 //
-// A service registers its visa type code:
+// A service registers the code of its visa type or service:
 //   registerApplicationForm(code, {
 //     kind, notices(ctx) → [text],
 //     fields(ctx) → [{ key, label, scope: "CASE"|"TRAVELER", type, required, options, hint, shared, showWhen }],
@@ -11,7 +11,10 @@
 //     documents?({ details, travelers, requirements }) → [{ requirementId, travelerIndex }]   the applicable ones (default: all),
 //     documentsRequired: must the required files come with the submission (default true),
 //     target?(details, ctx) → { hours, speed },
-//     basics: { passportNo?: bool, birthDate?: bool },
+//     basics: { passportNo?, birthDate?, nationality?, arabicFourNames?: bool },
+//     available?(organizationId): is there anything to apply for now,
+//     visa: false for a ticket (no visa states), output: { issued, waiting } its words,
+//     hideRows: the view describes the answers itself,
 //     optional: older clients may still send the plain request (default false),
 //     requirements?(visaTypeId, select): the form's own checklist,
 //     onCreate?({ tx, request, application, travelers, organizationId }): rows written with the request,
@@ -27,7 +30,10 @@ export function registerApplicationForm(codes, form) {
   for (const code of [].concat(codes)) forms.set(code, Object.freeze({ basics: {}, documentsRequired: true, ...form }));
 }
 export const applicationForm = (code) => forms.get(String(code || "").toUpperCase()) || null;
-export const hasApplicationForm = (request) => Boolean(applicationForm(request?.visaType?.code) && request?.intakeData?.application);
+/** The code a request's form is registered under: its visa type's, else its service's. */
+export const formCodeOf = (request) => request?.visaType?.code || request?.serviceRef?.code || null;
+export const hasApplicationForm = (request) => Boolean(applicationForm(formCodeOf(request)) && request?.intakeData?.application);
+export const hasVisaApplication = (request) => hasApplicationForm(request) && applicationForm(formCodeOf(request)).visa !== false;
 
 const MAX = { TEXT: 200, SELECT: 60, DATE: 10, NUMBER: 12, YES_NO: 5 };
 

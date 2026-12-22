@@ -1,5 +1,7 @@
 import { confirmRateHandler, postReconciliation, postResolution } from "../payment-settlement/payment-settlement.controller.js";
 import { mountStaffFamilyVisit } from "../family-visit/family-visit.routes.js";
+import { mountStaffTicketCases } from "../ticket-cases/ticket-cases.routes.js";
+import { mountStaffFerryBooking } from "../ferries/ferry-desk.routes.js";
 import { getStaffApplication } from "../application-forms/application-requests.js";
 import { changeHandlers, patchChange } from "../service-changes/service-changes.controller.js";
 import { postClaim } from "./contact-request-claim.js";
@@ -459,5 +461,7 @@ router.get(
 );
 
 mountStaffFamilyVisit(router, { guard: [requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization], uploadDeliverable: handleDeliverableUpload });
+mountStaffTicketCases(router, { inOrganization: requireContactRequestOrganization, uploadTicket: handleDeliverableUpload, uploadEvidence: handleReceiptUpload });
+mountStaffFerryBooking(router, { guard: [requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization] });
 
 export default router;

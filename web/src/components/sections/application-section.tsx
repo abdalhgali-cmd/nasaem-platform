@@ -5,6 +5,7 @@ import { CheckCircle2, Clock3, Loader2, Plane } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { FamilyVisitSection, type FamilyVisit } from "@/components/sections/family-visit-section";
+import { FerryTripCard, type FerryTrip } from "@/components/sections/ferry-trip-card";
 import { customerErrorMessage } from "@/lib/network-error";
 
 // A submitted application on /track (backend application-requests.js
@@ -18,6 +19,7 @@ export type ApplicationView = {
   target: { dueAt: string | null; hours: number } | null;
   tickets: { mode: "AIR" | "SEA"; label: string; state: "OFFERED" | "REQUESTED" | "READY"; inquiryId: string | null }[];
   familyVisit?: FamilyVisit;
+  ferry?: FerryTrip | null;
   changes: { id: string; label: string; status: string; statusText: string; canCancel: boolean; requested: { entryDate?: string } | null; reviewNote?: string | null }[];
   availableChanges: { kind: string; label: string }[];
 };
@@ -54,6 +56,7 @@ export function ApplicationSection({ requestId, application, closed, onActionCom
   return (
     <section className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3 min-[400px]:p-4" data-testid="application-view" aria-label="تفاصيل الطلب">
       <Rows rows={application.rows} />
+      {application.ferry ? <FerryTripCard trip={application.ferry} /> : null}
       {application.target && !closed ? <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><Clock3 className="size-4" />{application.target.dueAt ? <>الموعد المستهدف للإنجاز: <bdi dir="ltr">{application.target.dueAt.slice(0, 10)}</bdi></> : `المدة المستهدفة ${application.target.hours} ساعة عمل بعد تأكيد السداد`} (غير مضمون)</p> : null}
       <ul className="mt-3 grid gap-2">
         {application.travelers.map((traveler) => (

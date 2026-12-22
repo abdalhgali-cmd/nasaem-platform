@@ -5,6 +5,13 @@ const TODAY = () => new Date().toISOString().slice(0, 10);
 export function fieldShown(field, values = {}) {
   return !field.showWhen || Object.entries(field.showWhen).every(([key, allowed]) => [].concat(allowed).includes(values[key] ?? ""));
 }
+/** The values after one changes: answers that depended on the old one are dropped. */
+export function withValue(fields, values, key, value) {
+  const next = { ...values, [key]: value };
+  const drop = (changed) => { for (const f of fields) if (f.showWhen?.[changed] !== undefined && next[f.key]) { delete next[f.key]; drop(f.key); } };
+  if (values[key] !== value) drop(key);
+  return next;
+}
 export const slotKeyOf = (slot) => `${slot.requirementId}::${slot.travelerIndex ?? ""}`;
 
 // What is sent: a later traveler's shared fields only when their trip differs.
@@ -72,6 +79,7 @@ export function applicationHtml(application, esc, { closed = false } = {}) {
     <div class="detail-block review" id="applicationBlock">
       <h4>تفاصيل الطلب</h4>
       ${rowsHtml(application.rows, esc)}
+      ${application.ferry ? ferryTripHtml(application.ferry, esc) : ""}
       ${target && !closed ? `<p class="field-hint">${target.dueAt ? `الموعد المستهدف للإنجاز: <bdi>${esc(target.dueAt.slice(0, 10))}</bdi>` : `المدة المستهدفة ${esc(target.hours)} ساعة عمل بعد تأكيد السداد`} (غير مضمون).</p>` : ""}
       ${application.travelers.map((t) => `
         <div class="info-note" data-application-traveler="${esc(t.id)}">
@@ -85,6 +93,73 @@ export function applicationHtml(application, esc, { closed = false } = {}) {
       ${offered.length ? "<p><b>صدرت التأشيرة. هل تريد حجز التذكرة معنا؟ (اختياري)</b></p>" : ""}
       ${tickets.map((t) => (t.state === "OFFERED" ? `<button type="button" class="primary" data-application-ticket="${esc(t.mode)}">${esc(t.label)}: أرسلوا لي السعر</button>` : `<p class="field-hint">${esc(t.label)}: ${t.state === "READY" ? "جاهزة في الطلب المرتبط." : "الطلب لدى الوكالة، وسيصلك السعر."}</p>`)).join("")}
     </div>`;
+}
+
+/** The booked sailing as it stands now (backend ferries/ferry-booking.js). */
+export function ferryTripHtml(trip, esc) {
+  const times = [trip.arriveBy && `الحضور ${trip.arriveBy}`, trip.departureTime && `الإبحار ${trip.departureTime}`, trip.arrivalTime && `الوصول ${trip.arrivalTime}`, trip.operator && `شركة ${trip.operator}`].filter(Boolean).join(" · ");
+  return `
+    <div class="info-note" id="ferryTrip" data-status="${esc(trip.status)}">
+      <b>${esc(trip.vessel)} — ${esc(trip.classLabel)}</b>: ${esc(trip.statusText)}
+      <p>من ${esc(trip.origin)} إلى ${esc(trip.destination)} — <bdi>${esc(trip.date)}</bdi></p>
+      <p class="field-hint">${esc(times)}</p>
+      ${trip.notes ? `<p class="field-hint">${esc(trip.notes)}</p>` : ""}
+      <p>${trip.supplierBooked ? "✓ أكدت شركة النقل الحجز" : "لم يتأكد الحجز لدى شركة النقل بعد."}</p>
+    </div>
+    ${trip.messages.map((m) => `<div class="info-note application-warning" data-sailing-message="${esc(m.id)}"><b>${esc(m.title)}</b> <bdi>${esc(String(m.at).slice(0, 10))}</bdi><p>${esc(m.body)}</p></div>`).join("")}`;
+}
+
+/** Changing or cancelling a paid ticket (backend ticket-cases/). */
+export function ticketCasesHtml(data, esc) {
+  if (!data || (!data.canAsk && !data.cases.length)) return "";
+  const line = (label, value, currency) => `<div class="review-row"><span>${esc(label)}</span><b><bdi>${esc(value)} ${esc(currency)}</bdi></b></div>`;
+  const quote = (c) => {
+    const q = c.quote;
+    const refund = c.kind === "CANCEL" || Number(q.refundable) > 0;
+    return `${c.kind === "CANCEL" && q.base ? line("المدفوع عن هذه التذاكر", q.base, q.currency) : ""}${q.lines.map((l) => line(l.label, `${c.kind === "CANCEL" ? "- " : ""}${l.amount}`, q.currency)).join("")}${refund ? line("المبلغ المسترد", q.refundable, q.currency) : line("المطلوب سداده", q.total, q.currency)}<p class="field-hint">الشروط: ${esc(q.conditions)}</p>`;
+  };
+  const answer = (c) => `
+    <form class="form" data-case-answer="${esc(c.id)}">
+      ${Number(c.quote.refundable) > 0 ? `<p><b>الحساب الذي نحوّل إليه</b></p>
+      <label class="field"><span>اسم صاحب الحساب *</span><input name="beneficiary" required minlength="3" maxlength="120"></label>
+      <label class="field"><span>البنك *</span><input name="bankName" required minlength="2" maxlength="120"></label>
+      <label class="field"><span>رقم الحساب أو الآيبان *</span><input name="accountNumber" dir="ltr" required minlength="6" maxlength="40" autocomplete="off"></label>
+      <p class="field-hint">تظهر بيانات الحساب للمالية فقط.</p>` : ""}
+      <label class="confirm-check"><input type="checkbox" name="agree" required> <span>أوافق على المبالغ والشروط أعلاه.</span></label>
+      <button type="submit" class="primary">${c.kind === "CANCEL" ? "تأكيد الإلغاء" : "تأكيد التعديل"}</button>
+      <button type="button" class="secondary" data-case-decline="${esc(c.id)}">لا أوافق</button>
+    </form>`;
+  return `
+    <div class="detail-block review" id="ticketCases">
+      <h4>تعديل التذكرة أو إلغاؤها</h4>
+      ${data.cases.slice(0, 4).map((c) => `
+        <div class="info-note" data-ticket-case="${esc(c.id)}" data-status="${esc(c.status)}">
+          <b>${esc(c.label)}</b>: ${esc(c.statusText)}
+          ${c.requested ? `<p>${esc(c.requested)}</p>` : ""}${c.kind === "CANCEL" ? `<p class="field-hint">${esc(c.travelers.join("، "))}</p>` : ""}${c.note ? `<p>${esc(c.note)}</p>` : ""}
+          ${c.quote ? quote(c) : ""}
+          ${c.status === "QUOTED" ? answer(c) : ""}
+          ${c.status === "ACCEPTED" && c.payment ? "<p><b>أكمل سداد رسوم التعديل من الطلب المرتبط في طلباتي.</b></p>" : ""}
+          ${c.canWithdraw ? `<button type="button" class="link-btn" data-case-withdraw="${esc(c.id)}">سحب الطلب</button>` : ""}
+        </div>`).join("")}
+      ${data.canAsk ? '<button type="button" class="secondary" data-case-ask="MODIFY">طلب تعديل</button><button type="button" class="secondary" data-case-ask="CANCEL">طلب إلغاء</button>' : ""}
+    </div>`;
+}
+
+/** The request form for a change (`sailings` for a ferry) or a cancellation. */
+export function ticketCaseFormHtml(kind, data, sailings, esc) {
+  const change = kind === "MODIFY";
+  const terms = change ? data.terms?.change : data.terms?.cancel;
+  const choices = change ? (sailings || []).flatMap((s) => s.classes.map((c) => ({ value: `${s.id}|${c.key}`, label: `${s.directionLabel} — ${s.date} — ${s.vessel}${s.departureTime ? ` — ${s.departureTime}` : ""} — ${c.label}` }))) : [];
+  return `
+    <form id="ticketCaseForm" class="form detail-block">
+      <h4>${change ? "طلب تعديل التذكرة" : "طلب إلغاء التذكرة"}</h4>
+      ${terms ? `<p class="info-note application-warning">الشروط: ${esc(terms)}</p>` : ""}
+      ${choices.length ? `<label class="field"><span>الرحلة الجديدة</span><select name="sailing"><option value="">اختر</option>${choices.map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("")}</select></label>` : ""}
+      ${data.travelers.length > 1 ? (change && data.wholeRequest ? '<p class="field-hint">يشمل التعديل كل ركاب الطلب.</p>' : `<fieldset><legend>لمن؟</legend>${data.travelers.map((t) => `<label class="confirm-check"><input type="checkbox" name="traveler" value="${esc(t.id)}" checked> <span>${esc(t.name)}</span></label>`).join("")}</fieldset>`) : ""}
+      <label class="field"><span>${change ? "التعديل المطلوب أو ملاحظة" : "السبب (اختياري)"}</span><input name="note" maxlength="300"></label>
+      <p class="field-hint">تعرض عليك الوكالة المبالغ والشروط أولًا، ولا يُنفَّذ شيء قبل موافقتك.</p>
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
 }
 
 const feeText = (fee) => `${fee.perPerson} ${fee.currency} × ${fee.people} = ${fee.total} ${fee.currency}`;

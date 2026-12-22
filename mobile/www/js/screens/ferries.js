@@ -1,9 +1,12 @@
 import { api } from "../api.js";
 import { esc, toast, setLoading } from "../ui.js";
 import { icon } from "../icons.js";
+import { renderApplicationForm } from "./application-form.js";
 import { renderIntakeScreen } from "./intake.js";
 
-// Ferries: the customer describes the sea trip (route, direction, dates,
+// Ferries. Published sailings are chosen, priced and paid directly through the
+// server-described form. Any other route, or a time without a timetable, is
+// the plain request below: the customer describes the sea trip (route, direction, dates,
 // preferred operator); the traveler details and documents follow in the shared
 // request form. Routes and operators come from the agency's schedules; when
 // none are published the customer types the ports, nothing is made up.
@@ -15,15 +18,27 @@ export async function renderFerriesScreen({ bodyEl, params }) {
   let tripType = "ONE_WAY";
   let routes = [];
   let carriers = [];
+  let sailings = [];
 
   try {
     const res = await api("/ferries/public");
     const operators = res.data?.operators || [];
     const schedules = res.data?.schedules || [];
+    sailings = res.data?.sailings || [];
     routes = [...new Set(schedules.map((s) => `${s.origin} → ${s.destination}`))];
     carriers = operators.map((operator) => operator.name).filter(Boolean);
   } catch {
     // Without published schedules the form asks for the ports directly.
+  }
+
+  if (sailings.length && !params.special) {
+    bodyEl.innerHTML = `
+      <div class="service-hero"><div class="service-hero-icon">${icon("ferry", { size: 36 })}</div><h2>حجوزات البواخر</h2><p>اختر رحلتك ودرجتك واعرف الإجمالي قبل الدفع.</p></div>
+      <div id="ferryBooking"></div>
+      <button type="button" class="link-btn" id="ferrySpecialBtn">لا تجد رحلتك أو تريد ذهابًا وعودة؟ أرسل طلبًا خاصًا</button>`;
+    // A fresh element: the plain form must not inherit this form's listeners.
+    bodyEl.querySelector("#ferrySpecialBtn").addEventListener("click", () => renderFerriesScreen({ bodyEl, params: { ...params, special: true } }));
+    return renderApplicationForm({ bodyEl: bodyEl.querySelector("#ferryBooking"), item, service: true });
   }
 
   const today = new Date().toISOString().slice(0, 10);
