@@ -115,6 +115,13 @@ describe("booking", () => {
     assert.equal((await fare("DALILA", "FIRST_BED", { adult: "450", scheduleId: sailing.id })).status, 201);
     assert.equal((await check(sailing, "FIRST_BED", [person()])).price.total, "450");
   });
+  test("Jeddah to Suakin has its own sailings and its own fare", async () => {
+    const back = await sail("OMAN", day(21), { direction: "JEDDAH_SUAKIN" });
+    assert.equal((await fare("OMAN", "SEAT")).status, 201);
+    assert.equal((await check(back, "SEAT", [person()])).price, null, "the other direction's fare never applies");
+    assert.equal((await fare("OMAN", "SEAT", { direction: "JEDDAH_SUAKIN", adult: "260" })).status, 201);
+    assert.equal((await check(back, "SEAT", [person()])).price.total, "260");
+  });
   test("four Arabic names, passport, birth date and nationality; nothing else is asked for", async () => {
     const sailing = await sail("OMAN", day(21));
     const errors = (await check(sailing, "SEAT", [{ fullName: "محمد أحمد" }])).errors.map((e) => e.key);

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
@@ -72,6 +72,42 @@ function FieldInput({ field, value, onChange, id }: { field: FormField; value: s
       {field.suggestions ? <datalist id={`${id}-list`}>{field.suggestions.map((s) => <option key={s} value={s} />)}</datalist> : null}
       {field.hint ? <span className="mt-1 block text-xs font-normal text-muted-foreground">{field.hint}</span> : null}
     </label>
+  );
+}
+
+type PassportReading = { latinName: string | null; passportNo: string | null; birthDate: string | null; nationality: string | null; expiry: string | null; expired: boolean };
+
+// Reads the passport's data page (backend application-forms/passport-reader).
+// The picture is not stored by the reading; typing by hand always works.
+function PassportReader({ itemId, index, onRead }: { itemId: string; index: number; onRead: (file: File, read: PassportReading) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [note, setNote] = React.useState<{ ok: boolean; text: string } | null>(null);
+  async function read(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const body = new FormData();
+      body.set("image", file);
+      const res = await fetch(`${API_URL}/application-forms/${encodeURIComponent(itemId)}/passport`, { method: "POST", body });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.data) throw new Error(payload?.message || "لم نتمكن من قراءة الجواز. اكتب البيانات يدويًا.");
+      onRead(file, payload.data);
+      setNote({ ok: !payload.data.expired, text: payload.data.expired ? "قرأنا الجواز، لكنه منتهي الصلاحية. راجع البيانات، وقد تحتاج إلى تجديده." : "قرأنا الجواز. راجع البيانات قبل الإرسال." });
+    } catch (err) {
+      setNote({ ok: false, text: customerErrorMessage(err, "لم نتمكن من قراءة الجواز. اكتب البيانات يدويًا.") });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="sm:col-span-2" data-testid={`passport-reader-${index}`}>
+      <label className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-primary/30 px-3 text-sm font-bold text-primary focus-within:ring-2 focus-within:ring-primary hover:bg-primary/5 ${busy ? "pointer-events-none opacity-60" : ""}`}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4" />}{busy ? "نقرأ الجواز…" : "املأ البيانات من صورة الجواز"}
+        <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void read(file); }} />
+      </label>
+      {note ? <p role="status" className={`mt-2 text-xs font-semibold ${note.ok ? "text-success" : "text-amber-700 dark:text-amber-400"}`}>{note.text}</p> : null}
+    </div>
   );
 }
 
@@ -187,6 +223,20 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     setFiles((current) => ({ ...current, [slotKey(slot)]: file }));
   }
 
+  // What the passport says fills only what is still empty, for the customer to
+  // review; the same picture becomes the traveler's passport file.
+  function applyPassport(index: number, file: File, read: PassportReading) {
+    const traveler = travelers[index];
+    setTraveler(index, {
+      ...(!traveler.fullName.trim() && !form!.basics.arabicFourNames && read.latinName ? { fullName: read.latinName } : {}),
+      ...(!traveler.passportNo.trim() && read.passportNo ? { passportNo: read.passportNo } : {}),
+      ...(!traveler.birthDate && read.birthDate ? { birthDate: read.birthDate } : {}),
+      ...(form!.basics.nationality && !traveler.nationality.trim() && read.nationality ? { nationality: read.nationality } : {}),
+    });
+    const slot = slots.find((s) => s.travelerIndex === index && /جواز/.test(requirementOf.get(s.requirementId)?.name || ""));
+    if (slot && !files[slotKey(slot)]) pickFile(slot, file);
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -270,6 +320,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
         return (
           <fieldset key={index} className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2" data-testid="application-traveler">
             <legend className="px-2 font-extrabold">المسافر {index + 1}</legend>
+            {form.basics.passportNo || !form.basics.arabicFourNames ? <PassportReader itemId={itemId} index={index} onRead={(file, read) => applyPassport(index, file, read)} /> : null}
             <label className="text-sm font-bold sm:col-span-2">{form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
             {form.basics.passportNo ? <label className="text-sm font-bold">رقم الجواز *<input dir="ltr" value={traveler.passportNo} onChange={(e) => setTraveler(index, { passportNo: e.target.value.toUpperCase() })} className={input} /></label> : null}
             {form.basics.birthDate ? <label className="text-sm font-bold">تاريخ الميلاد *<input type="date" max={todayText()} value={traveler.birthDate} onChange={(e) => setTraveler(index, { birthDate: e.target.value })} className={input} /></label> : null}

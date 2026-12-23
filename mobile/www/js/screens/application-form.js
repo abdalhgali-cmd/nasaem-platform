@@ -1,10 +1,10 @@
-import { api, ApiError } from "../api.js";
+import { api, ApiError, apiUpload } from "../api.js";
 import { esc, errorState, setLoading, toast } from "../ui.js";
 import { icon } from "../icons.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
 import { newSubmissionKey, showSubmitted, submitFailureMessage, submitRequestForm } from "../submission.js";
 import { travelerLabel, validateContact, validateFile } from "../intake-core.js";
-import { detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, slotKeyOf, summaryHtml, withValue } from "../application-view.js";
+import { detailsOf, fieldHtml, fieldShown, fillFromPassport, filesWithoutTraveler, slotKeyOf, summaryHtml, withValue } from "../application-view.js";
 
 // The app's side of a server-described application (application-view.js).
 // Every change is checked by the server; the submission is checked again.
@@ -55,6 +55,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
       <fieldset class="traveler-card" data-traveler="${index}">
         <legend>المسافر ${index + 1}</legend>
         ${values.travelers.length > 1 ? `<button type="button" class="link-btn traveler-remove" data-remove="${index}">إزالة</button>` : ""}
+        ${form.basics.passportNo || !form.basics.arabicFourNames ? `<label class="chip-btn passport-read">${icon("camera", { size: 16 })}<span>املأ البيانات من صورة الجواز</span><input type="file" class="sr-only" accept="image/jpeg,image/png,image/webp" data-passport="${index}"></label><p class="field-hint" data-passport-note="${index}" role="status">${esc(traveler.note || "")}</p>` : ""}
         <label class="field"><span>${form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}</span><input name="t${index}.fullName" value="${esc(traveler.fullName)}" autocomplete="off"></label>
         ${form.basics.passportNo ? `<label class="field"><span>رقم الجواز *</span><input name="t${index}.passportNo" dir="ltr" value="${esc(traveler.passportNo)}" autocomplete="off"></label>` : ""}
         ${form.basics.birthDate ? `<label class="field"><span>تاريخ الميلاد *</span><input name="t${index}.birthDate" type="date" value="${esc(traveler.birthDate)}"></label>` : ""}
@@ -121,6 +122,30 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     else if (name in values) values[name] = value;
   }
 
+  // «قراءة الجواز» (backend passport-reader.js): fills only what is still
+  // empty, for the customer to review; the same picture becomes their file.
+  async function readPassport(index, file) {
+    const traveler = values.travelers[index];
+    if (!file || !traveler || traveler.reading) return;
+    traveler.reading = true;
+    traveler.note = "نقرأ الجواز…";
+    bodyEl.querySelector(`[data-passport-note="${index}"]`).textContent = traveler.note;
+    try {
+      const payload = new FormData();
+      payload.set("image", file, file.name);
+      const { data } = await apiUpload(`/application-forms/${encodeURIComponent(item.id)}/passport`, payload);
+      fillFromPassport(traveler, data, form.basics);
+      const slot = (check?.documents || []).find((s) => s.travelerIndex === values.travelers.indexOf(traveler) && /جواز/.test(requirements.get(s.requirementId)?.name || ""));
+      if (slot && !files.has(slotKeyOf(slot)) && !validateFile(file, requirements.get(slot.requirementId))) files.set(slotKeyOf(slot), file);
+      traveler.note = data.expired ? "قرأنا الجواز، لكنه منتهي الصلاحية. راجع البيانات، وقد تحتاج إلى تجديده." : "قرأنا الجواز. راجع البيانات قبل الإرسال.";
+    } catch (error) {
+      traveler.note = error.offline ? "لا يوجد اتصال. اكتب البيانات يدويًا أو أعد المحاولة." : error.message;
+    } finally {
+      traveler.reading = false;
+    }
+    if (bodyEl.isConnected && !submitting) { draw(); scheduleCheck(); }
+  }
+
   bodyEl.addEventListener("input", (event) => {
     if (submitting || !event.target.name || !event.target.closest("#applicationForm")) return;
     read(event.target);
@@ -130,6 +155,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     const { target } = event;
     if (submitting || !target.closest("#applicationForm")) return;
     if (target.id === "confirmApplicationTotal") { confirmedFor = target.checked ? priceKey() : ""; return; }
+    if (target.dataset.passport) { readPassport(Number(target.dataset.passport), target.files?.[0]); return; }
     if (target.dataset.slot) {
       const file = target.files?.[0];
       const problem = validateFile(file, requirements.get(target.dataset.slot.split("::")[0]));

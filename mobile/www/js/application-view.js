@@ -12,6 +12,15 @@ export function withValue(fields, values, key, value) {
   if (values[key] !== value) drop(key);
   return next;
 }
+/** What a passport reading may fill: only what is still empty, never the Arabic name. */
+export function fillFromPassport(traveler, read, basics = {}) {
+  if (!traveler.fullName.trim() && !basics.arabicFourNames && read.latinName) traveler.fullName = read.latinName;
+  if (!traveler.passportNo.trim() && read.passportNo) traveler.passportNo = read.passportNo;
+  if (!traveler.birthDate && read.birthDate) traveler.birthDate = read.birthDate;
+  if (basics.nationality && !traveler.nationality.trim() && read.nationality) traveler.nationality = read.nationality;
+  return traveler;
+}
+
 export const slotKeyOf = (slot) => `${slot.requirementId}::${slot.travelerIndex ?? ""}`;
 
 // What is sent: a later traveler's shared fields only when their trip differs.

@@ -48,6 +48,7 @@ const PUBLIC_ROUTES = new Set([
   // What a service asks for and a stateless check of the answers.
   "GET /api/application-forms/:itemId",
   "POST /api/application-forms/:itemId/check",
+  "POST /api/application-forms/:itemId/passport",
   "GET /api/site-assets",
   "GET /api/site-assets/:key/file",
   "GET /api/flights/search",
