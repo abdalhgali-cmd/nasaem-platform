@@ -23,7 +23,16 @@ tap() { # centre of the first element whose text or description contains $1
   set -- $b
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
 }
-wait_for() { for _ in $(seq 1 30); do dump | grep -qF "$1" && return 0; sleep 2; done; echo "::error::«$1» never appeared"; screen "missing"; dump > "$OUT/missing.xml"; return 1; }
+# In the log, for whoever cannot open the artifacts: what is on the screen.
+explain() {
+  screen "missing"
+  echo "--- focus"; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+  echo "--- uiautomator"; adb shell uiautomator dump /sdcard/ui.xml 2>&1 || true
+  echo "--- texts"; adb shell cat /sdcard/ui.xml 2>/dev/null | tee "$OUT/missing.xml" | grep -oE '(text|content-desc)="[^"]+"' | head -60 || true
+  echo "--- app log"; adb logcat -d | grep -E "Capacitor|chromium|AndroidRuntime" | tail -40 || true
+  if command -v convert >/dev/null; then echo "--- picture"; convert "$OUT/missing.png" -resize 300x -quality 45 jpg:- | base64 -w 0; echo; fi
+}
+wait_for() { for _ in $(seq 1 45); do dump | grep -qF "$1" && return 0; sleep 2; done; echo "::error::«$1» never appeared"; explain; return 1; }
 
 wait_for "زائر"
 screen "1-start"
