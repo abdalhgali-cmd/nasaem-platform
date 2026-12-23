@@ -52,6 +52,35 @@ export function renderWelcomeScreen({ bodyEl, params = {} }) {
   bodyEl.querySelector("#trackPrevious").addEventListener("click", () => (params.onTrackRequest || params.onContinueAsGuest)?.());
 }
 
+async function wireGoogle(form, selector) {
+  const submit = form.querySelector(selector);
+  try {
+    if (!(await auth.googleLoginAvailable()) || !form.isConnected) return;
+  } catch {
+    return;
+  }
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "googleLogin";
+  button.className = "secondary";
+  button.textContent = "المتابعة باستخدام Google";
+  button.addEventListener("click", async () => {
+    if (submit.disabled || button.disabled || !form.isConnected) return;
+    submit.disabled = true;
+    setLoading(button, true, "جارٍ الدخول…");
+    try {
+      await auth.loginWithGoogle();
+      onAuthenticated();
+    } catch (error) {
+      toast(error.message, { tone: "error" });
+    } finally {
+      submit.disabled = false;
+      setLoading(button, false);
+    }
+  });
+  submit.after(button);
+}
+
 export function renderLoginScreen({ bodyEl, params = {} }) {
   bodyEl.innerHTML = `
     <form id="loginForm" class="form auth-form" novalidate>
@@ -70,7 +99,6 @@ export function renderLoginScreen({ bodyEl, params = {} }) {
       </label>
       <button type="button" class="link-btn" id="forgotPasswordLink">نسيت كلمة المرور؟</button>
       <button type="submit" class="primary" id="loginSubmit">تسجيل الدخول</button>
-      <button type="button" class="secondary" id="googleLogin" hidden>المتابعة باستخدام Google</button>
       <p class="auth-switch">ليس لديك حساب؟ <button type="button" class="link-btn" id="toRegister">أنشئ حسابًا جديدًا</button></p>
     </form>
   `;
@@ -81,20 +109,13 @@ export function renderLoginScreen({ bodyEl, params = {} }) {
   bodyEl.querySelector("#toRegister").addEventListener("click", () => go("register", {}, { title: "إنشاء حساب" }));
 
   const form = bodyEl.querySelector("#loginForm");
-  const googleButton = bodyEl.querySelector("#googleLogin");
-  auth.googleLoginAvailable().then((enabled) => { if (googleButton.isConnected) googleButton.hidden = !enabled; }).catch(() => {});
-  googleButton.addEventListener("click", async () => {
-    if (googleButton.disabled) return;
-    setLoading(googleButton, true, "جارٍ الدخول…");
-    try { await auth.loginWithGoogle(); onAuthenticated(); }
-    catch (error) { toast(error.message, { tone: "error" }); }
-    finally { setLoading(googleButton, false); }
-  });
+  wireGoogle(form, "#loginSubmit");
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     form.querySelectorAll(".field-error").forEach((el) => el.remove());
     const data = Object.fromEntries(new FormData(form));
     const submitBtn = bodyEl.querySelector("#loginSubmit");
+    if (submitBtn.disabled) return;
     setLoading(submitBtn, true, "جارٍ الدخول…");
     try {
       await auth.login(data);
@@ -144,11 +165,13 @@ export function renderRegisterScreen({ bodyEl }) {
   bodyEl.querySelector("#toLogin").addEventListener("click", () => go("login", {}, { title: "تسجيل الدخول" }));
 
   const form = bodyEl.querySelector("#registerForm");
+  wireGoogle(form, "#registerSubmit");
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     form.querySelectorAll(".field-error").forEach((el) => el.remove());
     const data = Object.fromEntries(new FormData(form));
     const submitBtn = bodyEl.querySelector("#registerSubmit");
+    if (submitBtn.disabled) return;
     setLoading(submitBtn, true, "جارٍ الإنشاء…");
     try {
       await auth.register(data);
