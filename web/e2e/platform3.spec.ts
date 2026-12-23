@@ -798,6 +798,12 @@ test.describe("Umrah Packages — admin data reflects publicly", () => {
 // nav bar only ever held category-level links (التأشيرات), never
 // individual service links, on this site.
 test.describe("Direct service routing — no intermediate catalog browsing", () => {
+  // The dev server compiles a page when it is first asked for, and again after
+  // evicting it in a long run: that is not part of the click measured below.
+  test.beforeEach(async ({ request }) => {
+    for (const route of ["/visas/egypt-security-approval", "/visas/saudi-family-visit"]) expect((await request.get(route)).ok()).toBeTruthy();
+  });
+
   test("Services catalog: Egypt Security Approval card goes straight to its dedicated page", async ({ page }) => {
     await page.goto("/services", { waitUntil: "domcontentloaded" });
     await page.getByText("استعرض الخدمات المتاحة حاليًا من كتالوج NASAEM").scrollIntoViewIfNeeded();
