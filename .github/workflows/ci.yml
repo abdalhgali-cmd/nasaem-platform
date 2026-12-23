@@ -266,8 +266,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend, web]
     # The suite runs serially (workers: 1, shared DB fixtures) and takes
-    # 23–29 minutes; a real hang fails here instead of after GitHub's 6 h.
-    timeout-minutes: 45
+    # 29–33 minutes. Installing the browser's system packages takes seconds,
+    # or 18 minutes when the Ubuntu mirror is slow (seen twice on 2026-12-23).
+    # A real hang still fails here instead of after GitHub's 6 h.
+    timeout-minutes: 70
 
     services:
       postgres:
