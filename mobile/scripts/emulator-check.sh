@@ -15,9 +15,9 @@ adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity"
 screen() { adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml || true; }
-tap() { # centre of the first element whose text or description contains $1
+tap() { # centre of the last element whose whole text is $1 (the tab bar comes last)
   local b
-  b="$(dump | tr '>' '\n' | grep -F "$1" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ')" || true
+  b="$(dump | tr '>' '\n' | grep -F -e "text=\"$1\"" -e "content-desc=\"$1\"" | tail -1 | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ')" || true
   [ -n "$b" ] || return 1
   # shellcheck disable=SC2086
   set -- $b
@@ -34,9 +34,9 @@ explain() {
 }
 wait_for() { for _ in $(seq 1 45); do dump | grep -qF "$1" && return 0; sleep 2; done; echo "::error::«$1» never appeared"; explain; return 1; }
 
-wait_for "زائر"
+wait_for "المتابعة كزائر"
 screen "1-start"
-tap "زائر"
+tap "المتابعة كزائر"
 # The three country visas exist only in the QA catalogue: seeing them proves
 # the installed app reached the updated QA backend.
 wait_for "الخدمات"
@@ -44,5 +44,6 @@ screen "2-home"
 tap "الخدمات"
 wait_for "أوغندا"
 screen "3-services-from-qa"
+if dump | grep -qF "لا يوجد اتصال بالإنترنت"; then echo "::error::the app says it is offline"; explain; exit 1; fi
 if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PACKAGE"; then echo "::error::the app crashed"; exit 1; fi
 echo "Release APK runs and shows the QA catalogue."
