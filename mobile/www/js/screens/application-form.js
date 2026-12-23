@@ -3,8 +3,20 @@ import { esc, errorState, setLoading, toast } from "../ui.js";
 import { icon } from "../icons.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
 import { newSubmissionKey, showSubmitted, submitFailureMessage, submitRequestForm } from "../submission.js";
-import { travelerLabel, validateContact, validateFile } from "../intake-core.js";
+import { draftKey, parseDraft, serializeDraft, travelerLabel, validateContact, validateFile } from "../intake-core.js";
 import { detailsOf, fieldHtml, fieldShown, fillFromPassport, filesWithoutTraveler, slotKeyOf, summaryHtml, withValue } from "../application-view.js";
+
+/** Puts the kept draft into the form's values; true when there was one. */
+export function restoreDraft(storageKey, values, { initialCase, travelers, newTraveler }) {
+  let draft = null;
+  try { draft = parseDraft(localStorage.getItem(storageKey)); } catch { /* storage blocked */ }
+  if (!draft?.values?.travelers?.length) return false;
+  const chosen = Object.keys(initialCase).length > 0;
+  const people = draft.values.travelers.map((t) => ({ ...newTraveler(), ...t }));
+  if (chosen) { people.length = Math.min(people.length, Math.max(1, travelers)); while (people.length < travelers) people.push(newTraveler()); }
+  Object.assign(values, { name: draft.values.name || values.name, phone: draft.values.phone || values.phone, email: draft.values.email || values.email, case: { ...draft.values.case, ...initialCase }, travelers: people });
+  return true;
+}
 
 // The app's side of a server-described application (application-view.js).
 // Every change is checked by the server; the submission is checked again.
@@ -21,6 +33,18 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
   const customer = isAccountUnlocked() ? getCustomer() : null;
   const newTraveler = (fullName = "") => ({ fullName, passportNo: "", birthDate: "", nationality: "", own: false, values: {} });
   const values = { case: { ...initialCase }, travelers: Array.from({ length: Math.max(1, travelers) }, (_, i) => newTraveler(i ? "" : customer?.fullName || "")), name: customer?.fullName || "", phone: customer?.phone || "", email: customer?.email || "" };
+  // What was typed before the app closed or the connection dropped (never the
+  // files). A chosen flight and its number of travelers win over the draft.
+  const storageKey = `${draftKey({ ...item, isVisaType: !service })}:form`;
+  const restored = restoreDraft(storageKey, values, { initialCase, travelers, newTraveler });
+  let saveTimer = null;
+  const store = (action) => { try { action(localStorage); } catch { /* the form works without a draft */ } };
+  const saveDraft = () => {
+    clearTimeout(saveTimer);
+    const typed = { ...values, travelers: values.travelers.map(({ note, reading, ...t }) => t) };
+    saveTimer = setTimeout(() => store((s) => s.setItem(storageKey, serializeDraft(typed))), 400);
+  };
+  const dropDraft = () => { clearTimeout(saveTimer); store((s) => s.removeItem(storageKey)); };
   const travelerFields = form.fields.filter((f) => f.scope === "TRAVELER");
   const requirements = new Map(form.requirements.map((r) => [r.id, r]));
   const submissionKey = newSubmissionKey();
@@ -71,6 +95,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     const caseSlots = (check?.documents || []).filter((s) => s.travelerIndex === null);
     bodyEl.innerHTML = `
       <form id="applicationForm" class="form" novalidate>
+        ${restored ? `<p class="draft-note" id="draftNote">${icon("info", { size: 15 })} استعدنا ما كتبته سابقًا. الملفات تُختار من جديد. <button type="button" class="link-btn" id="discardDraftBtn">ابدأ من جديد</button></p>` : ""}
         ${form.notices.map((n) => `<p class="field-hint">${esc(n)}</p>`).join("")}
         <section class="form-section">${form.fields.filter((f) => f.scope !== "TRAVELER" && f.type !== "HIDDEN" && fieldShown(f, values.case)).map((f) => fieldHtml(f, `c.${f.key}`, values.case[f.key], esc)).join("")}</section>
         <section class="form-section"><h3>المسافرون</h3>${values.travelers.map(travelerHtml).join("")}
@@ -143,12 +168,13 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     } finally {
       traveler.reading = false;
     }
-    if (bodyEl.isConnected && !submitting) { draw(); scheduleCheck(); }
+    if (bodyEl.isConnected && !submitting) { saveDraft(); draw(); scheduleCheck(); }
   }
 
   bodyEl.addEventListener("input", (event) => {
     if (submitting || !event.target.name || !event.target.closest("#applicationForm")) return;
     read(event.target);
+    saveDraft();
     if (!["name", "phone", "email"].includes(event.target.name)) scheduleCheck();
   });
   bodyEl.addEventListener("change", (event) => {
@@ -163,16 +189,25 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
       if (file) { files.set(target.dataset.slot, file); draw(); }
       return;
     }
-    if (target.type === "radio" || target.type === "checkbox" || target.tagName === "SELECT") { read(target); draw(); scheduleCheck(); }
+    if (target.type === "radio" || target.type === "checkbox" || target.tagName === "SELECT") { read(target); saveDraft(); draw(); scheduleCheck(); }
   });
   bodyEl.addEventListener("click", (event) => {
     if (submitting) return;
-    if (event.target.closest?.("#addApplicationTraveler")) { values.travelers.push(newTraveler()); draw(); scheduleCheck(); }
+    if (event.target.closest?.("#discardDraftBtn")) {
+      dropDraft();
+      // A fresh element: this one keeps the old form's listeners.
+      const fresh = bodyEl.cloneNode(false);
+      bodyEl.replaceWith(fresh);
+      renderApplicationForm({ bodyEl: fresh, item, service, initialCase, travelers });
+      return;
+    }
+    if (event.target.closest?.("#addApplicationTraveler")) { values.travelers.push(newTraveler()); saveDraft(); draw(); scheduleCheck(); }
     const remove = event.target.closest?.("[data-remove]");
     if (remove) {
       const index = Number(remove.dataset.remove);
       values.travelers.splice(index, 1);
       files = filesWithoutTraveler(files, index);
+      saveDraft();
       draw();
       scheduleCheck();
     }
@@ -209,6 +244,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     for (const s of chosen) payload.append("documents", files.get(slotKeyOf(s)));
     try {
       const outcome = await submitRequestForm(payload, submissionKey);
+      dropDraft();
       showSubmitted(outcome, { serviceName: item.name, phone: values.phone, travelerCount: values.travelers.length, payNow: Boolean(check.price) });
     } catch (error) {
       submitting = false;

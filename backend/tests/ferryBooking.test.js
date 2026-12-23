@@ -130,6 +130,18 @@ describe("booking", () => {
     assert.equal((await check(sailing, "SEAT", [person()])).errors.length, 0);
     assert.equal((await check(sailing, "FIRST_BED", [person()])).errors[0].key, "classKey", "a class the vessel does not have");
   });
+  test("two vessels on one date are two sailings; postponing one moves its own passengers only and keeps their booking", async () => {
+    const date = day(90);
+    const [dalila, mont] = [await sail("DALILA", date), await sail("MONT_EXPRESS", date)];
+    assert.equal((await fare("DALILA", "PULLMAN_SEAT", { adult: "310" })).status, 201);
+    assert.equal((await fare("MONT_EXPRESS", "PULLMAN_SEAT", { adult: "330" })).status, 201);
+    assert.deepEqual([(await check(dalila, "PULLMAN_SEAT", [person()])).price.total, (await check(mont, "PULLMAN_SEAT", [person()])).price.total], ["310", "330"]);
+    const [a, b] = [await paid(dalila, "PULLMAN_SEAT", [person()], "310"), await paid(mont, "PULLMAN_SEAT", [person()], "330")];
+    assert.equal((await desk.patch(`/api/ferries/desk/sailings/${dalila.id}`).send({ date: day(92), status: "POSTPONED" })).body.data?.booked, 1);
+    const [moved, same] = [await a.view(), await b.view()];
+    assert.deepEqual([moved.application.ferry.date, same.application.ferry.date], [day(92), date], JSON.stringify(moved.application.ferry));
+    assert.deepEqual([moved.paymentStatus, moved.outcome], ["CONFIRMED", null]);
+  });
   test("a closed class, a cancelled sailing: not offered, and an unpaid booking on it cannot be paid", async () => {
     const sailing = await sail("OMAN", day(22));
     await fare("OMAN", "SEAT");

@@ -55,6 +55,11 @@ test.describe.serial("flight", () => {
     await customer.getByPlaceholder("الجنسية").fill("سوداني");
     await customer.getByPlaceholder("رقم الجواز").fill(`SYNT${serial}`);
     await customer.locator('input[type="date"]').nth(-3).fill("1990-01-01");
+    // Closing the form by mistake loses nothing that was typed.
+    await customer.getByRole("button", { name: "إغلاق" }).click();
+    await customer.getByRole("button", { name: "متابعة إلى بيانات المسافرين" }).click();
+    await expect(customer.getByPlaceholder("رقم الجواز")).toHaveValue(`SYNT${serial}`);
+    await expect(customer.getByPlaceholder("الاسم الكامل")).toHaveValue("TEST عميل الطيران");
     await customer.getByRole("button", { name: "إرسال طلب الحجز" }).click();
     await expect(customer.getByTestId("flight-request-sent")).toContainText("جاري تأكيد العملية", { timeout: 20_000 });
     const id = (await customer.getByTestId("flight-request-reference").innerText()).trim();

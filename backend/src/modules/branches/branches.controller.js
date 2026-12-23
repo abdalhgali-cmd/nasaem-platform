@@ -3,7 +3,7 @@ import { createBranch, getBranchById, listBranches, updateBranch } from "./branc
 
 export async function getBranches(req, res, next) {
   try {
-    const branches = await listBranches();
+    const branches = await listBranches(req.user.organizationId);
 
     return res.status(200).json({
       success: true,
@@ -17,12 +17,12 @@ export async function getBranches(req, res, next) {
 export async function getBranch(req, res, next) {
   try {
     const { id } = req.params;
-    const branch = await getBranchById(id);
+    const branch = await getBranchById(id, req.user.organizationId);
 
     if (!branch) {
       return res.status(404).json({
         success: false,
-        message: "Branch not found",
+        message: "الفرع غير موجود",
       });
     }
 
@@ -42,16 +42,16 @@ export async function storeBranch(req, res, next) {
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
-        message: "Validation failed",
+        message: "راجع اسم الفرع ورمزه.",
         errors: parsed.error.flatten(),
       });
     }
 
-    const branch = await createBranch(parsed.data);
+    const branch = await createBranch(parsed.data, { userId: req.user.id, organizationId: req.user.organizationId });
 
     return res.status(201).json({
       success: true,
-      message: "Branch created successfully",
+      message: "أُضيف الفرع",
       data: branch,
     });
   } catch (error) {
@@ -67,23 +67,23 @@ export async function patchBranch(req, res, next) {
     if (!parsed.success) {
       return res.status(400).json({
         success: false,
-        message: "Validation failed",
+        message: "راجع اسم الفرع ورمزه.",
         errors: parsed.error.flatten(),
       });
     }
 
-    const branch = await updateBranch(id, parsed.data);
+    const branch = await updateBranch(id, parsed.data, { userId: req.user.id, organizationId: req.user.organizationId });
 
     if (!branch) {
       return res.status(404).json({
         success: false,
-        message: "Branch not found",
+        message: "الفرع غير موجود",
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: "Branch updated successfully",
+      message: "حُفظ الفرع",
       data: branch,
     });
   } catch (error) {

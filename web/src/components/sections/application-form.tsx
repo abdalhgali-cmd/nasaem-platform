@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
 import { customerErrorMessage } from "@/lib/network-error";
+import { clearSubmissionKey, loadSubmissionKey, submissionFingerprint } from "@/lib/submission-key";
+import { clearTypedDraft, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 
 // A service's application, drawn from what the server describes
 // (backend application-forms/): fields, documents, price, target and
@@ -27,6 +29,8 @@ type Check = {
   extras: { key: string; label: string; amount: string; currency: string }[];
 };
 type Values = Record<string, string>;
+type Contact = { name: string; phone: string; email: string };
+type Draft = { caseValues: Values; travelers: Traveler[]; contact: Contact };
 type Traveler = { fullName: string; passportNo: string; birthDate: string; nationality: string; own: boolean; values: Values };
 
 const input = "mt-1 h-12 w-full rounded-xl border border-border bg-background px-4 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
@@ -119,7 +123,9 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const [reload, setReload] = React.useState(0);
   const [caseValues, setCaseValues] = React.useState<Values>({});
   const [travelers, setTravelers] = React.useState<Traveler[]>([emptyTraveler()]);
-  const [contact, setContact] = React.useState({ name: "", phone: "", email: "" });
+  const [contact, setContact] = React.useState<Contact>({ name: "", phone: "", email: "" });
+  const [restored, setRestored] = React.useState(false);
+  const draftLoaded = React.useRef(false);
   const [files, setFiles] = React.useState<Record<string, File>>({});
   const [check, setCheck] = React.useState<Check | null>(null);
   const [checking, setChecking] = React.useState(false);
@@ -137,6 +143,27 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring browser-tab state once on mount.
     if (pending) setResult({ id: pending.requestId, access: pending.access, resumed: true });
   }, [surface]);
+
+  // What was typed before a reload or a dropped connection (never the files).
+  React.useEffect(() => {
+    const draft = readTypedDraft<Draft>(surface);
+    if (draft?.travelers?.length) {
+      /* eslint-disable react-hooks/set-state-in-effect -- restoring what this browser kept, once on mount. */
+      setCaseValues(draft.caseValues ?? {});
+      setTravelers(draft.travelers);
+      setContact(draft.contact ?? { name: "", phone: "", email: "" });
+      setRestored(true);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    }
+    draftLoaded.current = false;
+  }, [surface]);
+  React.useEffect(() => {
+    // The first run sees the form as it was before the draft came back.
+    if (!draftLoaded.current) { draftLoaded.current = true; return; }
+    if (result) return;
+    const timer = window.setTimeout(() => saveTypedDraft(surface, { caseValues, travelers, contact }), 300);
+    return () => window.clearTimeout(timer);
+  }, [surface, result, caseValues, travelers, contact]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -203,6 +230,17 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const who = (index: number) => `المسافر ${index + 1}${travelers[index]?.fullName.trim() ? ` (${travelers[index].fullName.trim()})` : ""}`;
   const setTraveler = (index: number, patch: Partial<Traveler>) => setTravelers((list) => list.map((t, i) => (i === index ? { ...t, ...patch } : t)));
 
+  function startOver() {
+    clearTypedDraft(surface);
+    setCaseValues({});
+    setTravelers([emptyTraveler()]);
+    setContact({ name: "", phone: "", email: "" });
+    setFiles({});
+    setConfirmed("");
+    setProblems([]);
+    setRestored(false);
+  }
+
   function removeTraveler(index: number) {
     setTravelers((list) => list.filter((_, i) => i !== index));
     // Each file stays with its traveler.
@@ -253,7 +291,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     if (missing.length) return summaryRef.current?.scrollIntoView({ block: "center" });
     setBusy(true);
     try {
-      submissionKey.current ||= crypto.randomUUID();
+      // The same application after a reload keeps its key too.
+      submissionKey.current = loadSubmissionKey(`${surface}:key`, submissionFingerprint([contact.phone, itemId, JSON.stringify(people), JSON.stringify(details)]), () => crypto.randomUUID(), submissionKey.current);
       const chosen = slots.filter((s) => files[slotKey(s)]);
       const body = new FormData();
       const set = (key: string, value: string) => body.set(key, value);
@@ -283,6 +322,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       }
       const access = (payload.data.paymentAccess as PaymentAccess | undefined) ?? null;
       if (access) savePendingPayment(surface, { requestId: payload.data.id, access });
+      clearTypedDraft(surface);
+      clearSubmissionKey(`${surface}:key`);
       setResult({ id: payload.data.id, access });
     } catch (error) {
       setProblems([customerErrorMessage(error, "تعذّر إرسال الطلب. بياناتك باقية؛ أعد المحاولة ولن يتكرر الطلب.")]);
@@ -308,6 +349,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const caseSlots = slots.filter((s) => s.travelerIndex === null);
   return (
     <form onSubmit={submit} noValidate className="mx-auto grid max-w-3xl gap-6" data-testid="application-form" data-kind={form.kind}>
+      {restored ? <p className="flex flex-wrap items-center gap-2 rounded-2xl border border-border p-3 text-sm" role="status" data-testid="application-draft">استعدنا ما كتبته سابقًا. الملفات تُختار من جديد.<button type="button" className="min-h-10 font-bold text-primary underline" onClick={startOver}>ابدأ من جديد</button></p> : null}
       {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
 
       <section className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2">
