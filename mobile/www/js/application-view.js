@@ -119,7 +119,7 @@ export function ferryTripHtml(trip, esc) {
     ${trip.messages.map((m) => `<div class="info-note application-warning" data-sailing-message="${esc(m.id)}"><b>${esc(m.title)}</b> <bdi>${esc(String(m.at).slice(0, 10))}</bdi><p>${esc(m.body)}</p></div>`).join("")}`;
 }
 
-const legText = (leg) => `${leg.from} ← ${leg.to} · ${leg.date}${leg.offer ? ` · ${leg.offer.airline}${leg.offer.flightNumber ? ` ${leg.offer.flightNumber}` : ""}${leg.offer.departTime ? ` · ${leg.offer.departTime}` : " · الوقت يُؤكَّد مع الحجز"}` : " · تقترح الوكالة الرحلة"}`;
+const legText = (leg, booked) => `${leg.from} ← ${leg.to} · ${leg.date}${leg.offer ? ` · ${leg.offer.airline}${leg.offer.flightNumber ? ` ${leg.offer.flightNumber}` : ""}${leg.offer.departTime ? ` · ${leg.offer.departTime}` : " · الوقت يُؤكَّد مع الحجز"}` : booked ? " · حجزتها الوكالة" : " · تقترح الوكالة الرحلة"}`;
 /** "1 يوم و 02:03:04", or null once the deadline has passed. */
 export function timeLeft(deadline, now = Date.now()) {
   const left = new Date(deadline).getTime() - now;
@@ -135,7 +135,7 @@ export function flightReservationHtml(flight, esc, now = Date.now()) {
   return `
     <div class="detail-block review" id="flightReservation" data-state="${esc(flight.state)}">
       <h4>${esc(flight.stateText)}</h4>
-      ${flight.legs.map((leg) => `<p>${esc(legText(leg))}</p>`).join("")}
+      ${flight.legs.map((leg) => `<p>${esc(legText(leg, Boolean(flight.pnr)))}</p>`).join("")}
       ${flight.pnr ? `<div class="review-row"><span>مرجع الحجز (PNR)${flight.state === "TICKETED" ? "" : " — ليس تذكرة بعد"}</span><b><bdi>${esc(flight.pnr)}</bdi></b></div>` : ""}
       ${flight.previousPrice && flight.price ? `<p class="info-note application-warning" id="flightPriceChange">تغيّر السعر عند الحجز: كان <bdi>${money(flight.previousPrice)}</bdi> وأصبح <bdi>${money(flight.price)}</bdi>. وافق عليه أولًا ليُفتح الدفع.</p>`
         : flight.price ? `<div class="review-row"><span>السعر المؤكد</span><b><bdi>${money(flight.price)}</bdi></b></div>`

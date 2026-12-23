@@ -478,6 +478,7 @@ test("app · all eight services, each from the form to the file the customer ope
     let id = "";
     if (await payment.isVisible()) {
       await expect(app.locator("#directPaymentAmount")).not.toBeEmpty({ timeout: 30_000 });
+      await app.waitForTimeout(800); // the screen's entrance has ended
       await app.screenshot({ path: `${shots}/app-${name}-pay.png` });
       const sent = app.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
       await receipt("#directReceiptForm", "#sendReceiptBtn");
