@@ -163,4 +163,7 @@ Migration: `20261223120000_service_operations`. الاختبارات: `serviceOp
 | المعرّف | المتطلب | الحالة | أين | ملاحظة |
 |---|---|---|---|---|
 | UX-01 | حفظ ما كُتب في نماذج الخدمات بعد إعادة التحميل أو إغلاق التطبيق | TESTED | `typed-draft.ts`، `application-form.js`، `flight-booking-client.tsx` | 14 يوماً على الجهاز نفسه، والملفات لا تُحفظ |
-| DASH-02 | إدارة الفروع | TESTED | `branches/`، `branches-manager.tsx` في `/admin/users` | كانت الواجهة تعرض فروع كل الوكالات؛ عُزلت. ربط موظف موجود بفرع غير متاح من الشاشة |
+| DASH-02 | إدارة الفروع | TESTED | `branches/`، `branches-manager.tsx` في `/admin/users` | الإضافة والإيقاف كانا موجودين؛ أُضيف التعديل والأعداد. وكانت الواجهة تعرض فروع كل الوكالات؛ عُزلت. ربط موظف موجود بفرع غير متاح من الشاشة |
+| QA-01 | قناة رموز التحقق لأرقام الاختبار على QA وحدها | TESTED على QA | `backend/src/modules/qa-otp/`، `/admin/qa-otp` | `GET /api/qa/otp-inbox` للمدير. الاختبار: `qaOtpInbox`. لا تعمل خارج `staging` |
+| QA-02 | الرحلات الثماني على QA في الموقع وواجهة التطبيق | TESTED على QA | `web/qa-acceptance/` | `QA_REPORT.md` |
+| QA-03 | فتح الملفات في عارض الهاتف | TESTED على محاكي | `FileViewerPlugin.java`، `open-file.js` | الهاتف الفعلي لم يُختبر (B-08) |
