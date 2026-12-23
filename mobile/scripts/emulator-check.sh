@@ -6,7 +6,7 @@ PACKAGE=com.nasaemalharamain.app
 OUT="$GITHUB_WORKSPACE/emulator-screens"
 mkdir -p "$OUT"
 cd "$GITHUB_WORKSPACE/mobile/android"
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nasaemalharamain.app.FileViewerInstrumentedTest
+./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nasaemalharamain.app.FileViewerInstrumentedTest
 adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 
 adb install -r "$APK"
