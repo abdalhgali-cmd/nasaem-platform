@@ -23,6 +23,7 @@ import {
   type PaymentSummary,
 } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
+import { customerAuthHeaders } from "@/lib/customer-api";
 import { customerErrorMessage } from "@/lib/network-error";
 
 export type EgyptClearanceRequirement = {
@@ -454,7 +455,9 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
       await saveDraft(token);
       const response = await fetch(`${API_URL}/intake-drafts/${token}/submit`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        // A signed-in customer's request is filed under their account.
+        credentials: "include",
+        headers: customerAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           message: "طلب الموافقة الأمنية لمصر — مرحلة الموافقة الأساسية",
           acceptedTotal: total.amount.toFixed(2),

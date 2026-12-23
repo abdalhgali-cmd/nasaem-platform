@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } 
 import { Button } from "@/components/ui/button";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
+import { customerAuthHeaders } from "@/lib/customer-api";
 import { customerErrorMessage } from "@/lib/network-error";
 import { clearSubmissionKey, loadSubmissionKey, submissionFingerprint } from "@/lib/submission-key";
 import { clearTypedDraft, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
@@ -312,7 +313,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       set("documentRequirementIds", JSON.stringify(chosen.map((s) => s.requirementId)));
       set("documentTravelerIndexes", JSON.stringify(chosen.map((s) => (s.travelerIndex === null ? "" : String(s.travelerIndex)))));
       for (const s of chosen) body.append("documents", files[slotKey(s)]);
-      const res = await fetch(`${API_URL}/contact-requests`, { method: "POST", credentials: "include", body });
+      const res = await fetch(`${API_URL}/contact-requests`, { method: "POST", credentials: "include", headers: customerAuthHeaders(), body });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.data?.id) {
         if (payload?.code === "PRICE_CHANGED" || payload?.code === "PRICING_MODE_CHANGED") { setConfirmed(""); setReload((n) => n + 1); }

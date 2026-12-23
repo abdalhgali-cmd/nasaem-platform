@@ -3,7 +3,8 @@ import { loginAsSeededAdmin } from "./helpers";
 
 // What was typed survives a reload in the application forms (owner brief
 // 2026-12-22, section 23), and the agency's branches in the control centre
-// (section 22). Synthetic data.
+// (section 22). Requests of a signed-in customer are filed under the account.
+// Synthetic data.
 const BACKEND = "http://localhost:5000";
 const shots = process.env.SHOT_DIR || "test-results";
 
@@ -82,4 +83,34 @@ test("control centre: a branch is added, edited and stopped", async ({ page }) =
   await row.getByRole("button", { name: "إيقاف" }).click();
   await expect(row).toContainText("متوقف");
   await panel.screenshot({ path: `${shots}/branches.png` });
+});
+
+test("signed in without the API's cookie: a country visa request is filed under the account", async ({ page }) => {
+  await page.goto("/account/register");
+  await page.locator("#fullName").fill("TEST صاحب حساب");
+  await page.locator("#phone").fill(`+2499${String(Date.now()).slice(-8)}`);
+  await page.locator("#password").fill("Test@12345");
+  await page.getByRole("button", { name: "إنشاء الحساب" }).click();
+  await expect(page).toHaveURL(/\/account$/, { timeout: 15_000 });
+  await page.context().clearCookies(); // the browser blocks the API's cookie across domains
+  const image = { name: "doc.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+  await page.goto("/services/south-sudan", { waitUntil: "networkidle" });
+  const form = page.getByTestId("application-form");
+  await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });
+  const traveler = form.getByTestId("application-traveler").first();
+  await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST مسافر الحساب");
+  await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
+  await traveler.getByLabel("مطار الوصول *").fill("جوبا (JUB)");
+  await traveler.getByLabel("تاريخ السفر *").fill(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+  for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+  await form.getByLabel("اسمك *").fill("TEST صاحب حساب");
+  await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${String(Date.now() + 1).slice(-8)}`);
+  await form.getByRole("button", { name: /إرسال الطلب/ }).click();
+  const reference = page.getByTestId("application-reference");
+  await expect(reference).toBeVisible({ timeout: 20_000 });
+  const id = (await reference.innerText()).trim();
+  const listed = page.waitForResponse((r) => r.url().endsWith("/api/customer/requests"));
+  await page.goto("/account");
+  await page.getByRole("tab", { name: "طلباتي العامة" }).click();
+  expect(((await (await listed).json()).data as { id: string }[]).map((r) => r.id)).toContain(id);
 });

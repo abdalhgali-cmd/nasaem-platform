@@ -5,6 +5,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { customerAuthHeaders } from "@/lib/customer-api";
 import { clearTypedDraft, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 
 type Flight = {
@@ -118,7 +119,7 @@ export function FlightBookingClient({ flights, passengerCounts, travelDate, onCl
       const response = await fetch(`${API_URL}/contact-requests`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: customerAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           name: contact.fullName, phone: contact.phone, ...(contact.email ? { email: contact.email } : {}), service: "تذاكر الطيران", serviceId: service.id, message: "طلب حجز طيران من الموقع", submissionKey: submissionKey.current,
           travelerCount: passengers.length,
