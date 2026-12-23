@@ -67,14 +67,16 @@ after(async () => {
 
 describe("search", () => {
   test("the day's stored flights; none on that day shows the nearest days; no supplier is called", async () => {
-    await flight(day(70));
-    await flight(day(73), { price: 90000 });
-    const on = (await request(app).get(`/api/flights/booking/offers?from=PZU&to=JED&date=${day(70)}`)).body.data;
+    // A route no other test file stores flights on (CI shares one database).
+    const route = { originCode: "KSL", originName: "كسلا", destinationCode: "DMM", destinationName: "الدمام" };
+    await flight(day(70), route);
+    await flight(day(73), { ...route, price: 90000 });
+    const on = (await request(app).get(`/api/flights/booking/offers?from=KSL&to=DMM&date=${day(70)}`)).body.data;
     assert.equal(on.offers.length, 1);
     assert.deepEqual([on.offers[0].prices, on.offers[0].conditions], [{ adult: "100000", child: "100000", infant: null }, null], "an unknown detail stays unknown");
-    const off = (await request(app).get(`/api/flights/booking/offers?from=PZU&to=JED&date=${day(71)}`)).body.data;
+    const off = (await request(app).get(`/api/flights/booking/offers?from=KSL&to=DMM&date=${day(71)}`)).body.data;
     assert.deepEqual([off.offers.length, off.alternatives.map((a) => a.date)], [0, [day(70), day(73)]]);
-    const calendar = (await request(app).get(`/api/flights/booking/calendar?from=PZU&to=JED&start=${day(69)}&days=7`)).body.data.days;
+    const calendar = (await request(app).get(`/api/flights/booking/calendar?from=KSL&to=DMM&start=${day(69)}&days=7`)).body.data.days;
     assert.deepEqual(calendar.map((d) => [d.date, d.from]), [[day(70), "100000"], [day(73), "90000"]]);
     assert.equal((await request(app).get("/api/flights/booking/offers?from=??&to=JED&date=2030-01-01")).body.code, "ROUTE_UNKNOWN");
   });
