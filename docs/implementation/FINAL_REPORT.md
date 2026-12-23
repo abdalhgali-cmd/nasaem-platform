@@ -141,7 +141,7 @@ cd mobile && npm test
 4. لا تحذف جداول جديدة. راجع `docs/admin-remediation-release.md` قبل أي إنتاج.
 
 ## 24. ملف APK
-يبنيه CI (مهمة `build-apk`) على كل PR، كملف مرفق باسم `Nasaem-AlHaramain-release-apk` في صفحة تشغيل GitHub Actions. موقّع بمفتاح QA ويتصل بخادم QA. نسخة QA المنشورة: `qa-v0.3.292`، ورابطها في `QA_REPORT.md`. لا توجد نسخة إنتاج.
+يبنيه CI (مهمة `build-apk`) على كل PR، كملف مرفق باسم `Nasaem-AlHaramain-release-apk` في صفحة تشغيل GitHub Actions. موقّع بمفتاح QA ويتصل بخادم QA. نسخة QA المنشورة: `qa-v0.3.300`، ورابطها في `QA_REPORT.md`. لا توجد نسخة إنتاج.
 
 ## 25. الفروع
 عشر Draft PRs متتابعة فوق #231: ‏#233 ← … ← #241 ← PR 10 (`feat/services-acceptance-20261222`). آخر commit مختبر مذكور في قسم النتائج، وآخر commit في الفرع يظهر في PR 10. #224 و#226 مفتوحان كما هما.
