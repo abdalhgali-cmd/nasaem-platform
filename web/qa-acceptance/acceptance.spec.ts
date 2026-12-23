@@ -399,6 +399,7 @@ test("website · reviewed quotation: price by staff, accepted with the phone cod
   const p = customer;
   const country = COUNTRIES[0];
   await undo[0](); // no price today: the agency quotes
+  try {
   await p.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("nasaem-form-draft:")) localStorage.removeItem(key); });
   await p.goto(`${WEB}/services/${country.slug}`, { waitUntil: "networkidle" });
   const form = p.getByTestId("application-form");
@@ -424,6 +425,10 @@ test("website · reviewed quotation: price by staff, accepted with the phone cod
   await trackedDownload(id, "TEST تأشيرة عرض 1");
   console.log(`[result] quotation: ${id} approved, paid, downloaded`);
   await p.screenshot({ path: `${shots}/web-quotation.png`, fullPage: true });
+  } finally {
+    const { id } = await post("admin", "/service-prices", { code: country.price, amount: country.amount, currency: "USD" });
+    undo.push(() => staff.admin.post(url(`/service-prices/${id}/end`), { data: {} }));
+  }
 });
 
 test("app · all eight services, each from the form to the file the customer opens", async ({ browser }) => {
