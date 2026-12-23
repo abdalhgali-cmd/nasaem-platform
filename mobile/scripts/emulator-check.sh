@@ -32,7 +32,13 @@ explain() {
   echo "--- app log"; adb logcat -d | grep -E "Capacitor|chromium|AndroidRuntime" | tail -40 || true
   if command -v convert >/dev/null; then echo "--- picture"; convert "$OUT/missing.png" -resize 300x -quality 45 jpg:- | base64 -w 0; echo; fi
 }
-wait_for() { for _ in $(seq 1 45); do dump | grep -qF "$1" && return 0; sleep 2; done; echo "::error::«$1» never appeared"; explain; return 1; }
+# A slow emulator's own launcher can stop responding and cover the app. Only
+# that dialog is dismissed; the same one about our app still fails the check.
+wait_for() { for _ in $(seq 1 45); do
+  local ui; ui="$(dump)"
+  grep -qF "$1" <<<"$ui" && return 0
+  if grep -qF "Pixel Launcher isn't responding" <<<"$ui"; then echo "emulator launcher dialog dismissed"; tap "Wait" || true; fi
+  sleep 2; done; echo "::error::«$1» never appeared"; explain; return 1; }
 
 wait_for "المتابعة كزائر"
 screen "1-start"
