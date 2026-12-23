@@ -1,3 +1,4 @@
+/* GENERATED from backend/public by scripts/sync-static-admin.mjs. Do not edit here: edit backend/public and run `node scripts/sync-static-admin.mjs`. */
 // Dedicated price/availability settings inside the Egypt tab. The API is
 // administrator-only; hiding the editor from employees is only a UX measure.
 // The posted values are NOT defaults: the real agency configuration is read
