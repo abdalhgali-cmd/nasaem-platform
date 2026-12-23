@@ -133,6 +133,8 @@ export async function uploadSupportingDocument(requestId, documentId, file) {
   form.set("file", file);
   return trackingUpload(`/tracking/requests/${requestId}/family-visit/documents/${encodeURIComponent(documentId)}`, form);
 }
+// Ticket changes and cancellations (backend ticket-cases/).
+export const ticketCase = (requestId, path, body) => trackingPost(requestId, `ticket-cases${path}`, body);
 // Change requests (backend service-changes/).
 export const requestChange = (requestId, body) => trackingPost(requestId, "changes", body);
 export const cancelChange = (requestId, changeId) => trackingPost(requestId, `changes/${encodeURIComponent(changeId)}/cancel`);

@@ -16,6 +16,7 @@ import { getContactRequestDeliverableFile } from "../contact-request-deliverable
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
+import { ticketCasesView, withTicketCases } from "../ticket-cases/ticket-cases.service.js";
 import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
@@ -251,7 +252,8 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
 export { COUPON_ERROR_MESSAGES };
 
 const CUSTOMER_REQUEST_INCLUDE = {
-  serviceRef: { select: { id: true, name: true, category: true, features: true } },
+  serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, lines: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
   offers: { select: { id: true, carrier: true, description: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, createdAt: true }, orderBy: { createdAt: "desc" } },
@@ -315,6 +317,7 @@ function toCustomerRequest(request) {
     documents: request.documents,
     deliverables: publishedDeliverables(request),
     application: applicationView(request),
+      ticketCases: ticketCasesView(request),
       egypt: egyptCustomerView(request, { receipt: request.paymentReceipt }),
   };
 }
@@ -325,7 +328,7 @@ export async function listMyRequests(customerId, { page, limit, skip }) {
     prisma.contactRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip, take: limit, include: CUSTOMER_REQUEST_INCLUDE }),
     prisma.contactRequest.count({ where }),
   ]);
-  return { data: (await withApplicationContext(await withEgyptOptions(await withUmrahTicketServices(requests)))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
+  return { data: (await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests))))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
 }
 
 export async function getMyRequestById(customerId, requestId) {
@@ -340,7 +343,7 @@ export async function getMyRequestById(customerId, requestId) {
   const settlement = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request)
     ? await loadSettlement(prisma, payableOf(request), await prisma.contactRequestDocument.findMany({ where: { contactRequestId: requestId, classification: "FINANCIAL_DOCUMENT" }, select: { classification: true, paymentSettlement: true } }))
     : { options: [], rate: null };
-  const [withServices] = await withApplicationContext(await withEgyptOptions(await withUmrahTicketServices([request])));
+  const [withServices] = await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices([request]))));
   return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions: settlement.options, paymentRate: settlement.rate };
 }
 

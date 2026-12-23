@@ -7,10 +7,12 @@
 // nothing here moves money. The customer is told in the app.
 
 import { z } from "zod";
+import prismaPackage from "@prisma/client";
 import prisma from "../../config/database.js";
 import { refundState } from "./umrah-lifecycle.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 
+const { Prisma } = prismaPackage;
 const refundBody = z.object({
   amount: z.coerce.number().positive().max(1_000_000_000),
   currency: z.string().trim().length(3).toUpperCase(),
@@ -68,6 +70,10 @@ export async function postRefund(req, res, next) {
     const parsed = refundBody.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || "بيانات الاسترداد غير صحيحة", errors: parsed.error.flatten() });
+    }
+    // A refund agreed in a ticket cancellation is executed there, once.
+    if (await prisma.ticketCase.count({ where: { contactRequestId: req.params.id, status: { in: ["READY", "REFUND_DUE"] }, bank: { not: Prisma.AnyNull } } })) {
+      return res.status(409).json({ success: false, code: "REFUND_IN_TICKET_CASE", message: "لهذا الطلب استرداد متفق عليه في «التعديل والإلغاء»؛ نفّذه من هناك." });
     }
     const result = await recordRefund(req.params.id, parsed.data, req.user.id);
     if (result.error) {

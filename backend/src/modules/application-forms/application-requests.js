@@ -12,7 +12,7 @@ import { OPEN_CHANGE_STATUSES, availableChangeKinds, changeView } from "../servi
 import { registerChangeKind } from "../service-changes/change-kinds.js";
 import { addWorkingHours, targetState } from "../working-calendar/working-calendar.js";
 import { workingCalendar } from "../working-calendar/working-calendar.settings.js";
-import { applicationForm, fieldShown, hasApplicationForm } from "./application-forms.js";
+import { applicationForm, fieldShown, formCodeOf, hasApplicationForm } from "./application-forms.js";
 
 export const APPLICATION_FLIGHT = "APPLICATION_FLIGHT";
 export const TRAVEL_DATE_CHANGE = "APPLICATION_TRAVEL_DATE";
@@ -32,7 +32,7 @@ function rowsOf(fields, values, context = {}) {
 // The tickets a service offers after the visa: a flight, and for the family
 // visit a ferry too. `linkKind` keeps one inquiry of each.
 const TICKETS = Object.freeze({ AIR: { linkKind: APPLICATION_FLIGHT, service: "SVC-FLIGHT", name: "تذاكر الطيران", label: "تذكرة طيران" }, SEA: { linkKind: "APPLICATION_FERRY", service: "SVC-FERRY", name: "حجوزات البواخر", label: "تذكرة عبّارة" } });
-const ticketModes = (request) => applicationForm(request.visaType?.code)?.tickets || ["AIR"];
+const ticketModes = (request) => applicationForm(formCodeOf(request))?.tickets || ["AIR"];
 
 export function applicationTicket(request, mode = "AIR") {
   const inquiry = (request.linkedRequests || []).find((linked) => linked.linkKind === TICKETS[mode].linkKind);
@@ -51,22 +51,24 @@ export async function withApplicationContext(requests, db = prisma) {
   if (!own.length) return requests;
   const organizationId = own[0].organizationId;
   const settings = new Map();
-  for (const code of new Set(own.map((r) => r.visaType.code))) settings.set(code, (await applicationForm(code).settings?.(code, organizationId)) ?? null);
+  for (const code of new Set(own.map(formCodeOf))) settings.set(code, (await applicationForm(code).settings?.(code, organizationId)) ?? null);
   const [calendar, changes] = await Promise.all([
     workingCalendar(organizationId),
     db.serviceChangeRequest.findMany({ where: { contactRequestId: { in: own.map((r) => r.id) } }, orderBy: { createdAt: "desc" } }),
   ]);
   return requests.map((request) => (hasApplicationForm(request)
-    ? { ...request, applicationContext: { settings: settings.get(request.visaType.code), calendar, changes: changes.filter((c) => c.contactRequestId === request.id) } }
+    ? { ...request, applicationContext: { settings: settings.get(formCodeOf(request)), calendar, changes: changes.filter((c) => c.contactRequestId === request.id) } }
     : request));
 }
 
 export function applicationView(request, { staff = false, now = new Date() } = {}) {
   if (!hasApplicationForm(request) || !request.applicationContext) return null;
   const { settings, calendar, changes } = request.applicationContext;
-  const form = applicationForm(request.visaType.code);
+  const code = formCodeOf(request);
+  const form = applicationForm(code);
+  const words = form.output || { issued: "صدرت التأشيرة", waiting: OPEN_VISA };
   const application = request.intakeData.application;
-  const fields = form.fields({ code: request.visaType.code, visaType: request.visaType, settings, organizationId: request.organizationId, now });
+  const fields = form.hideRows ? [] : form.fields({ code, item: request.visaType || request.serviceRef, settings, organizationId: request.organizationId, now });
   const issued = evaluateDelivery(request).coveredTravelerIds;
   const processing = application.processing || null;
   const open = changes.some((change) => OPEN_CHANGE_STATUSES.includes(change.status));
@@ -80,7 +82,7 @@ export function applicationView(request, { staff = false, now = new Date() } = {
         id: traveler.id, name: traveler.fullName,
         rows: rowsOf(fields.filter((f) => f.scope === "TRAVELER"), application.travelers[index], application.case),
         visa: {
-          issued: done, label: done ? "صدرت التأشيرة" : (request.executionStartedAt && VISA_LABEL[traveler.visaState]) || OPEN_VISA,
+          issued: done, label: done ? words.issued : (form.visa !== false && request.executionStartedAt && VISA_LABEL[traveler.visaState]) || words.waiting,
           state: traveler.visaState || null, reason: done ? null : traveler.visaStateReason || null, followUpAt: done ? null : traveler.visaFollowUpAt || null,
         },
         ...(form.travelerView ? form.travelerView({ request, traveler, index, staff }) : {}),

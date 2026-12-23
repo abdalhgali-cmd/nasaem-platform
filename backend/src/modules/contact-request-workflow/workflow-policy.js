@@ -12,7 +12,7 @@
 import { requirementApplies } from "../requirements/requirement-conditions.js";
 import { isEgyptTravelTask } from "../contact-request-tracking/egypt-travel-tasks.js";
 import { requestPricingMode } from "../contact-request-pricing/fixed-price.js";
-import { hasApplicationForm } from "../application-forms/application-forms.js";
+import { hasVisaApplication } from "../application-forms/application-forms.js";
 import { evaluateUmrahDelivery, isUmrahRequest, UMRAH_SERVICE_KINDS, UMRAH_VISA_KINDS } from "../umrah/umrah-delivery.js";
 
 export const ACTIONS = Object.freeze({
@@ -211,6 +211,11 @@ export function isFixedPrice(request) {
 }
 
 export function paymentLockReasons(request) {
+  // A cancelled or departed sailing is not paid for.
+  const sailing = request.ferrySchedule;
+  if (sailing && ["CANCELLED", "DEPARTED"].includes(sailing.status) && !["UNDER_REVIEW", "CONFIRMED"].includes(request.paymentStatus)) {
+    return [{ code: "SAILING_UNAVAILABLE", message: sailing.status === "CANCELLED" ? "أُلغيت هذه الرحلة، فلا تدفع. تواصل مع الوكالة لاختيار رحلة أخرى." : "أبحرت هذه الرحلة، فالدفع مغلق." }];
+  }
   if (!isFixedPrice(request) || !request.pricingSnapshot?.paymentAfterDocumentReview) return [];
   if (request.paymentStatus === "UNDER_REVIEW" || request.paymentStatus === "CONFIRMED") return [];
   const readiness = evaluateReadiness(request);
@@ -243,7 +248,9 @@ export function evaluateDelivery(request) {
     return { complete, coveredTravelerIds, missingTravelerIds, reasons };
   }
   const published = deliveryDeliverables(request);
-  const travelers = request.travelers || [];
+  // A cancelled ticket is not awaited (ticket-cases/).
+  const cancelled = request.intakeData?.cancelledTravelerIds || [];
+  const travelers = (request.travelers || []).filter((t) => !cancelled.includes(t.id));
   if (travelers.length <= 1) {
     const onlyId = travelers[0]?.id;
     const covered = published.some((d) => !d.travelerIds?.length || (onlyId && d.travelerIds.includes(onlyId)));
@@ -380,6 +387,10 @@ export function checkCoverage(request, travelerIds) {
   }
   if (travelers.length > 1 && ids.length === 0) {
     return { status: 400, code: "COVERAGE_REQUIRED", message: "حدّد المسافرين الذين يخصهم هذا الملف (أو جميعهم لملف مشترك)." };
+  }
+  const vessel = request.ferrySchedule?.vessel;
+  if (vessel && !vessel.groupTicket && ids.length > 1) {
+    return { status: 400, code: "TICKET_PER_PASSENGER", message: `تذاكر ${vessel.name} ملف مستقل لكل راكب.` };
   }
   return null;
 }
@@ -534,7 +545,7 @@ export function checkAction(action, request, context = {}) {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");
       return null;
     case ACTIONS.SET_VISA_STATE:
-      if (!isUmrahRequest(request) && !hasApplicationForm(request)) return refuse("WRONG_SERVICE", "حالة تأشيرة المسافر غير متاحة لهذا الطلب.");
+      if (!isUmrahRequest(request) && !hasVisaApplication(request)) return refuse("WRONG_SERVICE", "حالة تأشيرة المسافر غير متاحة لهذا الطلب.");
       // The same gates as publishing a visa: nothing is processed before the
       // documents are accepted, the payment is confirmed and execution started.
       if (!request.executionStartedAt) return refuse("EXECUTION_NOT_STARTED", "سجّل بدء التنفيذ قبل تحديث حالة تأشيرة المعتمر.");
@@ -561,7 +572,7 @@ export function allowedActions(request, { audience, role } = {}) {
   return candidates.filter((action) => {
     if (action === ACTIONS.SAVE_TRAVEL_PLAN && !isEgyptClearanceCode(request.visaType?.code)) return false;
     if (action === ACTIONS.REQUEST_FLIGHT_BOOKING && (!isEgyptClearanceCode(request.visaType?.code) || request.intakeData?.egyptFlight?.choice === "REQUEST")) return false;
-    if (action === ACTIONS.SET_VISA_STATE && ((!isUmrahRequest(request) && !hasApplicationForm(request)) || !request.executionStartedAt)) return false;
+    if (action === ACTIONS.SET_VISA_STATE && ((!isUmrahRequest(request) && !hasVisaApplication(request)) || !request.executionStartedAt)) return false;
     if (action === ACTIONS.PUBLISH_DELIVERABLE && !(request.deliverables || []).some((d) => !isPublished(d))) return false;
     if (action === ACTIONS.REVIEW_DOCUMENT && !(request.documents || []).some((d) => !d.supersededAt && d.classification !== "FINANCIAL_DOCUMENT" && (d.status === "PENDING" || !request.executionStartedAt || MANAGERS.includes(role)))) return false;
     // Offered when allowed for the version currently stored (what the

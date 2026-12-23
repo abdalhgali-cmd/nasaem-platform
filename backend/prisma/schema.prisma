@@ -1068,6 +1068,7 @@ model FerryOperator {
   updatedAt DateTime @updatedAt
 
   schedules FerrySchedule[]
+  fares     FerryFare[]
 
   @@index([active])
   @@index([sortOrder])
@@ -1095,12 +1096,153 @@ model FerrySchedule {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  operator FerryOperator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  // A sailing with a vessel is bookable on its own (ferries/ferry-booking.js):
+  // its price comes from FerryFare and basePrice stays 0.
+  vesselId      String?
+  arriveBy      String?
+  status        String   @default("SCHEDULED")
+  // Classes staff have closed on this sailing (no seat count is kept).
+  closedClasses String[] @default([])
+  notes         String?
 
+  operator FerryOperator         @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  vessel   FerryVessel?          @relation(fields: [vesselId], references: [id], onDelete: Restrict)
+  fares    FerryFare[]
+  messages FerrySailingMessage[]
+  requests ContactRequest[]
+
+  // One sailing of a vessel in a direction per day: the same timetable twice adds nothing.
+  @@unique([vesselId, origin, destination, travelDate])
   @@index([operatorId])
   @@index([active])
   @@index([travelDate])
   @@index([sortOrder])
+}
+
+// A ship and what may be sold on it. Its operator is chosen per sailing: the
+// owner has not stated one for every vessel.
+model FerryVessel {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  nameEn      String?
+  // Keys of FERRY_CLASSES (ferries/ferry-catalog.js).
+  classes     String[]
+  // One file with the whole group's tickets (otherwise one per passenger).
+  groupTicket Boolean  @default(false)
+  infantBelow Int      @default(2)
+  adultFrom   Int      @default(12)
+  // Shown to the customer before asking for a change or a cancellation.
+  changeTerms String?
+  cancelTerms String?
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  schedules FerrySchedule[]
+  fares     FerryFare[]
+}
+
+// A fare: never edited, only ended or replaced by a newer one. The most
+// specific wins (this sailing, then this operator, then the vessel).
+model FerryFare {
+  id              String    @id @default(cuid())
+  vesselId        String
+  operatorId      String?
+  scheduleId      String?
+  origin          String
+  destination     String
+  classKey        String
+  adult           Decimal   @db.Decimal(12, 2)
+  child           Decimal?  @db.Decimal(12, 2)
+  infant          Decimal?  @db.Decimal(12, 2)
+  currency        String
+  // Sailing dates it covers.
+  validFrom       DateTime  @db.Date
+  validTo         DateTime? @db.Date
+  endedAt         DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  vessel   FerryVessel    @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+  operator FerryOperator? @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  schedule FerrySchedule? @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([vesselId, classKey])
+}
+
+// An uploaded monthly timetable: its rows wait here for a person's review
+// and nothing is sold before it is published.
+model FerryScheduleImport {
+  id                String    @id @default(cuid())
+  fileName          String
+  storagePath       String
+  mimeType          String
+  // SHEET (rows were read) or DOCUMENT (PDF/image: rows are typed by hand).
+  source            String
+  status            String    @default("REVIEW")
+  rows              Json
+  result            Json?
+  createdByUserId   String?
+  publishedByUserId String?
+  publishedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+// A message staff wrote to everyone booked on a sailing. Each request's
+// delivery is its own CustomerMessageDelivery row (kind EVENT:FERRY_SAILING:<id>).
+model FerrySailingMessage {
+  id              String   @id @default(cuid())
+  scheduleId      String
+  event           String
+  body            String
+  recipients      Int      @default(0)
+  idempotencyKey  String?  @unique
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  schedule FerrySchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([scheduleId])
+}
+
+// Changing or cancelling a ticket (ferry, flight): the customer asks, staff
+// state the exact amounts, the customer agrees, then it is carried out
+// (ticket-cases/ticket-cases.service.js). One open case per request (partial
+// unique index in the migration).
+model TicketCase {
+  id                String    @id @default(cuid())
+  organizationId    String
+  contactRequestId  String
+  kind              String
+  status            String    @default("REQUESTED")
+  source            String    @default("CUSTOMER")
+  travelerIds       String[]  @default([])
+  requested         Json
+  reason            String?
+  // The amounts offered to the customer: { lines, total, refundable, currency, conditions }.
+  quote             Json?
+  quotedAt          DateTime?
+  quotedByUserId    String?
+  acceptedAt        DateTime?
+  // Where to send the refund. Finance only; masked once the money is sent.
+  bank              Json?
+  supplierReference String?
+  completedAt       DateTime?
+  completedByUserId String?
+  refundId          String?   @unique
+  refundFile        Json?
+  note              String?
+  idempotencyKey    String?   @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([organizationId, status, createdAt])
 }
 
 // Platform 3.0 Phase 10 (Airline Directory). A standalone reference
@@ -1461,6 +1603,10 @@ model ContactRequest {
   serviceChanges         ServiceChangeRequest[]
   supportingDocuments    SupportingDocument[]
   biometricAppointments  BiometricAppointment[]
+  ticketCases            TicketCase[]
+  // The sailing this request is booked on (ferries).
+  ferryScheduleId        String?
+  ferrySchedule          FerrySchedule?              @relation(fields: [ferryScheduleId], references: [id], onDelete: SetNull)
   // Umrah packages: the group this request's pilgrims travel with.
   umrahGroupId           String?
   umrahGroup             UmrahGroup?                 @relation(fields: [umrahGroupId], references: [id], onDelete: SetNull)
@@ -1477,6 +1623,7 @@ model ContactRequest {
   @@index([assignedUserId])
   @@index([travelEntryDate])
   @@index([umrahGroupId])
+  @@index([ferryScheduleId])
 }
 
 // Smart Case Operations — Release A. A person the request/case is for, once
@@ -2418,26 +2565,26 @@ model SupportingDocument {
 // (family-visit/biometric-appointments.js). One open appointment per request
 // (partial index in the migration); a changed or missed one stays as history.
 model BiometricAppointment {
-  id               String    @id @default(cuid())
-  contactRequestId String
-  centerId         String
-  centerName       String
-  travelerIds      String[]  @default([])
-  preferredDate    DateTime  @db.Date
+  id                 String    @id @default(cuid())
+  contactRequestId   String
+  centerId           String
+  centerName         String
+  travelerIds        String[]  @default([])
+  preferredDate      DateTime  @db.Date
   // The time booked, or the alternative offered to the customer.
-  scheduledAt      DateTime?
-  reference        String?
-  status           String    @default("REQUESTED")
-  note             String?
-  acceptedAt       DateTime?
-  confirmedAt      DateTime?
-  outcomeAt        DateTime?
-  handledByUserId  String?
-  remindedAt       DateTime?
-  checkNotifiedAt  DateTime?
+  scheduledAt        DateTime?
+  reference          String?
+  status             String    @default("REQUESTED")
+  note               String?
+  acceptedAt         DateTime?
+  confirmedAt        DateTime?
+  outcomeAt          DateTime?
+  handledByUserId    String?
+  remindedAt         DateTime?
+  checkNotifiedAt    DateTime?
   platformNotifiedAt DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
 

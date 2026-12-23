@@ -5,6 +5,7 @@ import { FEATURE_FLAG_DESCRIPTIONS, FEATURE_FLAG_KEYS } from "../src/modules/fea
 import { reconcileEgyptClearanceRequirements } from "./seed-egypt-clearance.js";
 import { ensureEgyptClearanceVariants } from "./setup-egypt-clearance-variants.js";
 import { ensureFamilyVisitChecklist } from "./setup-family-visit.js";
+import { ensureFerryFleet } from "./setup-ferry-fleet.js";
 import { ensureCountryVisas } from "./setup-country-visas.js";
 import { ensureUmrahPackageTypes } from "./setup-umrah-packages.js";
 import { ensureServiceIntakeProfiles } from "./setup-service-intake.js";
@@ -543,6 +544,7 @@ async function main() {
   await ensureEgyptClearanceVariants();
   await ensureCountryVisas(prisma);
   await ensureFamilyVisitChecklist(prisma);
+  await ensureFerryFleet(prisma);
   await ensureUmrahPackageTypes();
   await ensureServiceIntakeProfiles(prisma);
 }

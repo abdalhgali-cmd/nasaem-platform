@@ -12,7 +12,7 @@ import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
 import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
 import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
-import { applicationHtml, biometricFormHtml } from "../application-view.js";
+import { applicationHtml, biometricFormHtml, ticketCaseFormHtml, ticketCasesHtml } from "../application-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
 import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
@@ -520,6 +520,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${egypt ? egyptPrepHtml(request, esc, { canEditPlan: isEgyptClearance, canChooseFlight: mayDo("REQUEST_FLIGHT_BOOKING") }) : ""}
 
       ${applicationHtml(request.application, esc, { closed: request.status === "CLOSED" })}
+      ${ticketCasesHtml(request.ticketCases, esc)}
 
       ${!egypt && !umrah && request.deliverables?.length ? `
         <div class="detail-block" id="deliverablesBlock">
@@ -577,6 +578,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
     const run = (action, message) => ensureTrackingAndRun(panel, action, { onDone: () => { toast(message); load(); } });
     bodyEl.querySelectorAll("[data-application-ticket]").forEach((btn) => btn.addEventListener("click", () => run(() => tracking.requestApplicationTicket(request.id, btn.dataset.applicationTicket), "أُرسل طلب التذكرة إلى الوكالة")));
+    if (request.ticketCases) bindTicketCases(bodyEl, panel, request, run);
     if (request.application?.familyVisit) bindFamilyVisit(bodyEl, panel, request, run);
     bodyEl.querySelector("#applicationDateBtn")?.addEventListener("click", () => showApplicationDateChange(panel, request, load));
     const emergencyBtn = bodyEl.querySelector("#egyptEmergencyBtn");
@@ -866,6 +868,36 @@ function flightDetailsOf(raw) {
     if (value) details[key] = value;
   }
   return details;
+}
+
+function bindTicketCases(bodyEl, panel, request, run) {
+  const data = request.ticketCases;
+  const post = (path, body, done) => run(() => tracking.ticketCase(request.id, path, body), done);
+  bodyEl.querySelectorAll("[data-case-withdraw]").forEach((btn) => btn.addEventListener("click", () => post(`/${btn.dataset.caseWithdraw}/withdraw`, {}, "سُحب الطلب")));
+  bodyEl.querySelectorAll("[data-case-decline]").forEach((btn) => btn.addEventListener("click", () => post(`/${btn.dataset.caseDecline}/answer`, { accept: false }, "وصل ردك إلى الوكالة")));
+  bodyEl.querySelectorAll("[data-case-answer]").forEach((form) => form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const { quote } = data.cases.find((c) => c.id === form.dataset.caseAnswer);
+    const value = (name) => form.elements[name].value.trim();
+    const bank = Number(quote.refundable) > 0 ? { bank: { beneficiary: value("beneficiary"), bankName: value("bankName"), accountNumber: value("accountNumber") } } : {};
+    post(`/${form.dataset.caseAnswer}/answer`, { accept: true, acceptedTotal: quote.total, acceptedRefund: quote.refundable, acceptedCurrency: quote.currency, ...bank }, Number(quote.total) > 0 ? "أكمل السداد من الطلب المرتبط في طلباتي" : "وصلت موافقتك إلى الوكالة");
+  }));
+  bodyEl.querySelectorAll("[data-case-ask]").forEach((btn) => btn.addEventListener("click", async () => {
+    const kind = btn.dataset.caseAsk;
+    // The sailings are a help: without them the customer writes the change.
+    const sailings = kind === "MODIFY" && data.service === "FERRY" ? await api("/ferries/public").then((res) => res.data?.sailings || []).catch(() => []) : [];
+    panel.innerHTML = ticketCaseFormHtml(kind, data, sailings, esc);
+    panel.scrollIntoView?.({ block: "start" });
+    const form = panel.querySelector("#ticketCaseForm");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const note = String(fields.get("note") || "").trim();
+      const [sailing, classKey] = String(fields.get("sailing") || "").split("|");
+      if (kind === "MODIFY" && !sailing && !note) return toast("اختر الرحلة الجديدة أو اكتب التعديل المطلوب.", { tone: "error" });
+      return post("", { kind, travelerIds: fields.getAll("traveler").map(String), ...(kind === "CANCEL" ? (note ? { reason: note } : {}) : { data: { ...(sailing ? { sailing, classKey } : {}), ...(note ? { note } : {}) } }) }, "أُرسل الطلب إلى الوكالة");
+    });
+  }));
 }
 
 function bindFamilyVisit(bodyEl, panel, request, run) {

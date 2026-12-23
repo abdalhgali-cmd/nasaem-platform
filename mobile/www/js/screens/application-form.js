@@ -4,21 +4,22 @@ import { icon } from "../icons.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
 import { newSubmissionKey, showSubmitted, submitFailureMessage, submitRequestForm } from "../submission.js";
 import { travelerLabel, validateContact, validateFile } from "../intake-core.js";
-import { detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, slotKeyOf, summaryHtml } from "../application-view.js";
+import { detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, slotKeyOf, summaryHtml, withValue } from "../application-view.js";
 
 // The app's side of a server-described application (application-view.js).
 // Every change is checked by the server; the submission is checked again.
-export async function renderApplicationForm({ bodyEl, item }) {
+// `service`: the item is a service (ferry), not a visa type.
+export async function renderApplicationForm({ bodyEl, item, service = false }) {
   bodyEl.innerHTML = `<div class="loading-block">${icon("clock", { size: 28 })}<p>جارٍ تحميل النموذج…</p></div>`;
   let form;
   try {
     form = (await api(`/application-forms/${encodeURIComponent(item.id)}`)).data;
   } catch (error) {
-    bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderApplicationForm({ bodyEl, item }), title: "تعذر تحميل نموذج الطلب" });
+    bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderApplicationForm({ bodyEl, item, service }), title: "تعذر تحميل نموذج الطلب" });
     return;
   }
   const customer = isAccountUnlocked() ? getCustomer() : null;
-  const newTraveler = (fullName = "") => ({ fullName, passportNo: "", birthDate: "", own: false, values: {} });
+  const newTraveler = (fullName = "") => ({ fullName, passportNo: "", birthDate: "", nationality: "", own: false, values: {} });
   const values = { case: {}, travelers: [newTraveler(customer?.fullName || "")], name: customer?.fullName || "", phone: customer?.phone || "", email: customer?.email || "" };
   const travelerFields = form.fields.filter((f) => f.scope === "TRAVELER");
   const requirements = new Map(form.requirements.map((r) => [r.id, r]));
@@ -31,7 +32,7 @@ export async function renderApplicationForm({ bodyEl, item }) {
   let submitting = false;
 
   const priceKey = () => (check?.price ? `${check.price.total} ${check.price.currency}` : "");
-  const people = () => values.travelers.map(({ fullName, passportNo, birthDate }) => ({ fullName, passportNo, birthDate }));
+  const people = () => values.travelers.map(({ fullName, passportNo, birthDate, nationality }) => ({ fullName, passportNo, birthDate, ...(form.basics.nationality ? { nationality } : {}) }));
 
   function slotHtml(slot) {
     const requirement = requirements.get(slot.requirementId);
@@ -54,9 +55,10 @@ export async function renderApplicationForm({ bodyEl, item }) {
       <fieldset class="traveler-card" data-traveler="${index}">
         <legend>المسافر ${index + 1}</legend>
         ${values.travelers.length > 1 ? `<button type="button" class="link-btn traveler-remove" data-remove="${index}">إزالة</button>` : ""}
-        <label class="field"><span>الاسم كما في الجواز *</span><input name="t${index}.fullName" value="${esc(traveler.fullName)}" autocomplete="off"></label>
+        <label class="field"><span>${form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}</span><input name="t${index}.fullName" value="${esc(traveler.fullName)}" autocomplete="off"></label>
         ${form.basics.passportNo ? `<label class="field"><span>رقم الجواز *</span><input name="t${index}.passportNo" dir="ltr" value="${esc(traveler.passportNo)}" autocomplete="off"></label>` : ""}
         ${form.basics.birthDate ? `<label class="field"><span>تاريخ الميلاد *</span><input name="t${index}.birthDate" type="date" value="${esc(traveler.birthDate)}"></label>` : ""}
+        ${form.basics.nationality ? `<label class="field"><span>الجنسية *</span><input name="t${index}.nationality" value="${esc(traveler.nationality)}" autocomplete="off"></label>` : ""}
         ${index > 0 && travelerFields.some((f) => f.shared) ? `<label class="confirm-check"><input type="checkbox" name="t${index}.own" ${traveler.own ? "checked" : ""}> <span>رحلته تختلف عن المسافر الأول</span></label>` : ""}
         ${visible.map((f) => fieldHtml(f, `t${index}.v.${f.key}`, traveler.values[f.key], esc)).join("")}
         ${(check?.documents || []).filter((s) => s.travelerIndex === index).map(slotHtml).join("")}
@@ -113,9 +115,9 @@ export async function renderApplicationForm({ bodyEl, item }) {
     const traveler = /^t(\d+)\.(?:(v)\.)?(.+)$/.exec(name || "");
     if (traveler) {
       const row = values.travelers[Number(traveler[1])];
-      if (traveler[2]) row.values[traveler[3]] = value;
+      if (traveler[2]) row.values = withValue(travelerFields, row.values, traveler[3], value);
       else row[traveler[3]] = traveler[3] === "passportNo" ? String(value).toUpperCase() : value;
-    } else if (name?.startsWith("c.")) values.case[name.slice(2)] = value;
+    } else if (name?.startsWith("c.")) values.case = withValue(form.fields, values.case, name.slice(2), value);
     else if (name in values) values[name] = value;
   }
 
@@ -171,7 +173,7 @@ export async function renderApplicationForm({ bodyEl, item }) {
     const chosen = slots.filter((s) => files.has(slotKeyOf(s)));
     const payload = new FormData();
     const fields = {
-      name: values.name, phone: values.phone, ...(values.email ? { email: values.email } : {}), service: item.name, message: `طلب ${item.name}`, visaTypeId: item.id, ...(item.serviceId ? { serviceId: item.serviceId } : {}),
+      name: values.name, phone: values.phone, ...(values.email ? { email: values.email } : {}), service: item.name, message: `طلب ${item.name}`, ...(service ? { serviceId: item.id } : { visaTypeId: item.id, ...(item.serviceId ? { serviceId: item.serviceId } : {}) }),
       travelerCount: String(values.travelers.length), travelers: JSON.stringify(people().map((p, index) => ({ ...p, isPrimary: index === 0 }))), applicationDetails: JSON.stringify(detailsOf(form, values)),
       ...(check.price ? { acceptedTotal: check.price.total, acceptedCurrency: check.price.currency } : {}),
       documentLabels: JSON.stringify(chosen.map((s) => `${requirements.get(s.requirementId).name}${s.travelerIndex === null ? "" : ` — ${values.travelers[s.travelerIndex].fullName.trim()}`}`.slice(0, 120))), documentRequirementIds: JSON.stringify(chosen.map((s) => s.requirementId)),

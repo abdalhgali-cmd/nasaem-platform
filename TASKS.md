@@ -9,7 +9,8 @@
 - TESTED LOCALLY, PR 4 (`feat/egypt-circulation-rules-20261222`): validity terms and offers, approval with a flight or bus ticket, 72-hour rule, paid emergency circular by explicit choice, circular date change and reissue with the agency's approval.
 - TESTED LOCALLY, PR 5 (`feat/country-visas-20261222`): Ethiopia, Uganda and South Sudan on one server-described application form (website and app), working-hours target, Uganda express, partial issuance. Prices are not set (B-01).
 - TESTED LOCALLY, PR 6 (`feat/family-visit-20261222`): relationship evidence rules, original/attestation states, price by age, biometric appointments with reminders, no-show fee by the customer's agreement, embassy receipts. Prices are not set (B-02).
-- NEXT: PR 7, ferries.
+- TESTED LOCALLY, PR 7 (`feat/ferry-booking-20261222`): vessels, fares and reviewed timetables, direct booking of a published sailing, sailing messages, ticket changes and cancellations with one evidenced refund. Fares are not set (B-03).
+- NEXT: PR 8, flight providers.
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 

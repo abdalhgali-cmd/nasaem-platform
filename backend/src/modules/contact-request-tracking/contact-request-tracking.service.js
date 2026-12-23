@@ -30,6 +30,7 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
 import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
+import { ticketCasesView, withTicketCases } from "../ticket-cases/ticket-cases.service.js";
 import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
 
@@ -142,7 +143,8 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       biometricAppointments: { orderBy: { createdAt: "desc" } },
       umrahTravelPlan: true,
       umrahGroup: { select: CUSTOMER_GROUP_SELECT },
-      serviceRef: { select: { id: true, name: true, category: true, features: true } },
+      serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
       visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
       // For the completion policy only (Egypt travel tasks); not sent to the customer.
       tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
@@ -179,7 +181,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
   }
 
   // Whether an optional Umrah ticket booking can be offered now.
-  return (await withApplicationContext(await withEgyptOptions(await withUmrahTicketServices(requests)))).map((request) => {
+  return (await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests))))).map((request) => {
     const selectedOffer = request.offers.find((offer) => offer.id === request.selectedOfferId);
     const paymentCurrency = request.invoice?.currency || selectedOffer?.currency || null;
     const checklist = buildCustomerChecklist(request);
@@ -204,7 +206,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
     }
 
     // Who recorded execution and their note are staff-only.
-    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, supportingDocuments, biometricAppointments, ...customerRequest } = request;
+    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, supportingDocuments, biometricAppointments, ferrySchedule, ticketCaseRows, ...customerRequest } = request;
 
     return {
       ...customerRequest,
@@ -235,6 +237,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       paymentRate: settlementByRequest.get(request.id)?.rate || null,
       // Egypt security approval: its own timeline and typed files.
       application: applicationView(request),
+      ticketCases: ticketCasesView(request),
       egypt: egyptCustomerView(request, { receipt: paymentReceipt }),
       paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason
         ? { reason: request.paymentRejectionReason, at: request.paymentRejectedAt }

@@ -5,6 +5,8 @@ import { AlertTriangle, Clock3, Loader2, Plane } from "lucide-react";
 import { adminRequest } from "@/lib/admin-api";
 import { Notice, cx } from "@/components/admin/operations/ops-ui";
 import { FamilyVisitCase, type FamilyVisitCaseData } from "@/components/admin/operations/family-visit-case";
+import { FerryCase } from "@/components/admin/operations/ferry-case";
+import type { FerryTrip } from "@/components/sections/ferry-trip-card";
 import { CaseChanges } from "@/components/admin/egypt/case-changes";
 import { VisaStateControl, type VisaStateValue } from "@/components/admin/umrah/visa-state-control";
 import { formatDateTime } from "@/components/admin/operations/ops-model";
@@ -19,6 +21,8 @@ type Application = {
   target: { startedAt: string | null; dueAt: string | null; hours: number; speed: string | null; state: "ON_TIME" | "DUE_SOON" | "OVERDUE" | null; hoursLeft: number | null } | null;
   tickets: { mode: string; label: string; inquiryId: string | null }[];
   familyVisit?: FamilyVisitCaseData;
+  ferry?: FerryTrip | null;
+  kind: string;
   extras: { key: string; label: string; amount: string; currency: string }[];
   warnings: string[];
 };
@@ -49,12 +53,13 @@ export function ApplicationCasePanel({ caseId, canSetState, onChanged }: { caseI
         {data.tickets.filter((t) => t.inquiryId).map((t) => <p key={t.mode} className="flex items-center gap-2 text-sm"><Plane className="size-4" aria-hidden="true" /><a className="font-bold text-[var(--nh-primary-ink)] underline" href={`/admin/cases?requestId=${encodeURIComponent(t.inquiryId!)}`}>{t.label}: الطلب المرتبط</a></p>)}
       </section>
       <CaseChanges key={`changes-${reload}`} caseId={caseId} onChanged={() => { setReload((n) => n + 1); onChanged(); }} describe={(change) => <>{change.original?.entryDate ? <>من <bdi dir="ltr">{String(change.original.entryDate)}</bdi> </> : null}{change.requested?.entryDate ? <>إلى <bdi dir="ltr" className="font-bold">{String(change.requested.entryDate)}</bdi></> : null}</>} />
+      {data.ferry ? <FerryCase caseId={caseId} trip={data.ferry} onChanged={() => { setReload((n) => n + 1); onChanged(); }} /> : null}
       {data.familyVisit ? <FamilyVisitCase caseId={caseId} visit={data.familyVisit} travelers={data.travelers} onChanged={() => { setReload((n) => n + 1); onChanged(); }} /> : null}
       {data.travelers.map((traveler) => (
         <section key={traveler.id} className="space-y-2 rounded-[14px] border border-border bg-card p-4" data-testid="application-case-traveler">
           <h3 className="flex flex-wrap items-center justify-between gap-2 text-sm font-extrabold">{traveler.name}<span className={cx("rounded-md px-2 text-xs", traveler.visa.issued ? "bg-[var(--nh-success-soft)] text-[var(--nh-success-ink)]" : "bg-muted text-muted-foreground")}>{traveler.visa.label}</span></h3>
           <Rows rows={traveler.rows} />
-          {canSetState && !traveler.visa.issued ? <VisaStateControl requestId={caseId} travelerId={traveler.id} travelerName={traveler.name} initial={{ state: traveler.visa.state, reason: traveler.visa.reason, followUpAt: traveler.visa.followUpAt }} /> : null}
+          {canSetState && data.kind !== "FERRY" && !traveler.visa.issued ? <VisaStateControl requestId={caseId} travelerId={traveler.id} travelerName={traveler.name} initial={{ state: traveler.visa.state, reason: traveler.visa.reason, followUpAt: traveler.visa.followUpAt }} /> : null}
         </section>
       ))}
     </div>

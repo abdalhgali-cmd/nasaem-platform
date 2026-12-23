@@ -18,7 +18,7 @@ export type FormField = {
   options?: { value: string; label: string }[]; suggestions?: string[]; showWhen?: Record<string, string | string[]>; minToday?: boolean; maxLength?: number;
 };
 type Requirement = { id: string; name: string; description: string | null; required: boolean; allowedMimeTypes: string[]; maxSizeBytes: number | null };
-type FormDescription = { kind: string; code: string; title: string; basics: { passportNo: boolean; birthDate: boolean }; maxTravelers: number; fields: FormField[]; notices: string[]; requirements: Requirement[]; documentsRequired: boolean };
+type FormDescription = { kind: string; code: string; title: string; basics: { passportNo: boolean; birthDate: boolean; nationality?: boolean; arabicFourNames?: boolean }; maxTravelers: number; fields: FormField[]; notices: string[]; requirements: Requirement[]; documentsRequired: boolean };
 type Slot = { requirementId: string; travelerIndex: number | null; required: boolean; hint?: string };
 type Problem = { key: string; travelerIndex: number | null; message: string };
 type Check = {
@@ -27,14 +27,22 @@ type Check = {
   extras: { key: string; label: string; amount: string; currency: string }[];
 };
 type Values = Record<string, string>;
-type Traveler = { fullName: string; passportNo: string; birthDate: string; own: boolean; values: Values };
+type Traveler = { fullName: string; passportNo: string; birthDate: string; nationality: string; own: boolean; values: Values };
 
 const input = "mt-1 h-12 w-full rounded-xl border border-border bg-background px-4 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
-const emptyTraveler = (): Traveler => ({ fullName: "", passportNo: "", birthDate: "", own: false, values: {} });
+const emptyTraveler = (): Traveler => ({ fullName: "", passportNo: "", birthDate: "", nationality: "", own: false, values: {} });
 const todayText = () => new Date().toISOString().slice(0, 10);
 const amount = (value: string, currency: string) => `${Number(value).toLocaleString("en-US")} ${currency}`;
 const slotKey = (slot: Slot) => `${slot.requirementId}::${slot.travelerIndex ?? ""}`;
 const shown = (field: FormField, values: Values) => !field.showWhen || Object.entries(field.showWhen).every(([key, allowed]) => ([] as string[]).concat(allowed).includes(values[key] ?? ""));
+
+/** The values after one changes: answers that depended on the old one are dropped. */
+function withValue(fields: FormField[], values: Values, key: string, value: string): Values {
+  const next = { ...values, [key]: value };
+  const drop = (changed: string) => { for (const f of fields) if (f.showWhen?.[changed] !== undefined && next[f.key]) { delete next[f.key]; drop(f.key); } };
+  if (values[key] !== value) drop(key);
+  return next;
+}
 
 function FieldInput({ field, value, onChange, id }: { field: FormField; value: string; onChange: (value: string) => void; id: string }) {
   const label = <>{field.label}{field.required ? " *" : <span className="font-normal text-muted-foreground"> (اختياري)</span>}</>;
@@ -67,8 +75,9 @@ function FieldInput({ field, value, onChange, id }: { field: FormField; value: s
   );
 }
 
-export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTypeId: string; serviceId: string | null; serviceName: string }) {
-  const surface = `application:${visaTypeId}`;
+export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTypeId: string | null; serviceId: string | null; serviceName: string }) {
+  const itemId = visaTypeId || serviceId || "";
+  const surface = `application:${itemId}`;
   const [form, setForm] = React.useState<FormDescription | null>(null);
   const [loadError, setLoadError] = React.useState("");
   const [reload, setReload] = React.useState(0);
@@ -95,7 +104,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
 
   React.useEffect(() => {
     let cancelled = false;
-    fetch(`${API_URL}/application-forms/${encodeURIComponent(visaTypeId)}`, { cache: "no-store" })
+    fetch(`${API_URL}/application-forms/${encodeURIComponent(itemId)}`, { cache: "no-store" })
       .then(async (res) => {
         const payload = await res.json().catch(() => null);
         if (!res.ok || !payload?.data) throw new Error(payload?.message || "تعذّر تحميل نموذج الطلب");
@@ -103,7 +112,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       })
       .catch((error) => { if (!cancelled) setLoadError(customerErrorMessage(error, "تعذّر تحميل نموذج الطلب")); });
     return () => { cancelled = true; };
-  }, [visaTypeId, reload]);
+  }, [itemId, reload]);
 
   const travelerFields = form?.fields.filter((f) => f.scope === "TRAVELER") ?? [];
   const hasShared = travelerFields.some((f) => f.shared);
@@ -112,7 +121,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     case: caseValues,
     travelers: travelers.map((t, index) => Object.fromEntries(travelerFields.filter((f) => index === 0 || !f.shared || t.own).map((f) => [f.key, t.values[f.key] ?? ""]))),
   };
-  const people = travelers.map(({ fullName, passportNo, birthDate }) => ({ fullName, passportNo, birthDate }));
+  const people = travelers.map(({ fullName, passportNo, birthDate, nationality }) => ({ fullName, passportNo, birthDate, ...(form?.basics.nationality ? { nationality } : {}) }));
   const checkBody = JSON.stringify({ details, travelers: people });
 
   React.useEffect(() => {
@@ -121,7 +130,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     const timer = window.setTimeout(async () => {
       setChecking(true);
       try {
-        const res = await fetch(`${API_URL}/application-forms/${encodeURIComponent(visaTypeId)}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: checkBody, signal: controller.signal });
+        const res = await fetch(`${API_URL}/application-forms/${encodeURIComponent(itemId)}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: checkBody, signal: controller.signal });
         const payload = await res.json().catch(() => null);
         if (res.ok && payload?.data) setCheck(payload.data);
       } catch {
@@ -131,7 +140,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       }
     }, 400);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [form, visaTypeId, checkBody]);
+  }, [form, itemId, checkBody]);
 
   if (result?.access && !finished) {
     return <RequestPaymentStep requestId={result.id} access={result.access} resumed={result.resumed} onFinished={(_, outcome) => { clearPendingPayment(surface); setFinished(outcome); }} />;
@@ -203,7 +212,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       if (contact.email.trim()) set("email", contact.email.trim());
       set("service", serviceName);
       set("message", `طلب ${serviceName}`);
-      set("visaTypeId", visaTypeId);
+      if (visaTypeId) set("visaTypeId", visaTypeId);
       if (serviceId) set("serviceId", serviceId);
       set("submissionKey", submissionKey.current);
       set("travelerCount", String(travelers.length));
@@ -252,7 +261,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
 
       <section className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2">
-        {form.fields.filter((f) => f.scope !== "TRAVELER" && shown(f, caseValues)).map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => ({ ...v, [f.key]: value }))} />)}
+        {form.fields.filter((f) => f.scope !== "TRAVELER" && shown(f, caseValues)).map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => withValue(form.fields, v, f.key, value))} />)}
       </section>
 
       {travelers.map((traveler, index) => {
@@ -261,11 +270,12 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
         return (
           <fieldset key={index} className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2" data-testid="application-traveler">
             <legend className="px-2 font-extrabold">المسافر {index + 1}</legend>
-            <label className="text-sm font-bold sm:col-span-2">الاسم كما في الجواز *<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
+            <label className="text-sm font-bold sm:col-span-2">{form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
             {form.basics.passportNo ? <label className="text-sm font-bold">رقم الجواز *<input dir="ltr" value={traveler.passportNo} onChange={(e) => setTraveler(index, { passportNo: e.target.value.toUpperCase() })} className={input} /></label> : null}
             {form.basics.birthDate ? <label className="text-sm font-bold">تاريخ الميلاد *<input type="date" max={todayText()} value={traveler.birthDate} onChange={(e) => setTraveler(index, { birthDate: e.target.value })} className={input} /></label> : null}
+            {form.basics.nationality ? <label className="text-sm font-bold">الجنسية *<input value={traveler.nationality} onChange={(e) => setTraveler(index, { nationality: e.target.value })} className={input} /></label> : null}
             {index > 0 && hasShared ? <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-4 accent-primary" checked={traveler.own} onChange={(e) => setTraveler(index, { own: e.target.checked })} />رحلته تختلف عن المسافر الأول</label> : null}
-            {visible.map((f) => <FieldInput key={f.key} id={`t${index}-${f.key}`} field={f} value={traveler.values[f.key] ?? ""} onChange={(value) => setTraveler(index, { values: { ...traveler.values, [f.key]: value } })} />)}
+            {visible.map((f) => <FieldInput key={f.key} id={`t${index}-${f.key}`} field={f} value={traveler.values[f.key] ?? ""} onChange={(value) => setTraveler(index, { values: withValue(travelerFields, traveler.values, f.key, value) })} />)}
             {slots.filter((s) => s.travelerIndex === index).map(slotRow)}
             {travelers.length > 1 ? <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => removeTraveler(index)}><Trash2 className="size-4" />حذف المسافر {index + 1}</Button> : null}
           </fieldset>

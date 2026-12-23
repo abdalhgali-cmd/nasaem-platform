@@ -7,6 +7,7 @@
 //   website through catalogPricing). A QUOTE item has no price to give.
 // Exchange rates are the existing admin rates (flights.service FX keys).
 import prisma from "../../config/database.js";
+import { bookableSailings } from "../ferries/ferry-sailings.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
 import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
 import { computeSdgSnapshot } from "../finance/fx-snapshot.js";
@@ -161,9 +162,9 @@ export async function ferrySailings({ text = "", now = new Date(), days = 60, fr
   const until = new Date(today); until.setUTCDate(until.getUTCDate() + days);
   const [rows, rates] = await Promise.all([
     prisma.ferrySchedule.findMany({
-      where: { active: true, travelDate: { gte: today, lte: until }, operator: { active: true } },
+      where: { active: true, status: { in: ["SCHEDULED", "POSTPONED"] }, travelDate: { gte: today, lte: until }, operator: { active: true } },
       orderBy: [{ travelDate: "asc" }, { sortOrder: "asc" }], take: 40,
-      select: { id: true, origin: true, destination: true, travelDate: true, departureTime: true, basePrice: true, currency: true, operator: { select: { name: true } } },
+      select: { id: true, origin: true, destination: true, travelDate: true, departureTime: true, basePrice: true, currency: true, vesselId: true, operator: { select: { name: true } } },
     }),
     getCurrencyRates(),
   ]);
@@ -175,7 +176,17 @@ export async function ferrySailings({ text = "", now = new Date(), days = 60, fr
   const matching = rows.filter((r) => named(r.origin) || named(r.destination));
   const both = matching.filter((r) => named(r.origin) && named(r.destination));
   const list = (both.length ? both : matching.length ? matching : rows).slice(0, 5);
-  return list.map((r) => ({
+  // A sailing with a vessel is sold by its fares: the lowest adult one, or no
+  // price at all until one is set.
+  const own = list.filter((r) => r.vesselId);
+  if (own.length) {
+    const bookable = await bookableSailings({ now });
+    for (const row of own) {
+      const lowest = (bookable.find((s) => s.id === row.id)?.open || []).map((c) => c.fare).filter(Boolean).sort((a, b) => Number(a.adult) - Number(b.adult))[0];
+      Object.assign(row, lowest ? { basePrice: lowest.adult, currency: lowest.currency } : { unpriced: true });
+    }
+  }
+  return list.map((r) => (r.unpriced ? { id: r.id, operator: r.operator.name, origin: r.origin, destination: r.destination, date: r.travelDate.toISOString().slice(0, 10), time: r.departureTime || null, price: null, currency: null, priceSdg: null } : {
     id: r.id, operator: r.operator.name, origin: r.origin, destination: r.destination,
     date: r.travelDate.toISOString().slice(0, 10), time: r.departureTime || null,
     price: Number(r.basePrice), currency: r.currency,

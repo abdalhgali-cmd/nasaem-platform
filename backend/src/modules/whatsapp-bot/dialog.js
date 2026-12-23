@@ -145,7 +145,7 @@ async function serviceAnswer(service, { slots, understanding, now }) {
   if (service === "FERRY") {
     const sailings = await ferrySailings({ text: understanding.normalized || "", now, from: slots.date || null });
     if (!sailings.length && !offers.length) return { reply: TEXT.serviceUnavailable(SERVICE_NAME.FERRY), intent: service, slots, handoff: "NO_CATALOG_ITEM" };
-    const lines = sailings.map((r) => `• ${r.operator}: ${r.origin} ← ${r.destination} — ${dayLabel(r.date)}${r.time ? ` ${r.time}` : ""}: ${r.currency === "SDG" ? money(r.price) : foreign(r.price, r.currency)}${r.currency !== "SDG" && r.priceSdg ? ` (حوالي ${money(r.priceSdg)})` : ""}`);
+    const lines = sailings.map((r) => `• ${r.operator}: ${r.origin} ← ${r.destination} — ${dayLabel(r.date)}${r.time ? ` ${r.time}` : ""}: ${r.price === null ? "السعر عند الحجز" : r.currency === "SDG" ? money(r.price) : foreign(r.price, r.currency)}${r.price !== null && r.currency !== "SDG" && r.priceSdg ? ` (حوالي ${money(r.priceSdg)})` : ""}`);
     const deals = offersText(offers);
     return {
       reply: `🚢 رحلات البواخر${lines.length ? " القادمة" : ""}\n${[...lines, ...(deals ? ["", deals] : [])].join("\n")}\n\nالأسعار من جدول الرحلات، والتوفر والمقاعد يؤكدها الموظف. لو عايز تحجز اكتب «احجز» 👍${testNote()}`,

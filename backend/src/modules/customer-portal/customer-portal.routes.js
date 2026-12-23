@@ -10,6 +10,7 @@ import { requireFeatureEnabled } from "../feature-flags/feature-flags.middleware
 import { uploadContactRequestDocument } from "../../middleware/upload.middleware.js";
 import { getOverview, getOrders, getOrder, getRequests, getRequest, uploadRequestDocument, downloadRequestDeliverable, getNotifications, readNotification, getDocuments, getCoupons, storeSelfOrder } from "./customer-portal.controller.js";
 import { mountCustomerFamilyVisit } from "../family-visit/family-visit.routes.js";
+import { mountCustomerTicketCases } from "../ticket-cases/ticket-cases.routes.js";
 import { applicationTicketHandler } from "../application-forms/application-requests.js";
 import { emergencyHandler } from "../egypt-clearance/egypt-emergency.js";
 import { downloadAccountReceipt, postAccountFlightChoice } from "../egypt-clearance/egypt-customer.controller.js";
@@ -43,6 +44,7 @@ router.post("/requests/:id/changes/:changeId/cancel", changes.cancel);
 router.put("/requests/:id/umrah/guarantors", putCustomerGuarantors);
 router.post("/requests/:id/umrah/guarantors/:guarantorId/extract", postGuarantorExtraction);
 mountCustomerFamilyVisit(router, { audience: "customer", upload: [requireFeatureEnabled("CUSTOMER_UPLOAD"), uploadContactRequestDocument] });
+mountCustomerTicketCases(router, { audience: "customer" });
 router.get("/notifications", getNotifications);
 router.patch("/notifications/:id/read", readNotification);
 router.post("/orders", storeSelfOrder);
