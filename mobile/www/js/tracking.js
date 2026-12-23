@@ -133,6 +133,9 @@ export async function uploadSupportingDocument(requestId, documentId, file) {
   form.set("file", file);
   return trackingUpload(`/tracking/requests/${requestId}/family-visit/documents/${encodeURIComponent(documentId)}`, form);
 }
+// The flight reservation (backend flight-reservations/).
+export const flightAction = (requestId, path, body) => trackingPost(requestId, `flight/${path}`, body);
+export const flightAlternatives = async (requestId) => api(`/tracking/requests/${requestId}/flight/alternatives`, { headers: await trackingHeaders() });
 // Ticket changes and cancellations (backend ticket-cases/).
 export const ticketCase = (requestId, path, body) => trackingPost(requestId, `ticket-cases${path}`, body);
 // Change requests (backend service-changes/).

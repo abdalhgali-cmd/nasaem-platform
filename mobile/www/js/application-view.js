@@ -54,8 +54,9 @@ export function fieldHtml(field, name, value, esc) {
 
 export function summaryHtml(check, confirmed, esc) {
   if (!check) return '<p class="field-hint" role="status">جارٍ التحقق من البيانات…</p>';
-  const { price, target, warnings = [], extras = [] } = check;
+  const { price, target, warnings = [], extras = [], summary = [] } = check;
   return `
+    ${summary.map((row) => `<div class="review-row"><span>${esc(row.label)}</span><b>${esc(row.value)}</b></div>`).join("")}
     ${warnings.map((w) => `<p class="info-note application-warning" role="status">${esc(w)}</p>`).join("")}
     ${target?.completesAt ? `<p class="field-hint">الموعد المستهدف للإنجاز إذا أُكد السداد اليوم: <bdi>${esc(target.completesAt.slice(0, 10))}</bdi> (غير مضمون).</p>` : ""}
     ${price ? `
@@ -107,6 +108,44 @@ export function ferryTripHtml(trip, esc) {
       <p>${trip.supplierBooked ? "✓ أكدت شركة النقل الحجز" : "لم يتأكد الحجز لدى شركة النقل بعد."}</p>
     </div>
     ${trip.messages.map((m) => `<div class="info-note application-warning" data-sailing-message="${esc(m.id)}"><b>${esc(m.title)}</b> <bdi>${esc(String(m.at).slice(0, 10))}</bdi><p>${esc(m.body)}</p></div>`).join("")}`;
+}
+
+const legText = (leg) => `${leg.from} ← ${leg.to} · ${leg.date}${leg.offer ? ` · ${leg.offer.airline}${leg.offer.flightNumber ? ` ${leg.offer.flightNumber}` : ""}${leg.offer.departTime ? ` · ${leg.offer.departTime}` : " · الوقت يُؤكَّد مع الحجز"}` : " · تقترح الوكالة الرحلة"}`;
+/** "1 يوم و 02:03:04", or null once the deadline has passed. */
+export function timeLeft(deadline, now = Date.now()) {
+  const left = new Date(deadline).getTime() - now;
+  if (!(left > 0)) return null;
+  const two = (n) => String(n).padStart(2, "0");
+  return `${left >= 86_400_000 ? `${Math.floor(left / 86_400_000)} يوم و ` : ""}${two(Math.floor(left / 3_600_000) % 24)}:${two(Math.floor(left / 60_000) % 60)}:${two(Math.floor(left / 1000) % 60)}`;
+}
+/** The preliminary reservation of a flight request (backend flight-reservations/). */
+export function flightReservationHtml(flight, esc, now = Date.now()) {
+  if (!flight) return "";
+  const money = (p) => esc(amountText(p.total, p.currency));
+  const counting = ["AWAITING_PAYMENT", "RESERVED"].includes(flight.state) && flight.deadline;
+  return `
+    <div class="detail-block review" id="flightReservation" data-state="${esc(flight.state)}">
+      <h4>${esc(flight.stateText)}</h4>
+      ${flight.legs.map((leg) => `<p>${esc(legText(leg))}</p>`).join("")}
+      ${flight.pnr ? `<div class="review-row"><span>مرجع الحجز (PNR)${flight.state === "TICKETED" ? "" : " — ليس تذكرة بعد"}</span><b><bdi>${esc(flight.pnr)}</bdi></b></div>` : ""}
+      ${flight.previousPrice && flight.price ? `<p class="info-note application-warning" id="flightPriceChange">تغيّر السعر عند الحجز: كان <bdi>${money(flight.previousPrice)}</bdi> وأصبح <bdi>${money(flight.price)}</bdi>. وافق عليه أولًا ليُفتح الدفع.</p>`
+        : flight.price ? `<div class="review-row"><span>السعر المؤكد</span><b><bdi>${money(flight.price)}</bdi></b></div>`
+          : flight.indicative ? `<div class="review-row"><span>السعر المبدئي (يُؤكَّد قبل الدفع)</span><b><bdi>${money(flight.indicative)}</bdi></b></div>` : ""}
+      ${counting ? `<p class="info-note" id="flightCountdown" data-deadline="${esc(flight.deadline)}">تنتهي مهلة الدفع بعد <bdi>${esc(timeLeft(flight.deadline, now) || "00:00:00")}</bdi></p>` : ""}
+      ${flight.paymentLock ? `<p class="field-hint">${esc(flight.paymentLock)}</p>` : ""}
+      ${flight.tickets.map((t) => `<div class="review-row"><span>تذكرة ${esc(t.travelers.join("، "))}</span><b><bdi>${esc(t.number)}</bdi></b></div>`).join("")}
+      ${flight.canRevalidate ? '<button type="button" class="primary" id="flightRevalidateBtn">أعد التحقق من السعر والمقاعد</button>' : ""}
+      ${flight.canReselect ? '<button type="button" class="secondary" id="flightReselectBtn">اختيار رحلة بديلة</button>' : ""}
+    </div>`;
+}
+/** Other flights for a reservation that lapsed or has no seats. */
+export function flightAlternativesHtml(legs, esc) {
+  return `
+    <form id="flightAlternativesForm" class="form detail-block">
+      <h4>اختيار رحلة بديلة</h4>
+      ${legs.map((leg, i) => `<label class="field"><span>${esc(leg.from)} ← ${esc(leg.to)}</span><select name="leg${i}"><option value="">تقترح الوكالة (${esc(leg.date)})</option>${leg.offers.map((o) => `<option value="${esc(`${o.date}#${o.id}`)}">${esc(`${o.date} · ${o.airline} ${o.flightNumber || ""}${o.departTime ? ` · ${o.departTime}` : ""}${o.prices.adult ? ` · ${amountText(o.prices.adult, o.currency)}` : ""}`)}</option>`).join("")}${leg.alternatives.map((d) => `<option value="${esc(`${d.date}#`)}">${esc(`${d.date} · من ${amountText(d.from, d.currency)}`)}</option>`).join("")}</select></label>`).join("")}
+      <button type="submit" class="primary">اطلب حجز هذه الرحلة</button>
+    </form>`;
 }
 
 /** Changing or cancelling a paid ticket (backend ticket-cases/). */

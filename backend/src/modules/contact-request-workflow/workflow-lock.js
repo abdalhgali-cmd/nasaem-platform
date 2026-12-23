@@ -30,6 +30,7 @@ export const WORKFLOW_INCLUDE = {
   paymentReceipt: { select: { amount: true, currency: true, paidAt: true } },
   deliverables: { orderBy: { createdAt: "desc" } },
   serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  flightReservation: true,
   ferrySchedule: { include: { vessel: true, operator: { select: { id: true, name: true } }, messages: { select: { id: true, event: true, body: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 } } },
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   // Open system tasks: the Egypt travel-plan tasks gate completion.

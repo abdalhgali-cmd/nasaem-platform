@@ -75,6 +75,7 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     { href: "/admin", label: "مركز العمليات", icon: Gauge },
     // Same roles as the backend Egypt endpoints (EGYPT_WORK in contact-requests.routes.js).
     { href: "/admin/egypt", label: "الموافقة الأمنية لمصر", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/flight-sources", label: "مصادر الطيران", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     // Same roles that may read the ferry desk; the API limits changes to managers and the ferry department.
     { href: "/admin/ferries", label: "العبّارات", icon: Ship, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     // ACCOUNTANT reads requests (GET /contact-requests) for the payment

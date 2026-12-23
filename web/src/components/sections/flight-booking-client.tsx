@@ -2,15 +2,17 @@
 /* eslint-disable @next/next/no-img-element -- airline logos are served by the environment-specific backend asset endpoint. */
 
 import * as React from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 
 type Flight = {
   id: string;
+  source?: string;
   airline: string;
   flightNumber: string;
-  origin: { name: string };
-  destination: { name: string };
+  origin: { code?: string | null; name: string };
+  destination: { code?: string | null; name: string };
   departureAt: string;
   priceSdg?: number | null;
   currency: string;
@@ -29,22 +31,6 @@ type Passenger = {
   passportExpiryDate: string;
   passportIssueCountry: string;
   passengerType: string;
-};
-type BankAccount = {
-  id: string;
-  label: string;
-  bank_name?: string | null;
-  account_number: string;
-};
-type Booking = {
-  booking_number: string;
-  statusLabel?: string;
-  status: string;
-  flightIds?: string[];
-  provisional_ticket_path?: string | null;
-  final_ticket_path?: string | null;
-  amount: number;
-  bankAccounts?: BankAccount[];
 };
 const emptyPassenger = (): Passenger => ({
   firstName: "",
@@ -93,29 +79,17 @@ export function FlightBookingClient({ flights, passengerCounts, travelDate, onCl
   });
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [booking, setBooking] = React.useState<Booking | null>(null);
-  const [receipt, setReceipt] = React.useState<File | null>(null);
-  const [receiptLoading, setReceiptLoading] = React.useState(false);
-  // Same rule as the server: each seated passenger (adult or child) pays the
-  // seat price of every selected segment. Infants never reach this form.
+  const [sent, setSent] = React.useState("");
+  // One key for this form: a retry after a lost response never books twice.
+  const submissionKey = React.useRef("");
+  // Indicative: each seated passenger (adult or child) at the shown price. An
+  // infant's fare, and the total, are confirmed with the reservation.
   const perPassengerPrice = React.useMemo(() => flights.reduce((sum, f) => sum + Number(f.priceSdg || 0), 0), [flights]);
-  const totalPrice = perPassengerPrice * passengers.length;
+  const seated = passengers.filter((p) => p.passengerType !== "INFANT").length;
+  const totalPrice = perPassengerPrice * seated;
   function updatePassenger(index: number, patch: Partial<Passenger>) {
     setPassengers((all) => all.map((p, i) => (i === index ? { ...p, ...patch } : p)));
   }
-  React.useEffect(() => {
-    if (!booking?.booking_number || !contact.phone) return;
-    const load = async () => {
-      try {
-        const r = await fetch(`${API_URL}/flight-bookings/public/${encodeURIComponent(booking.booking_number)}?phone=${encodeURIComponent(contact.phone)}`);
-        const p = await r.json();
-        if (p.success) setBooking(p.booking);
-      } catch {}
-    };
-    load();
-    const timer = setInterval(load, 15000);
-    return () => clearInterval(timer);
-  }, [booking?.booking_number, contact.phone]);
   async function submit() {
     setError("");
     if (passengers.some((p) => !p.firstName || !p.lastName || !p.passportNo || !p.nationality || !p.birthDate)) return setError("أكمل بيانات المسافرين الأساسية وتاريخ الميلاد حسب الجواز.");
@@ -128,118 +102,41 @@ export function FlightBookingClient({ flights, passengerCounts, travelDate, onCl
     if (!flights.length || flights.some((f) => f.priceSdg == null) || totalPrice <= 0) return setError("يوجد قطاع بدون سعر صالح؛ لا يمكن إرسال الطلب.");
     setLoading(true);
     try {
-      const response = await fetch(`${API_URL}/flight-bookings`, {
+      const catalog = await fetch(`${API_URL}/services/public`).then((r) => r.json());
+      const service = (catalog?.data?.services ?? []).find((item: { code?: string }) => item.code === "SVC-FLIGHT");
+      if (!service) throw new Error("خدمة الطيران غير متاحة الآن");
+      submissionKey.current ||= crypto.randomUUID();
+      const legs = flights.map((f) => ({ from: f.origin.code || f.origin.name, to: f.destination.code || f.destination.name, date: f.departureAt.slice(0, 10), offerId: f.source === "MONITOR" ? f.id : `inv:${f.id}` }));
+      const response = await fetch(`${API_URL}/contact-requests`, {
         method: "POST",
-        // A logged-in customer's session books under their own account.
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          flightIds: flights.map((f) => f.id),
-          amount: totalPrice,
-          currency: "SDG",
-          passengers,
-          contact,
+          name: contact.fullName, phone: contact.phone, ...(contact.email ? { email: contact.email } : {}), service: "تذاكر الطيران", serviceId: service.id, message: "طلب حجز طيران من الموقع", submissionKey: submissionKey.current,
+          travelerCount: passengers.length,
+          travelers: passengers.map((p, index) => ({ fullName: `${p.firstName.trim()} ${p.lastName.trim()}`, birthDate: p.birthDate, nationality: p.nationality.trim(), passportNo: p.passportNo.trim().toUpperCase(), ...(p.passportIssueDate ? { passportIssueDate: p.passportIssueDate } : {}), ...(p.passportExpiryDate ? { passportExpiry: p.passportExpiryDate } : {}), isPrimary: index === 0 })),
+          applicationDetails: { case: { legs: JSON.stringify(legs) }, travelers: [] },
         }),
       });
       const payload = await response.json();
-      if (!response.ok || !payload.success) throw new Error(payload.message || "تعذر إنشاء طلب الحجز");
-      setBooking(payload.booking);
+      if (!response.ok || !payload.success) throw new Error(payload.details?.errors?.map((e: { message: string }) => e.message).join(" ") || payload.message || "تعذر إنشاء طلب الحجز");
+      setSent(payload.data.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "حدث خطأ");
     } finally {
       setLoading(false);
     }
   }
-  async function uploadReceipt() {
-    if (!receipt || !booking) return;
-    setReceiptLoading(true);
-    setError("");
-    try {
-      const form = new FormData();
-      form.append("file", receipt);
-      form.append("phone", contact.phone);
-      const response = await fetch(`${API_URL}/flight-bookings/${encodeURIComponent(booking.booking_number)}/payment-receipt`, { method: "POST", body: form });
-      const payload = await response.json();
-      if (!response.ok || !payload.success) throw new Error(payload.message || "تعذر رفع إشعار الدفع");
-      setBooking(payload.booking);
-      setReceipt(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "حدث خطأ");
-    } finally {
-      setReceiptLoading(false);
-    }
-  }
-
-  if (booking)
+  if (sent)
     return (
       <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 p-4">
-        <div className="mx-auto mt-8 max-w-2xl rounded-3xl bg-card p-6 shadow-2xl">
-          <p className="text-xs font-bold text-muted-foreground">متابعة حجز الطيران</p>
-          <h2 className="mt-2 text-2xl font-black">{booking.booking_number}</h2>
-          <div className="mt-5 rounded-2xl border p-4">
-            <p className="text-sm font-bold">الحالة الحالية</p>
-            <p className="mt-1 text-lg font-black text-primary">{booking.statusLabel || booking.status}</p>
-          </div>
-          <div className="mt-4 rounded-2xl border p-4">
-            <p className="font-black">القطاعات المختارة</p>
-            {(booking.flightIds || []).map((id: string, i: number) => (
-              <p key={`${id}-${i}`} className="mt-1 text-sm text-muted-foreground">
-                القطاع {i + 1}: {id}
-              </p>
-            ))}
-          </div>
-          {booking.provisional_ticket_path ? (
-            <div className="mt-4 rounded-2xl border bg-muted/30 p-4">
-              <p className="font-black">الحجز المبدئي جاهز</p>
-              <a className="mt-2 inline-block text-sm font-bold text-primary underline" href={`${API_URL}/flight-bookings/${encodeURIComponent(booking.booking_number)}/file/provisional?phone=${encodeURIComponent(contact.phone)}`} target="_blank">
-                عرض / تحميل الحجز المبدئي
-              </a>
-            </div>
-          ) : null}
-          {["PAYMENT_PENDING", "PAYMENT_UNDER_REVIEW"].includes(booking.status) ? (
-            <div className="mt-4 rounded-2xl border p-4">
-              <p className="font-black">الدفع</p>
-              <p className="mt-1 text-sm text-muted-foreground">إجمالي الحجز لجميع المسافرين: {Number(booking.amount).toLocaleString()} ج.س</p>
-              {(booking.bankAccounts || []).map((a: BankAccount) => (
-                <div key={a.id} className="mt-3 rounded-xl bg-muted p-3 text-sm">
-                  <b>{a.label}</b>
-                  <div>{a.bank_name || ""}</div>
-                  <div className="font-black">{a.account_number}</div>
-                </div>
-              ))}
-              {booking.status === "PAYMENT_PENDING" ? (
-                <div className="mt-4 flex gap-2">
-                  <input type="file" accept="image/*,.pdf" onChange={(e) => setReceipt(e.target.files?.[0] || null)} className="block w-full text-sm" />
-                  <Button variant="gold" onClick={uploadReceipt} disabled={!receipt || receiptLoading}>
-                    {receiptLoading ? "جاري الرفع..." : "رفع الإشعار"}
-                  </Button>
-                </div>
-              ) : (
-                <p className="mt-3 text-sm font-bold text-amber-600">تم استلام إشعار الدفع وهو قيد المراجعة.</p>
-              )}
-            </div>
-          ) : null}
-          {booking.status === "PAYMENT_CONFIRMED" ? (
-            <div className="mt-4 rounded-2xl border bg-emerald-500/5 p-4">
-              <p className="font-black">✅ تم تأكيد الدفع</p>
-              <p className="mt-1 text-sm text-muted-foreground">بانتظار تأكيد المزود وإضافة رقم الحجز PNR والمستند النهائي.</p>
-            </div>
-          ) : null}
-          {booking.final_ticket_path ? (
-            <div className="mt-4 rounded-2xl border bg-primary/5 p-4">
-              <p className="font-black">🎫 مستند الرحلة النهائي متاح</p>
-              <p className="mt-1 text-sm text-muted-foreground">راجع تأكيد المزود ورقم الحجز PNR داخل المستند قبل السفر.</p>
-              <a className="mt-2 inline-block text-sm font-bold text-primary underline" href={`${API_URL}/flight-bookings/${encodeURIComponent(booking.booking_number)}/file/final?phone=${encodeURIComponent(contact.phone)}`} target="_blank">
-                عرض / تحميل المستند النهائي
-              </a>
-            </div>
-          ) : null}
-          {error ? <p className="mt-4 rounded-xl bg-destructive/10 p-3 text-sm font-bold text-destructive">{error}</p> : null}
-          <div className="mt-6 flex flex-wrap gap-3">
-            <a className="btn secondary" href={`/flight-booking?number=${encodeURIComponent(booking.booking_number)}&phone=${encodeURIComponent(contact.phone)}`}>
-              فتح صفحة المتابعة
-            </a>
-            <Button onClick={onClose}>إغلاق</Button>
+        <div className="mx-auto mt-8 max-w-2xl rounded-3xl bg-card p-6 text-center shadow-2xl" data-testid="flight-request-sent">
+          <h2 className="text-2xl font-black">جاري تأكيد العملية</h2>
+          <p className="mt-2 text-sm text-muted-foreground">رقم الطلب <bdi dir="ltr" className="font-mono font-bold text-foreground" data-testid="flight-request-reference">{sent}</bdi></p>
+          <p className="mt-3 text-sm leading-7">نتحقق من السعر والمقاعد ونحجز مبدئيًا. لا تدفع الآن: يصلك إشعار بفتح الدفع ومهلته بعد تأكيد الحجز.</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button asChild variant="gold"><Link href="/track">متابعة الطلب</Link></Button>
+            <Button variant="outline" onClick={onClose}>إغلاق</Button>
           </div>
         </div>
       </div>
@@ -278,7 +175,7 @@ export function FlightBookingClient({ flights, passengerCounts, travelDate, onCl
             <p className="mt-1 font-black">{perPassengerPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })} ج.س</p>
             <p className="mt-3 text-sm font-bold">الإجمالي لـ {passengers.length} {passengers.length === 1 ? "مسافر" : "مسافرين"}</p>
             <p className="mt-1 text-2xl font-black" data-testid="flight-booking-total">{totalPrice.toLocaleString(undefined, { maximumFractionDigits: 2 })} ج.س</p>
-            <p className="mt-2 text-xs text-muted-foreground">هذا هو المبلغ المطلوب دفعه بعد تأكيد الحجز المبدئي.</p>
+            <p className="mt-2 text-xs text-muted-foreground">سعر مبدئي. يُفتح الدفع بعد تأكيد الحجز المبدئي والسعر والمقاعد.{seated < passengers.length ? " سعر الرضيع يُؤكَّد مع الحجز." : ""}</p>
           </div>
         </div>
         <div className="mt-6">

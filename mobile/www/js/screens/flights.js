@@ -1,7 +1,7 @@
 import { api } from "../api.js";
 import { esc, money, toast, setLoading, emptyState, errorState } from "../ui.js";
 import { icon } from "../icons.js";
-import { renderIntakeScreen } from "./intake.js";
+import { renderApplicationForm } from "./application-form.js";
 import { attachAirportPicker } from "../airports.js";
 
 // Flights: the customer describes the trip (direction, cities, dates,
@@ -84,8 +84,10 @@ export async function renderFlightsScreen({ bodyEl, params }) {
       const query = new URLSearchParams({ tripType, from, to, date: search.date, travelers: String(search.travelers) });
       if (search.returnDate) query.set("returnDate", search.returnDate);
       const res = await api(`/flights/search?${query.toString()}`);
+      // The stored fares the airline monitors read, and the nearest days with flights.
+      const stored = await Promise.all((res.legs || []).map((_, index) => api(`/flights/booking/offers?${new URLSearchParams(index ? { from: to, to: from, date: search.returnDate } : { from, to, date: search.date })}`).then((r) => r.data).catch(() => null)));
       setLoading(submitBtn, false);
-      renderResults(res, search);
+      renderResults(res, search, stored);
     } catch (error) {
       setLoading(submitBtn, false);
       resultsEl.innerHTML = errorState(error.message);
@@ -93,14 +95,15 @@ export async function renderFlightsScreen({ bodyEl, params }) {
     }
   });
 
-  function renderResults(res, search) {
+  function renderResults(res, search, stored = []) {
     const legs = (res.legs || []).map((leg, index) => ({
       index,
       title: index === 0 ? `رحلات الذهاب: ${search.from} ← ${search.to}` : `رحلات العودة: ${search.to} ← ${search.from}`,
       // Only flights the agency published itself. External provider results
       // («trip») stay hidden while the airline integration is postponed: the
       // app never shows availability or fares the agency has not verified.
-      flights: [...(leg.manual || [])],
+      flights: [...(leg.manual || []), ...(stored[index]?.offers || []).filter((o) => o.source === "MONITOR").map((o) => ({ ...o, offerId: o.id, originCode: o.from, destinationCode: o.to, departureAt: `${o.date}${o.departTime ? ` ${o.departTime}` : " — الوقت يُؤكَّد مع الحجز"}`, price: o.prices.adult }))],
+      near: stored[index]?.alternatives || [],
     }));
     const chosen = new Map();
 
@@ -111,11 +114,16 @@ export async function renderFlightsScreen({ bodyEl, params }) {
           <h3>${esc(leg.title)}</h3>
           ${leg.flights.length ? leg.flights.map((flight, i) => flightCard(flight, leg.index, i, search, res.currency)).join("") : `<p class="field-hint">لا توجد رحلات لهذا الاتجاه في التاريخ المحدد.</p>`}
         </section>`).join("")}
+      ${legs.some((leg) => leg.near.length) ? `<div class="detail-block" id="nearDays"><b>أقرب الأيام المتاحة</b>${legs.filter((leg) => leg.near.length).map((leg) => `<p>${legs.length > 1 ? `${leg.index ? "العودة" : "الذهاب"}: ` : ""}${leg.near.map((d) => `<button type="button" class="chip-btn" data-near="${esc(d.date)}" data-leg="${leg.index}"><bdi>${esc(d.date)}</bdi> · من ${money(d.from, d.currency)}</button>`).join(" ")}</p>`).join("")}</div>` : ""}
       <div class="flight-actions">
         ${noResults ? "" : `<button class="primary" id="continueWithSelection" disabled>متابعة بطلب الحجز</button>`}
         <button class="${noResults ? "primary" : "link-btn"}" id="requestWithoutSelection">${noResults ? "إرسال طلب حجز بهذه التفاصيل" : "أرسل طلبًا دون اختيار رحلة محددة"}</button>
       </div>`;
 
+    resultsEl.querySelectorAll("[data-near]").forEach((button) => button.addEventListener("click", () => {
+      form.elements[button.dataset.leg === "1" ? "returnDate" : "date"].value = button.dataset.near;
+      form.requestSubmit();
+    }));
     const continueBtn = resultsEl.querySelector("#continueWithSelection");
     const refreshContinue = () => {
       if (continueBtn) continueBtn.disabled = !legs.filter((leg) => leg.flights.length).every((leg) => chosen.has(leg.index));
@@ -134,8 +142,8 @@ export async function renderFlightsScreen({ bodyEl, params }) {
         refreshContinue();
       });
     });
-    continueBtn?.addEventListener("click", () => openIntake(bodyEl, item, flightSelection([...chosen.entries()].sort((a, b) => a[0] - b[0]).map(([, flight]) => flight), search, res.currency)));
-    resultsEl.querySelector("#requestWithoutSelection").addEventListener("click", () => openIntake(bodyEl, item, flightSelection([], search, res.currency)));
+    continueBtn?.addEventListener("click", () => openIntake(bodyEl, item, { search, chosen }));
+    resultsEl.querySelector("#requestWithoutSelection").addEventListener("click", () => openIntake(bodyEl, item, { search, chosen: new Map() }));
   }
 }
 
@@ -150,44 +158,17 @@ function flightCard(flight, legIndex, index, search, fallbackCurrency) {
     </div>`;
 }
 
-// What the customer picked travels with the request (shown on the form, appended
-// to the message, stored in intakeData.selection) so the agency sees it. A price
-// seen in the search is an indication only; the agency confirms the price.
-function flightSelection(flights, search, currency) {
-  const legs = flights.map((flight, index) => {
-    const from = flight.originCode || flight.from || (index === 0 ? search.from : search.to);
-    const to = flight.destinationCode || flight.to || (index === 0 ? search.to : search.from);
-    return {
-      direction: index === 0 ? "OUTBOUND" : "RETURN",
-      from,
-      to,
-      departure: flight.departureAt || flight.departureTime || (index === 0 ? search.date : search.returnDate),
-      carrier: flight.airline || flight.carrier || "",
-      flightNumber: flight.flightNumber || flight.number || null,
-      quotedPrice: flight.price ?? null,
-      currency: flight.currency || currency || null,
-      source: flight.source || null,
-      flightId: flight.id ?? null,
-    };
-  });
-  const dates = search.tripType === "ROUND_TRIP" ? `ذهاب ${search.date} وعودة ${search.returnDate}` : `ذهاب ${search.date}`;
-  const trip = `${TRIP_TYPES[search.tripType]}: ${search.from} ${search.tripType === "ROUND_TRIP" ? "⇄" : "←"} ${search.to}، ${dates}، عدد المسافرين: ${search.travelers}`;
-  const picked = legs
-    .map((leg) => `${leg.direction === "OUTBOUND" ? "الذهاب" : "العودة"}: ${leg.carrier ? `${leg.carrier} — ` : ""}${leg.from} ← ${leg.to}، ${leg.departure}${leg.quotedPrice ? `، السعر المعروض عند البحث: ${leg.quotedPrice} ${leg.currency || ""} (يؤكده فريقنا)` : ""}`.trim())
-    .join("\n");
-  return {
-    summary: picked ? `${trip}\n${picked}` : `${trip}\nلم تُختر رحلة محددة؛ سيقترح عليك فريقنا الأنسب.`,
-    details: { type: "FLIGHT", tripType: search.tripType, from: search.from, to: search.to, date: search.date, returnDate: search.returnDate || null, travelers: search.travelers, legs },
-  };
-}
-
-function openIntake(bodyEl, item, selection) {
+// The trip goes to the server's own form (application-forms/): it checks the
+// passengers, and the agency reserves before any payment.
+function openIntake(bodyEl, item, { search, chosen }) {
   // One form at a time: picking again replaces it.
   bodyEl.querySelector("#flightIntakeMount")?.remove();
   const mount = document.createElement("div");
   mount.id = "flightIntakeMount";
   bodyEl.appendChild(mount);
   mount.scrollIntoView({ behavior: "smooth" });
+  const leg = (index, from, to, date) => { const flight = chosen.get(index); return { from, to, date, offerId: flight ? flight.offerId || `inv:${flight.id}` : null }; };
+  const legs = [leg(0, search.from, search.to, search.date), ...(search.tripType === "ROUND_TRIP" ? [leg(1, search.to, search.from, search.returnDate)] : [])];
   // The traveller count was given in the search: the form starts with it.
-  renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item, selection, initialTravelers: selection.details?.travelers || 1 });
+  renderApplicationForm({ bodyEl: mount, item, service: true, initialCase: { legs: JSON.stringify(legs) }, travelers: search.travelers });
 }

@@ -12,7 +12,7 @@ import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
 import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
 import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
-import { applicationHtml, biometricFormHtml, ticketCaseFormHtml, ticketCasesHtml } from "../application-view.js";
+import { applicationHtml, biometricFormHtml, flightAlternativesHtml, flightReservationHtml, timeLeft, ticketCaseFormHtml, ticketCasesHtml } from "../application-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
 import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
@@ -520,6 +520,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${egypt ? egyptPrepHtml(request, esc, { canEditPlan: isEgyptClearance, canChooseFlight: mayDo("REQUEST_FLIGHT_BOOKING") }) : ""}
 
       ${applicationHtml(request.application, esc, { closed: request.status === "CLOSED" })}
+      ${flightReservationHtml(request.flight, esc)}
       ${ticketCasesHtml(request.ticketCases, esc)}
 
       ${!egypt && !umrah && request.deliverables?.length ? `
@@ -578,6 +579,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
     const run = (action, message) => ensureTrackingAndRun(panel, action, { onDone: () => { toast(message); load(); } });
     bodyEl.querySelectorAll("[data-application-ticket]").forEach((btn) => btn.addEventListener("click", () => run(() => tracking.requestApplicationTicket(request.id, btn.dataset.applicationTicket), "أُرسل طلب التذكرة إلى الوكالة")));
+    if (request.flight) bindFlight(bodyEl, panel, request, run);
     if (request.ticketCases) bindTicketCases(bodyEl, panel, request, run);
     if (request.application?.familyVisit) bindFamilyVisit(bodyEl, panel, request, run);
     bodyEl.querySelector("#applicationDateBtn")?.addEventListener("click", () => showApplicationDateChange(panel, request, load));
@@ -868,6 +870,35 @@ function flightDetailsOf(raw) {
     if (value) details[key] = value;
   }
   return details;
+}
+
+function bindFlight(bodyEl, panel, request, run) {
+  const clock = bodyEl.querySelector("#flightCountdown");
+  if (clock) {
+    // The server closes the payment at the deadline; this only shows the time.
+    const timer = setInterval(() => {
+      if (!clock.isConnected) return clearInterval(timer);
+      const left = timeLeft(clock.dataset.deadline);
+      if (left) clock.querySelector("bdi").textContent = left;
+      else { clock.textContent = "انتهت مهلة الدفع. حدّث الصفحة."; clearInterval(timer); }
+      return undefined;
+    }, 1000);
+  }
+  bodyEl.querySelector("#flightRevalidateBtn")?.addEventListener("click", () => run(() => tracking.flightAction(request.id, "revalidate", {}), "أُرسل طلب إعادة التحقق"));
+  bodyEl.querySelector("#flightReselectBtn")?.addEventListener("click", async () => {
+    try {
+      const { legs } = (await tracking.flightAlternatives(request.id)).data;
+      panel.innerHTML = flightAlternativesHtml(legs, esc);
+      panel.scrollIntoView?.({ block: "start" });
+      panel.querySelector("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const chosen = legs.map((leg, i) => { const [date, ...id] = event.target.elements[`leg${i}`].value.split("#"); return { from: leg.from, to: leg.to, date: date || leg.date, offerId: id.join("#") || null }; });
+        run(() => tracking.flightAction(request.id, "reselect", { legs: chosen }), "أُرسل طلب الحجز الجديد");
+      });
+    } catch (error) {
+      toast(error.message, { tone: "error" });
+    }
+  });
 }
 
 function bindTicketCases(bodyEl, panel, request, run) {

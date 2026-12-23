@@ -1,5 +1,5 @@
 import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode, uploadApplicationSlots } from "./helpers";
+import { fillFamilyVisit, fillPassengers, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode, uploadApplicationSlots } from "./helpers";
 
 // Every service, end to end, in a browser: the customer app (mobile/www)
 // and the staff back-office (backend/public) against the real backend.
@@ -243,6 +243,14 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
     const application = app.locator("#applicationForm");
     await application.or(app.locator('[name="t_name_0"]')).first().waitFor({ timeout: 15_000 });
     if (await application.isVisible()) {
+      if (await app.locator('[name="t0.nationality"]').isVisible()) {
+        // Flights: the passengers, after the trip chosen in the search.
+        await fillPassengers(app, { name: travelers[0], phone, travelers });
+        const files = await uploadApplicationSlots(app, png("doc.png"));
+        await app.locator("#sendApplicationBtn").click();
+        await expect(app.locator("#requestReference")).toBeVisible({ timeout: 30_000 });
+        return { id: (await app.locator("#requestReference").innerText()).trim(), documents: files };
+      }
       await fillFamilyVisit(app, { name: travelers[0], phone, travelers });
       const documents = await uploadApplicationSlots(app, png("doc.png"));
       expect(documents).toBeGreaterThan(travelers.length);
@@ -409,6 +417,16 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
         await openCustomerRequest(id);
         await expect(app.locator(".quote-amount")).toContainText("USD");
         await app.locator("#approveBtn").click();
+        if (journey.name === "flights") {
+          // Payment stays closed until the airline reservation is recorded.
+          await expect(app.locator("#approveBtn")).toHaveCount(0, { timeout: 15_000 });
+          await expect(app.locator("#uploadReceiptBtn")).toHaveCount(0);
+          await expect(app.locator("#flightReservation")).toContainText("يُفتح الدفع بعد تأكيد الحجز المبدئي");
+          const reserved = await office.request.post(`${BACKEND}/api/contact-requests/${id}/flight/reserve`, { data: { pnr: `E${unique().slice(-6)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total: "350", currency: "USD", seatsConfirmed: true } });
+          expect(reserved.status(), await reserved.text()).toBe(200);
+          await openCustomerRequest(id);
+          await expect(app.locator("#flightCountdown")).toBeVisible();
+        }
       }
       // ---- customer: payment details and receipt (one panel)
       await expect(app.locator("#uploadReceiptBtn")).toBeVisible({ timeout: 15_000 });

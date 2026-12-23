@@ -9,18 +9,18 @@ import { detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, slotKeyOf, summ
 // The app's side of a server-described application (application-view.js).
 // Every change is checked by the server; the submission is checked again.
 // `service`: the item is a service (ferry), not a visa type.
-export async function renderApplicationForm({ bodyEl, item, service = false }) {
+export async function renderApplicationForm({ bodyEl, item, service = false, initialCase = {}, travelers = 1 }) {
   bodyEl.innerHTML = `<div class="loading-block">${icon("clock", { size: 28 })}<p>جارٍ تحميل النموذج…</p></div>`;
   let form;
   try {
     form = (await api(`/application-forms/${encodeURIComponent(item.id)}`)).data;
   } catch (error) {
-    bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderApplicationForm({ bodyEl, item, service }), title: "تعذر تحميل نموذج الطلب" });
+    bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderApplicationForm({ bodyEl, item, service, initialCase, travelers }), title: "تعذر تحميل نموذج الطلب" });
     return;
   }
   const customer = isAccountUnlocked() ? getCustomer() : null;
   const newTraveler = (fullName = "") => ({ fullName, passportNo: "", birthDate: "", nationality: "", own: false, values: {} });
-  const values = { case: {}, travelers: [newTraveler(customer?.fullName || "")], name: customer?.fullName || "", phone: customer?.phone || "", email: customer?.email || "" };
+  const values = { case: { ...initialCase }, travelers: Array.from({ length: Math.max(1, travelers) }, (_, i) => newTraveler(i ? "" : customer?.fullName || "")), name: customer?.fullName || "", phone: customer?.phone || "", email: customer?.email || "" };
   const travelerFields = form.fields.filter((f) => f.scope === "TRAVELER");
   const requirements = new Map(form.requirements.map((r) => [r.id, r]));
   const submissionKey = newSubmissionKey();
@@ -71,7 +71,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false }) {
     bodyEl.innerHTML = `
       <form id="applicationForm" class="form" novalidate>
         ${form.notices.map((n) => `<p class="field-hint">${esc(n)}</p>`).join("")}
-        <section class="form-section">${form.fields.filter((f) => f.scope !== "TRAVELER" && fieldShown(f, values.case)).map((f) => fieldHtml(f, `c.${f.key}`, values.case[f.key], esc)).join("")}</section>
+        <section class="form-section">${form.fields.filter((f) => f.scope !== "TRAVELER" && f.type !== "HIDDEN" && fieldShown(f, values.case)).map((f) => fieldHtml(f, `c.${f.key}`, values.case[f.key], esc)).join("")}</section>
         <section class="form-section"><h3>المسافرون</h3>${values.travelers.map(travelerHtml).join("")}
           ${values.travelers.length < form.maxTravelers ? `<button type="button" class="secondary add-traveler" id="addApplicationTraveler">${icon("plus", { size: 18 })} أضف مسافرًا</button>` : ""}</section>
         ${caseSlots.length ? `<section class="form-section"><h3>مستندات الطلب</h3>${caseSlots.map(slotHtml).join("")}</section>` : ""}

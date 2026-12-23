@@ -162,8 +162,8 @@ export function deriveRequestProgress(request) {
     stage = "PAYMENT_REVIEW";
     label = "بانتظار مراجعة إثبات التحويل";
   } else if (paymentStatus === "AWAITING_TRANSFER" && paymentLocked) {
-    stage = "AWAITING_DOCUMENT_REVIEW";
-    label = "طلبك مؤكد بالسعر الثابت؛ يُفتح الدفع بعد اعتماد المستندات";
+    stage = lockReasons[0].code === "PAYMENT_AFTER_DOCUMENT_REVIEW" ? "AWAITING_DOCUMENT_REVIEW" : "AWAITING_RESERVATION";
+    label = lockReasons[0].code === "PAYMENT_AFTER_DOCUMENT_REVIEW" ? "طلبك مؤكد بالسعر الثابت؛ يُفتح الدفع بعد اعتماد المستندات" : lockReasons[0].message;
   } else if (paymentStatus === "AWAITING_TRANSFER") {
     stage = "AWAITING_PAYMENT";
     label = fixed ? "طلبك مؤكد بالسعر الثابت، بانتظار تحويل المبلغ" : "تمت الموافقة على السعر، بانتظار تحويل المبلغ";

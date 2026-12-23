@@ -12,6 +12,7 @@
 import { requirementApplies } from "../requirements/requirement-conditions.js";
 import { isEgyptTravelTask } from "../contact-request-tracking/egypt-travel-tasks.js";
 import { requestPricingMode } from "../contact-request-pricing/fixed-price.js";
+import { flightPaymentLock } from "../flight-reservations/flight-policy.js";
 import { hasVisaApplication } from "../application-forms/application-forms.js";
 import { evaluateUmrahDelivery, isUmrahRequest, UMRAH_SERVICE_KINDS, UMRAH_VISA_KINDS } from "../umrah/umrah-delivery.js";
 
@@ -211,6 +212,8 @@ export function isFixedPrice(request) {
 }
 
 export function paymentLockReasons(request) {
+  const flight = flightPaymentLock(request);
+  if (flight) return [flight];
   // A cancelled or departed sailing is not paid for.
   const sailing = request.ferrySchedule;
   if (sailing && ["CANCELLED", "DEPARTED"].includes(sailing.status) && !["UNDER_REVIEW", "CONFIRMED"].includes(request.paymentStatus)) {

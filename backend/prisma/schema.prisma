@@ -1208,6 +1208,92 @@ model FerrySailingMessage {
   @@index([scheduleId])
 }
 
+// The preliminary reservation of a flight request. Payment opens only while
+// it is RESERVED and inside its deadline (flight-reservations/flight-policy.js).
+model FlightReservation {
+  id                 String    @id @default(cuid())
+  contactRequestId   String    @unique
+  organizationId     String
+  // VERIFYING | RESERVATION_PENDING | RESERVED | EXPIRED | UNAVAILABLE | MANUAL_REVIEW | LEGACY
+  status             String    @default("RESERVATION_PENDING")
+  provider           String    @default("MANUAL")
+  // The chosen flights as they were offered: [{ from, to, date, offer }].
+  legs               Json
+  // What the customer saw before the reservation (indicative).
+  indicativeTotal    Decimal?  @db.Decimal(14, 2)
+  indicativeCurrency String?
+  // The airline's reservation reference and the time it lapses.
+  pnr                String?
+  deadline           DateTime?
+  previousTotal      Decimal?  @db.Decimal(14, 2)
+  previousCurrency   String?
+  reviewReason       String?
+  confirmedAt        DateTime?
+  confirmedByUserId  String?
+  expiredAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  contactRequest ContactRequest             @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  attempts       FlightReservationAttempt[]
+
+  @@index([status, deadline])
+}
+
+// One call to an airline system to reserve. Written before the call, so a lost
+// answer is looked up again and never sent twice.
+model FlightReservationAttempt {
+  id            String    @id @default(cuid())
+  reservationId String
+  provider      String
+  operationKey  String    @unique
+  // SENT | CONFIRMED | FAILED | UNKNOWN
+  state         String    @default("SENT")
+  detail        String?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  reservation FlightReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId])
+}
+
+// The health of each airline source, and the agency's switches for it.
+model FlightProviderState {
+  code                String    @id
+  // Automatic ticketing stays off until the owner turns it on for a verified link.
+  autoTicketing       Boolean   @default(false)
+  lastSuccessAt       DateTime?
+  lastErrorAt         DateTime?
+  lastError           String?
+  consecutiveFailures Int       @default(0)
+  suspendedUntil      DateTime?
+  updatedAt           DateTime  @updatedAt
+}
+
+// The durable queue of schedule reads: one row per source, route and month.
+model FlightSyncJob {
+  id            String    @id @default(cuid())
+  provider      String
+  origin        String
+  destination   String
+  // First day of the window it reads, and how many days.
+  windowStart   DateTime  @db.Date
+  windowDays    Int       @default(7)
+  highDemand    Boolean   @default(false)
+  status        String    @default("QUEUED")
+  attempts      Int       @default(0)
+  nextRunAt     DateTime
+  startedAt     DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([provider, origin, destination, windowStart])
+  @@index([status, nextRunAt])
+}
+
 // Changing or cancelling a ticket (ferry, flight): the customer asks, staff
 // state the exact amounts, the customer agrees, then it is carried out
 // (ticket-cases/ticket-cases.service.js). One open case per request (partial
@@ -1607,6 +1693,8 @@ model ContactRequest {
   // The sailing this request is booked on (ferries).
   ferryScheduleId        String?
   ferrySchedule          FerrySchedule?              @relation(fields: [ferryScheduleId], references: [id], onDelete: SetNull)
+  // The airline reservation behind a flight request (flight-reservations/).
+  flightReservation      FlightReservation?
   // Umrah packages: the group this request's pilgrims travel with.
   umrahGroupId           String?
   umrahGroup             UmrahGroup?                 @relation(fields: [umrahGroupId], references: [id], onDelete: SetNull)
@@ -1926,6 +2014,8 @@ model ContactRequestDeliverable {
   // "the request as a whole" and counts only for a request with at most one
   // traveler (legacy files keep their empty list; see the migration).
   travelerIds       String[]        @default([])
+  // Flights: the airline's ticket number (never the reservation reference).
+  ticketNumber      String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -2256,34 +2346,42 @@ model WaMessage {
 // actually owes after commission (preferred as the cost). Never shown to a
 // customer. quoteKey makes a re-sent observation update instead of duplicate.
 model SupplierFare {
-  id             String    @id @default(cuid())
-  quoteKey       String    @unique
-  source         String
-  account        String
-  airlineCode    String
-  origin         String
-  destination    String
-  departDate     DateTime  @db.Date
-  flightNumber   String?
-  cabin          String?
-  baseAmount     Decimal?  @db.Decimal(14, 2)
-  taxAmount      Decimal?  @db.Decimal(14, 2)
-  totalAmount    Decimal   @db.Decimal(14, 2)
-  netAmount      Decimal?  @db.Decimal(14, 2)
-  currency       String
-  seatsAvailable Int?
-  available      Boolean   @default(true)
-  observedAt     DateTime
+  id                String    @id @default(cuid())
+  quoteKey          String    @unique
+  source            String
+  account           String
+  airlineCode       String
+  origin            String
+  destination       String
+  departDate        DateTime  @db.Date
+  flightNumber      String?
+  cabin             String?
+  baseAmount        Decimal?  @db.Decimal(14, 2)
+  taxAmount         Decimal?  @db.Decimal(14, 2)
+  totalAmount       Decimal   @db.Decimal(14, 2)
+  netAmount         Decimal?  @db.Decimal(14, 2)
+  currency          String
+  seatsAvailable    Int?
+  available         Boolean   @default(true)
+  observedAt        DateTime
   // ADULT | CHILD | INFANT
-  passengerType  String    @default("ADULT")
+  passengerType     String    @default("ADULT")
   // ACTIVE | QUARANTINED (held for review, never quoted) | APPROVED | REJECTED
-  reviewStatus   String    @default("ACTIVE")
-  reviewReason   String?
-  reviewedById   String?
-  reviewedAt     DateTime?
-  raw            Json?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  reviewStatus      String    @default("ACTIVE")
+  reviewReason      String?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  raw               Json?
+  // Flight details, only when the monitor read them (never filled in by us).
+  departTime        String?
+  arriveTime        String?
+  durationMinutes   Int?
+  stops             Int?
+  connectionMinutes Int?
+  baggage           String?
+  conditions        String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@index([origin, destination, departDate])
   @@index([observedAt])

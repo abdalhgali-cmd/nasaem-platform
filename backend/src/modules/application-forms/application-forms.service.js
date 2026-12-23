@@ -54,7 +54,7 @@ export async function checkApplication(item, { details: input, travelers = [], r
   errors.push(...(checked.errors || []));
   const price = await rulePrice(item, { applicationDetails: details }, { travelers: rows, organizationId, now });
   return {
-    form, details, errors, warnings: checked.warnings || [], target,
+    form, details, errors, warnings: checked.warnings || [], summary: checked.summary || [], data: checked.data, target,
     documents: documentSlots(form, { details, travelers: rows, requirements }),
     price: price === undefined ? null : price,
     extras: form.extras ? await form.extras(details, rows, ctx) : [],
@@ -80,7 +80,7 @@ export async function resolveApplication(item, { details, travelers, requirement
   }
   if (errors.length) return { error: "APPLICATION_INCOMPLETE", details: { errors } };
   return {
-    application: { kind: checked.form.kind, ...checked.details, target: checked.target ? { hours: checked.target.hours, speed: checked.target.speed || null } : null, warnings: checked.warnings, extras: checked.extras },
+    application: { kind: checked.form.kind, ...checked.details, target: checked.target ? { hours: checked.target.hours, speed: checked.target.speed || null } : null, warnings: checked.warnings, extras: checked.extras, ...(checked.data ? { data: checked.data } : {}) },
     checked,
   };
 }

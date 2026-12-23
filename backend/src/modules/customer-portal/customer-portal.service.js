@@ -16,6 +16,7 @@ import { getContactRequestDeliverableFile } from "../contact-request-deliverable
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
+import { flightView } from "../flight-reservations/flight-reservations.service.js";
 import { ticketCasesView, withTicketCases } from "../ticket-cases/ticket-cases.service.js";
 import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
@@ -254,6 +255,7 @@ export { COUPON_ERROR_MESSAGES };
 const CUSTOMER_REQUEST_INCLUDE = {
   serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
   ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
+  flightReservation: true,
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, lines: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
   offers: { select: { id: true, carrier: true, description: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, createdAt: true }, orderBy: { createdAt: "desc" } },
@@ -318,6 +320,7 @@ function toCustomerRequest(request) {
     deliverables: publishedDeliverables(request),
     application: applicationView(request),
       ticketCases: ticketCasesView(request),
+      flight: flightView(request),
       egypt: egyptCustomerView(request, { receipt: request.paymentReceipt }),
   };
 }

@@ -27,6 +27,7 @@ import {
   verifyCode,
 } from "./contact-request-tracking.controller.js";
 import { mountCustomerFamilyVisit } from "../family-visit/family-visit.routes.js";
+import { mountCustomerFlight } from "../flight-reservations/flight-reservations.routes.js";
 import { mountCustomerTicketCases } from "../ticket-cases/ticket-cases.routes.js";
 import { applicationTicketHandler } from "../application-forms/application-requests.js";
 import { emergencyHandler } from "../egypt-clearance/egypt-emergency.js";
@@ -79,6 +80,7 @@ router.get("/requests/:id/changes", requireTrackingAuth, changes.list);
 router.post("/requests/:id/changes", requireTrackingAuth, changes.submit);
 router.post("/requests/:id/changes/:changeId/cancel", requireTrackingAuth, changes.cancel);
 mountCustomerFamilyVisit(router, { audience: "tracking", guards: [requireTrackingAuth], upload: [requireFeatureEnabled("CUSTOMER_UPLOAD"), handleUpload] });
+mountCustomerFlight(router, { audience: "tracking", guards: [requireTrackingAuth] });
 mountCustomerTicketCases(router, { audience: "tracking", guards: [requireTrackingAuth] });
 router.post("/logout", requireTrackingAuth, logout);
 

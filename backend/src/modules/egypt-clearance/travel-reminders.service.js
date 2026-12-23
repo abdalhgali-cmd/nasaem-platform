@@ -16,6 +16,7 @@ import prisma from "../../config/database.js";
 import { EGYPT_CLEARANCE_CODE, isEgyptClearanceCode } from "./egypt-clearance-variants.js";
 import { reconcileFlightInquiries } from "./linked-flight.service.js";
 import { processAppointmentReminders } from "../family-visit/biometric-appointments.js";
+import { flightWork } from "../flight-reservations/flight-reservations.service.js";
 import { processOperationalAlerts } from "./operational-alerts.service.js";
 import { alertSettings } from "./alert-settings.service.js";
 import { calendarDaysUntil, circularState, dateOnlyString, isApprovalIssued, reminderPlan, requestTravelDate, todayInKhartoum, travelPreparation } from "./egypt-approval-rules.js";
@@ -197,6 +198,8 @@ export function startTravelReminderWorker({ intervalMs = 5 * 60_000 } = {}) {
       const result = await processDueTravelReminders();
       const biometrics = await processAppointmentReminders();
       if (Object.values(biometrics).some(Boolean)) console.log("[biometric-reminders]", JSON.stringify(biometrics));
+      const reservations = await flightWork();
+      if (Object.values(reservations).some(Boolean)) console.log("[flight-reservations]", JSON.stringify(reservations));
       const alerts = await processOperationalAlerts();
       if (Object.keys(alerts.outcomes).length) console.log("[operational-alerts]", JSON.stringify(alerts.outcomes));
       if (result.processed || reconciled.scheduled) console.log("[travel-reminders]", JSON.stringify({ ...result, ...reconciled }));

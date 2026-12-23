@@ -25,6 +25,7 @@ import { catalogFor, ferrySailings, quoteFlight } from "./pricing.service.js";
 import { INFO_MAX_LENGTH, INFO_TOPICS, KnowledgeConflict, LIMITS, SERVICES, SERVICE_CATEGORIES, getKnowledge, offerIsValid, restoreKnowledge, saveKnowledge } from "./knowledge.js";
 import { isKnownPlace } from "./dialect.js";
 import { PASSENGER_TYPES, compareFares } from "./fare-quote.js";
+import { recordPush } from "../flight-reservations/flight-sync.js";
 import { INGEST_MAX_AGE_DAYS, ingestFares, reviewOutliers } from "./fare-store.js";
 import { addLearningRoutes } from "./learning/learning.routes.js";
 import { invalidateLearnedIndex } from "./learning/retrieval.js";
@@ -87,6 +88,7 @@ function requireIngestToken(req, res, next) {
 }
 
 const money = z.union([z.number(), z.string().regex(/^\d+(\.\d+)?$/)]).transform(Number).refine((n) => Number.isFinite(n) && n >= 0);
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const FareInput = z.object({
   source: z.enum(["TARCO", "BADR", "OTHER"]),
   passengerType: z.enum(PASSENGER_TYPES).default("ADULT"),
@@ -105,6 +107,10 @@ const FareInput = z.object({
   seatsAvailable: z.number().int().min(0).max(999).optional().nullable(),
   available: z.boolean().optional(),
   observedAt: z.string().datetime({ offset: true }),
+  // Flight details, sent only when the monitor really read them.
+  departTime: clock.optional().nullable(), arriveTime: clock.optional().nullable(),
+  durationMinutes: z.number().int().min(10).max(4320).optional().nullable(), stops: z.number().int().min(0).max(5).optional().nullable(), connectionMinutes: z.number().int().min(0).max(2880).optional().nullable(),
+  baggage: z.string().trim().max(80).optional().nullable(), conditions: z.string().trim().max(500).optional().nullable(),
 }).refine((f) => f.origin !== f.destination, "origin and destination must differ");
 const IngestBody = z.object({ fares: z.array(FareInput).min(1).max(500) });
 
@@ -112,7 +118,9 @@ router.post("/fares/ingest", ingestLimiter, requireIngestToken, async (req, res,
   try {
     const parsed = IngestBody.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, message: "Invalid fares", issues: parsed.error.issues.slice(0, 10).map((i) => ({ path: i.path.join("."), message: i.message })) });
-    res.json({ success: true, data: await ingestFares(parsed.data.fares) });
+    const summary = await ingestFares(parsed.data.fares);
+    await recordPush(parsed.data.fares);
+    res.json({ success: true, data: summary });
   } catch (error) {
     next(error);
   }
