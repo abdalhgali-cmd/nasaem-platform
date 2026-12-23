@@ -186,6 +186,14 @@ describe("service journeys: request -> documents -> quote -> payment -> executio
       assert.equal((await tracked(id)).progress.stage, "QUOTE_PENDING");
       const tracker = await trackingAgent();
       assert.equal((await tracker.post(`/api/tracking/requests/${id}/invoice/approve`).send({ invoiceVersion: await quoteVersion(tracker, id) })).status, 200);
+      if (journey.kind === "FLIGHT") {
+        // Flights: an agreed price is not enough; payment opens with the reservation.
+        assert.equal((await tracked(id)).progress.stage, "AWAITING_RESERVATION");
+        const early = await tracker.post(`/api/tracking/requests/${id}/payment-receipt`).field("label", "إثبات الدفع").attach("file", PDF(), { filename: "receipt.pdf", contentType: "application/pdf" });
+        assert.equal(early.status, 409, JSON.stringify(early.body));
+        const reserved = await employee.post(`/api/contact-requests/${id}/flight/reserve`).send({ pnr: `J${Date.now().toString(36).toUpperCase().slice(-6)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total: 250, currency: "USD", seatsConfirmed: true });
+        assert.equal(reserved.status, 200, JSON.stringify(reserved.body));
+      }
       assert.equal((await tracked(id)).progress.stage, "AWAITING_PAYMENT");
 
       // execution cannot be recorded before the payment is accepted

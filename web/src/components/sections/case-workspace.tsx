@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { CaseWorkflowPanel, PAYMENT_LABEL } from "@/components/sections/case-workflow-panel";
 import { EgyptCasePanel } from "@/components/admin/egypt/egypt-case-panel";
+import { FlightCase } from "@/components/admin/operations/flight-case";
 import { TicketCasesPanel } from "@/components/admin/operations/ticket-cases-panel";
 import { ApplicationCasePanel } from "@/components/admin/operations/application-case-panel";
 import { UmrahCasePanel, type UmrahCase } from "@/components/admin/umrah/umrah-case-panel";
@@ -632,9 +633,10 @@ function CaseDetail({
   // Services with a server-described form (country visas, family visit …).
   const isApplication = Boolean(caseRow.intakeData?.application);
   // A paid ferry or flight ticket may be changed or cancelled.
+  const isFlight = caseRow.progress?.serviceKind === "FLIGHT";
   const isTicket = ["FERRY", "FLIGHT"].includes(caseRow.progress?.serviceKind ?? "") && caseRow.paymentStatus === "CONFIRMED";
-  const [tab, setTab] = React.useState<"overview" | "egypt" | "umrah" | "application" | "tickets" | "workflow" | "travelers" | "documents" | "tasks" | "provider" | "notes" | "activity">(
-    initialTab === "egypt" && isEgypt ? "egypt" : initialTab === "umrah" && isUmrah ? "umrah" : initialTab === "application" && isApplication ? "application" : initialTab === "tickets" && isTicket ? "tickets" : "overview"
+  const [tab, setTab] = React.useState<"overview" | "egypt" | "umrah" | "application" | "tickets" | "flight" | "workflow" | "travelers" | "documents" | "tasks" | "provider" | "notes" | "activity">(
+    initialTab === "egypt" && isEgypt ? "egypt" : initialTab === "umrah" && isUmrah ? "umrah" : initialTab === "application" && isApplication ? "application" : initialTab === "tickets" && isTicket ? "tickets" : initialTab === "flight" && isFlight ? "flight" : "overview"
   );
   const [warnings, setWarnings] = React.useState<Warning[]>([]);
   const [busy, setBusy] = React.useState(false);
@@ -676,6 +678,7 @@ function CaseDetail({
     ...(isEgypt ? [{ key: "egypt" as const, label: "الموافقة الأمنية" }] : []),
     ...(isUmrah ? [{ key: "umrah" as const, label: "العمرة" }] : []),
     ...(isApplication ? [{ key: "application" as const, label: "بيانات الخدمة" }] : []),
+    ...(isFlight ? [{ key: "flight" as const, label: "حجز الطيران" }] : []),
     ...(isTicket ? [{ key: "tickets" as const, label: "التعديل والإلغاء" }] : []),
     { key: "workflow" as const, label: "سير العمل" },
     { key: "travelers" as const, label: `المسافرون (${caseRow.travelers.length})` },
@@ -784,6 +787,7 @@ function CaseDetail({
         {tab === "umrah" && isUmrah ? <UmrahCasePanel caseRow={caseRow as unknown as UmrahCase} onOpenTab={setTab} /> : null}
         {tab === "egypt" && isEgypt ? <EgyptCasePanel caseId={caseRow.id} travelers={caseRow.travelers} onChanged={onChanged} /> : null}
         {tab === "application" && isApplication ? <ApplicationCasePanel caseId={caseRow.id} canSetState={Boolean(caseRow.executionStartedAt)} onChanged={onChanged} /> : null}
+        {tab === "flight" && isFlight ? <FlightCase caseId={caseRow.id} onChanged={onChanged} /> : null}
         {tab === "tickets" && isTicket ? <TicketCasesPanel requestId={caseRow.id} onChanged={onChanged} /> : null}
         {tab === "workflow" ? <CaseWorkflowPanel caseId={caseRow.id} onChanged={onChanged} /> : null}
         {tab === "travelers" ? <TravelersTab caseRow={caseRow} /> : null}

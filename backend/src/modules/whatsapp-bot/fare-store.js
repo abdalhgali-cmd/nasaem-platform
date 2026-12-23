@@ -43,6 +43,8 @@ export async function ingestFares(fares, { now = new Date(), db = prisma, rates 
       passengerType: f.passengerType || "ADULT",
       baseAmount: f.baseAmount ?? null, taxAmount: f.taxAmount ?? null, totalAmount: f.totalAmount, netAmount: f.netAmount ?? null,
       currency: f.currency, seatsAvailable: f.seatsAvailable ?? null, available: f.available !== false, observedAt,
+      // Kept from an earlier reading when this one did not carry them.
+      ...Object.fromEntries(["departTime", "arriveTime", "durationMinutes", "stops", "connectionMinutes", "baggage", "conditions"].filter((key) => f[key] !== undefined && f[key] !== null).map((key) => [key, f[key]])),
     };
     const existing = await db.supplierFare.findUnique({ where: { quoteKey: key }, select: { observedAt: true, totalAmount: true, netAmount: true, currency: true } });
     if (existing && existing.observedAt >= observedAt) {

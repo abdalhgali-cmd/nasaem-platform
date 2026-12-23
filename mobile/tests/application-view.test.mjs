@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ferryTripHtml, ticketCaseFormHtml, ticketCasesHtml, withValue, applicationHtml, biometricFormHtml, familyVisitHtml, detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, summaryHtml } from "../www/js/application-view.js";
+import { flightReservationHtml, timeLeft, ferryTripHtml, ticketCaseFormHtml, ticketCasesHtml, withValue, applicationHtml, biometricFormHtml, familyVisitHtml, detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, summaryHtml } from "../www/js/application-view.js";
 
 const esc = (value) => String(value ?? "").replace(/</g, "&lt;");
 const form = { fields: [{ key: "option", scope: "CASE" }, { key: "city", scope: "TRAVELER", shared: true }, { key: "relation", scope: "TRAVELER" }] };
@@ -76,4 +76,21 @@ test("a cancellation shows every amount, asks for the account and for agreement"
   assert.doesNotMatch(ticketCasesHtml({ cases: [{ ...quoted, quote: { ...quoted.quote, refundable: "0" } }], canAsk: false, travelers: [] }, esc), /accountNumber/);
   assert.equal(ticketCasesHtml({ cases: [], canAsk: false, travelers: [] }, esc), "");
   assert.match(ticketCaseFormHtml("MODIFY", { travelers: [{ id: "1", name: "أ" }, { id: "2", name: "ب" }], wholeRequest: true }, [{ id: "s", directionLabel: "من سواكن إلى جدة", date: "2027-02-01", vessel: "دليلة", classes: [{ key: "BED", label: "سرير" }] }], esc), /value="s\|BED"/);
+});
+
+const reserved = { state: "AWAITING_PAYMENT", stateText: "تم الحجز المبدئي", legs: [{ from: "PZU", to: "JED", date: "2027-02-01", offer: null }], pnr: "ABC123", deadline: "2027-01-02T00:00:00Z", paymentLock: null, indicative: null, previousPrice: null, price: { total: "100000", currency: "SDG" }, canRevalidate: false, canReselect: false, tickets: [] };
+test("a reservation: its deadline counts down and its reference is not called a ticket", () => {
+  assert.equal(timeLeft("2027-01-02T00:00:00Z", Date.parse("2026-12-31T21:58:57Z")), "1 يوم و 02:01:03");
+  assert.equal(timeLeft("2027-01-02T00:00:00Z", Date.parse("2027-01-02T00:00:00Z")), null);
+  const html = flightReservationHtml(reserved, esc, Date.parse("2027-01-01T23:00:00Z"));
+  assert.match(html, /01:00:00/);
+  assert.match(html, /ليس تذكرة بعد/);
+  const expired = flightReservationHtml({ ...reserved, state: "EXPIRED", pnr: null, deadline: null, paymentLock: "انتهت مهلة الحجز المبدئي", canRevalidate: true, canReselect: true }, esc);
+  assert.doesNotMatch(expired, /flightCountdown|ABC123/);
+  assert.match(expired, /flightRevalidateBtn/);
+});
+
+test("a changed price shows both amounts", () => {
+  const html = flightReservationHtml({ ...reserved, state: "RESERVED", previousPrice: { total: "90000", currency: "SDG" } }, esc);
+  assert.match(html, /90,000 SDG.*100,000 SDG/s);
 });

@@ -28,6 +28,8 @@ import "../country-visas/country-visas.js";
 import "../family-visit/family-visit.js";
 import { applicationForm } from "../application-forms/application-forms.js";
 import { formChecklist, resolveApplication } from "../application-forms/application-forms.service.js";
+import { isFlightRequest } from "../flight-reservations/flight-policy.js";
+import { openReservation } from "../flight-reservations/flight-reservations.service.js";
 import { requestApplicationTicket, startApplicationClock } from "../application-forms/application-requests.js";
 import { settleAddon } from "../service-addons/service-addons.service.js";
 import { reconcileBeforeConfirm } from "../payment-settlement/payment-reconciliation.js";
@@ -447,7 +449,7 @@ async function createContactRequestOnce(data, req, files) {
                 })),
               },
             },
-            include: { travelers: { orderBy: { sortOrder: "asc" } } },
+            include: { travelers: { orderBy: { sortOrder: "asc" } }, serviceRef: { select: { category: true } } },
           });
 
           // Umrah: the guarantors and the pilgrims' links, before the files
@@ -459,6 +461,7 @@ async function createContactRequestOnce(data, req, files) {
             return guarantorIds[guarantorRef(documentGuarantorIndexes[index]) ?? 0] ?? null;
           };
 
+          if (isFlightRequest({ visaTypeId: data.visaTypeId, serviceRef: created.serviceRef })) await openReservation(tx, created, { application, selection: data.intakeData?.selection });
           if (application) await applicationForm(formItem.code).onCreate?.({ tx, request: created, application, travelers, organizationId: created.organizationId });
 
           if (files.length) {
@@ -631,6 +634,7 @@ const CONTACT_REQUEST_CASE_INCLUDE = {
   // for a Service Intake submission, not the full catalog row.
   serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
   ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
+  flightReservation: true,
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   // Smart Case Operations — Release C groundwork.
   assignedUser: { select: safeUserSelect },

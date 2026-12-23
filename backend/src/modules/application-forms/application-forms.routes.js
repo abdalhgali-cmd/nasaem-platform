@@ -31,8 +31,8 @@ router.post("/:itemId/check", limiter, async (req, res, next) => {
     const found = await publicFormItem(req.params.itemId);
     if (!found) return missing(res);
     const requirements = await formChecklist(found.item, found);
-    const { errors, warnings, documents, target, price, extras } = await checkApplication(found.item, { ...parsed.data, requirements });
-    return res.json({ success: true, data: { errors, warnings, documents, target, ...(price?.error ? { price: null, priceUnavailable: true } : { price: await withSdg(price) }), extras } });
+    const { errors, warnings, summary, documents, target, price, extras } = await checkApplication(found.item, { ...parsed.data, requirements });
+    return res.json({ success: true, data: { errors, warnings, summary, documents, target, ...(price?.error ? { price: null, priceUnavailable: true } : { price: await withSdg(price) }), extras } });
   } catch (error) {
     next(error);
   }

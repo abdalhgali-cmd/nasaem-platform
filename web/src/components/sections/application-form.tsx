@@ -14,7 +14,7 @@ import { customerErrorMessage } from "@/lib/network-error";
 // the submission is checked again.
 
 export type FormField = {
-  key: string; label: string; scope: "CASE" | "TRAVELER"; type: "TEXT" | "NUMBER" | "DATE" | "SELECT" | "YES_NO"; required?: boolean; shared?: boolean; hint?: string;
+  key: string; label: string; scope: "CASE" | "TRAVELER"; type: "TEXT" | "NUMBER" | "DATE" | "SELECT" | "YES_NO" | "HIDDEN"; required?: boolean; shared?: boolean; hint?: string;
   options?: { value: string; label: string }[]; suggestions?: string[]; showWhen?: Record<string, string | string[]>; minToday?: boolean; maxLength?: number;
 };
 type Requirement = { id: string; name: string; description: string | null; required: boolean; allowedMimeTypes: string[]; maxSizeBytes: number | null };
@@ -22,7 +22,7 @@ type FormDescription = { kind: string; code: string; title: string; basics: { pa
 type Slot = { requirementId: string; travelerIndex: number | null; required: boolean; hint?: string };
 type Problem = { key: string; travelerIndex: number | null; message: string };
 type Check = {
-  errors: Problem[]; warnings: string[]; documents: Slot[]; target: { hours: number; completesAt: string | null } | null; priceUnavailable?: boolean;
+  errors: Problem[]; warnings: string[]; summary?: { label: string; value: string }[]; documents: Slot[]; target: { hours: number; completesAt: string | null } | null; priceUnavailable?: boolean;
   price: { currency: string; total: string; amountSdg: string | null; lines: { key: string | null; label: string; quantity: number; unitPrice: string; total: string }[] } | null;
   extras: { key: string; label: string; amount: string; currency: string }[];
 };
@@ -261,7 +261,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
 
       <section className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2">
-        {form.fields.filter((f) => f.scope !== "TRAVELER" && shown(f, caseValues)).map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => withValue(form.fields, v, f.key, value))} />)}
+        {form.fields.filter((f) => f.scope !== "TRAVELER" && f.type !== "HIDDEN" && shown(f, caseValues)).map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => withValue(form.fields, v, f.key, value))} />)}
       </section>
 
       {travelers.map((traveler, index) => {
@@ -294,6 +294,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
 
       <div ref={summaryRef} className="grid gap-3 rounded-3xl border border-accent/40 bg-accent/5 p-5" data-testid="application-summary">
         {check?.warnings.map((warning) => <p key={warning} className="flex items-start gap-2 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200" role="status"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{warning}</p>)}
+        {check?.summary?.length ? <dl className="grid gap-1 text-sm">{check.summary.map((row) => <div key={row.label + row.value} className="flex flex-wrap justify-between gap-2"><dt className="text-muted-foreground">{row.label}</dt><dd className="font-bold">{row.value}</dd></div>)}</dl> : null}
         {check?.target?.completesAt ? <p className="text-sm text-muted-foreground">الموعد المستهدف للإنجاز إذا أُكد السداد اليوم: <bdi dir="ltr">{check.target.completesAt.slice(0, 10)}</bdi> (غير مضمون).</p> : null}
         {price ? (
           <>

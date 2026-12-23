@@ -7,14 +7,14 @@
 //   registerApplicationForm(code, {
 //     kind, notices(ctx) → [text],
 //     fields(ctx) → [{ key, label, scope: "CASE"|"TRAVELER", type, required, options, hint, shared, showWhen }],
-//     check({ details, travelers, ctx }) → { errors: [{ key, travelerIndex, message }], warnings: [text] },
+//     check({ details, travelers, ctx }) → { errors: [{ key, travelerIndex, message }], warnings: [text], summary?: [{ label, value }], data?: stored with the application },
 //     documents?({ details, travelers, requirements }) → [{ requirementId, travelerIndex }]   the applicable ones (default: all),
 //     documentsRequired: must the required files come with the submission (default true),
 //     target?(details, ctx) → { hours, speed },
 //     basics: { passportNo?, birthDate?, nationality?, arabicFourNames?: bool },
 //     available?(organizationId): is there anything to apply for now,
 //     visa: false for a ticket (no visa states), output: { issued, waiting } its words,
-//     hideRows: the view describes the answers itself,
+//     hideRows: the view describes the answers itself; a HIDDEN field is filled by the screen before the form,
 //     optional: older clients may still send the plain request (default false),
 //     requirements?(visaTypeId, select): the form's own checklist,
 //     onCreate?({ tx, request, application, travelers, organizationId }): rows written with the request,
@@ -35,7 +35,7 @@ export const formCodeOf = (request) => request?.visaType?.code || request?.servi
 export const hasApplicationForm = (request) => Boolean(applicationForm(formCodeOf(request)) && request?.intakeData?.application);
 export const hasVisaApplication = (request) => hasApplicationForm(request) && applicationForm(formCodeOf(request)).visa !== false;
 
-const MAX = { TEXT: 200, SELECT: 60, DATE: 10, NUMBER: 12, YES_NO: 5 };
+const MAX = { TEXT: 200, HIDDEN: 3000, SELECT: 60, DATE: 10, NUMBER: 12, YES_NO: 5 };
 
 export function fieldShown(field, values) {
   if (!field.showWhen) return true;

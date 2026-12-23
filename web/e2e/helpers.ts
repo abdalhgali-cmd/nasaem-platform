@@ -154,3 +154,22 @@ export async function uploadApplicationSlots(app: Page, file: { name: string; mi
   }
   return keys.length;
 }
+
+/** Fills the passengers and contact of a ticket application (flight), without its files. */
+export async function fillPassengers(app: Page, { name, phone, travelers }: { name: string; phone: string; travelers: string[] }) {
+  await expect(app.locator("[data-traveler]").first()).toBeVisible({ timeout: 15_000 });
+  // The document slots follow the server's check for all the passengers.
+  const checked = app.waitForResponse((r) => r.url().endsWith("/check") && r.ok() && r.request().postDataJSON()?.travelers?.length === travelers.length && r.request().postDataJSON().travelers.every((t: { nationality?: string }) => t.nationality), { timeout: 30_000 });
+  for (let index = await app.locator("[data-traveler]").count(); index < travelers.length; index += 1) await app.locator("#addApplicationTraveler").click();
+  for (const [index, traveler] of travelers.entries()) {
+    await app.fill(`[name="t${index}.fullName"]`, traveler);
+    await app.fill(`[name="t${index}.passportNo"]`, `SYNP${index}${String(Date.now()).slice(-5)}`);
+    await app.fill(`[name="t${index}.birthDate"]`, "1990-01-01");
+    await app.fill(`[name="t${index}.nationality"]`, "سوداني");
+  }
+  await app.fill('[name="name"]', name);
+  await app.fill('[name="phone"]', phone);
+  await (await checked).finished();
+  await app.evaluate(() => new Promise((done) => setTimeout(done, 100))); // drawn
+  await expect(app.locator("#applicationSummary")).toContainText("الرحلة", { timeout: 15_000 });
+}

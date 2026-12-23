@@ -115,7 +115,7 @@ async function announcePublished(request, deliverable, completed) {
 // is never listed, announced or downloadable for the customer. publish=true
 // publishes it in the same step, with the same conditions as publishing a
 // draft. A closed request takes no new final file.
-export async function createContactRequestDeliverable(contactRequestId, { label, file, travelerIds, publish = false, kind: requestedKind }, uploadedByUserId) {
+export async function createContactRequestDeliverable(contactRequestId, { label, file, travelerIds, publish = false, kind: requestedKind, ticketNumber = null }, uploadedByUserId) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, request) => {
     const refusal = checkAction(publish ? ACTIONS.PUBLISH_DELIVERABLE : ACTIONS.PREPARE_DELIVERABLE, request);
     if (refusal) refuseWith(refusal);
@@ -145,6 +145,7 @@ export async function createContactRequestDeliverable(contactRequestId, { label,
         sizeBytes: file.size,
         uploadedByUserId,
         travelerIds: travelerIds || [],
+        ticketNumber,
       },
     });
     await auditInTransaction(tx, {

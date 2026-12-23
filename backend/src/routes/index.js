@@ -3,6 +3,7 @@ import workingCalendarRoutes from "../modules/working-calendar/working-calendar.
 import serviceChangeRoutes from "../modules/service-changes/service-changes.routes.js";
 import ticketCaseRoutes from "../modules/ticket-cases/ticket-cases.routes.js";
 import ferryDeskRoutes from "../modules/ferries/ferry-desk.routes.js";
+import flightReservationRoutes from "../modules/flight-reservations/flight-reservations.routes.js";
 import applicationFormRoutes from "../modules/application-forms/application-forms.routes.js";
 import countryVisaRoutes from "../modules/country-visas/country-visas.routes.js";
 import familyVisitRoutes from "../modules/family-visit/family-visit.routes.js";
@@ -89,6 +90,7 @@ router.use("/payment-accounts", paymentAccountRoutes);
 router.use("/payment-accounts/public", paymentAccountPublicRoutes);
 router.use("/passport-ocr", passportOcrRoutes);
 router.use("/site-assets", siteAssetRoutes);
+router.use("/flights/booking", flightReservationRoutes);
 router.use("/flights", flightRoutes);
 router.use("/flight-bookings", flightBookingRoutes);
 router.use("/umrah-groups", umrahGroupRoutes);

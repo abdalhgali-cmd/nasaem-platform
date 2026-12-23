@@ -60,6 +60,8 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/theme/public",
   "GET /api/settings/public",
   "GET /api/ferries/public",
+  "GET /api/flights/booking/offers",
+  "GET /api/flights/booking/calendar",
   "GET /api/airlines/public",
   "GET /api/airports/search",
   "GET /api/feature-flags/public",
