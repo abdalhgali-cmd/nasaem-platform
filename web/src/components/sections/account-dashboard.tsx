@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { customerApi, customerUpload, CustomerApiError } from "@/lib/customer-api";
+import { ExpediteRequest, type Expedite } from "@/components/sections/expedite-request";
+import { SupportChatButton, SupportConversations } from "@/components/sections/support-chat";
 import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
 import { API_URL } from "@/lib/api-url";
@@ -75,11 +77,13 @@ type CustomerRequest = {
   notes: string | null;
   invoice: { id: string; amount: string; currency: string; description: string | null; status: string; createdAt: string; decidedAt: string | null } | null;
   officialInvoice?: { number: string; ready: boolean } | null;
+  expedite?: Expedite | null;
+  statusLabel?: string;
   offers: RequestOffer[];
   selectedOfferId: string | null;
   documents: RequestDocument[];
   deliverables: { id: string; label: string; fileName: string; mimeType: string; sizeBytes: number; createdAt: string }[];
-  timeline?: { action: string; createdAt: string }[];
+  timeline?: { action: string; createdAt: string; label?: string }[];
   checklist?: ChecklistItem[];
   progress?: { umrah?: UmrahJourney | null } | null;
 };
@@ -145,6 +149,15 @@ type CouponLists = { available: CouponSummary[]; used: CouponSummary[]; expired:
 
 type PublicService = { id: string; code: string; name: string; category: string; basePrice: string; currency: string; pricingMode: "FIXED" | "QUOTE" };
 
+// Never a raw state name on the customer's screen.
+const PAYMENT_LABELS: Record<string, string> = {
+  NOT_REQUIRED: "لم يُفتح الدفع بعد", AWAITING_TRANSFER: "بانتظار التحويل", UNDER_REVIEW: "قيد المراجعة", CONFIRMED: "تأكد السداد",
+  UNPAID: "غير مدفوع", PARTIAL: "مدفوع جزئيًا", PAID: "مدفوع", REFUNDED: "مسترد", PENDING: "بانتظار المراجعة", FAILED: "لم يُقبل",
+};
+const INVOICE_LABELS: Record<string, string> = { PENDING: "بانتظار موافقتك", APPROVED: "وافقت عليها", REJECTED: "رفضتها" };
+const DOCUMENT_LABELS: Record<string, string> = { PENDING: "قيد المراجعة", ACCEPTED: "معتمد", REJECTED: "يحتاج إعادة رفع" };
+const REQUEST_LABELS: Record<string, string> = { NEW: "جديد", CONTACTED: "قيد المتابعة", CLOSED: "مغلق" };
+
 const ORDER_STATUS_LABELS: Record<string, string> = {
   NEW: "طلب جديد",
   UNDER_REVIEW: "قيد المراجعة",
@@ -161,6 +174,7 @@ const TABS = [
   { key: "overview", label: "نظرة عامة", icon: ClipboardList },
   { key: "orders", label: "طلباتي", icon: Package },
   { key: "requests", label: "طلباتي العامة", icon: FileText },
+  { key: "support", label: "المحادثات", icon: MessageCircle },
   { key: "notifications", label: "الإشعارات", icon: Bell },
   { key: "payments", label: "المدفوعات", icon: BadgePercent },
   { key: "offers", label: "العروض", icon: Tag },
@@ -191,6 +205,8 @@ export function AccountDashboard() {
   const [profile, setProfile] = React.useState<CustomerProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [tab, setTab] = React.useState<TabKey>("overview");
+  // A new-reply notification opens its conversation (null: the general one).
+  const [supportRequest, setSupportRequest] = React.useState<string | null | undefined>(undefined);
   const [requestFocus, setRequestFocus] = React.useState<RequestFocus | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
@@ -271,7 +287,7 @@ export function AccountDashboard() {
             type="button"
             role="tab"
             aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
+            onClick={() => { setSupportRequest(undefined); setTab(t.key); }}
             className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
               tab === t.key ? "bg-primary text-primary-foreground" : "text-foreground/70 hover:bg-foreground/5"
             }`}
@@ -285,7 +301,8 @@ export function AccountDashboard() {
       {tab === "overview" ? <OverviewTab customerId={profile.id} onGoToTab={setTab} /> : null}
       {tab === "orders" ? <OrdersTab /> : null}
       {tab === "requests" ? <RequestsTab focus={requestFocus} /> : null}
-      {tab === "notifications" ? <NotificationsTab onOpenRequest={(focus) => { setRequestFocus({ ...focus, key: Date.now() }); setTab("requests"); }} /> : null}
+      {tab === "support" ? <SupportConversations key={String(supportRequest)} channel="account" openRequestId={supportRequest} /> : null}
+      {tab === "notifications" ? <NotificationsTab onOpenSupport={(requestId) => { setSupportRequest(requestId); setTab("support"); }} onOpenRequest={(focus) => { setRequestFocus({ ...focus, key: Date.now() }); setTab("requests"); }} /> : null}
       {tab === "payments" ? <CustomerDataSummaryTab mode="payments" /> : null}
       {tab === "offers" ? <CustomerDataSummaryTab mode="offers" /> : null}
       {tab === "deliverables" ? <CustomerDataSummaryTab mode="deliverables" /> : null}
@@ -762,19 +779,19 @@ function CustomerDataSummaryTab({ mode }: { mode: SummaryMode }) {
   const empty = mode === "payments" ? "لا توجد مدفوعات أو فواتير بعد." : mode === "offers" ? "لا توجد عروض مرتبطة بطلباتك بعد." : "لا توجد ملفات نهائية متاحة بعد.";
   const rows: SummaryRow[] = requests.flatMap<SummaryRow>((request) => {
     if (mode === "payments") {
-      return request.invoice ? [{ key: request.invoice.id, title: request.service?.name || "فاتورة طلب", detail: `${formatMoney(request.invoice.amount, request.invoice.currency)} — ${request.invoice.status}`, href: null }] : [];
+      return request.invoice ? [{ key: request.invoice.id, title: request.service?.name || "فاتورة طلب", detail: `${formatMoney(request.invoice.amount, request.invoice.currency)} — ${INVOICE_LABELS[request.invoice.status] || "قيد المراجعة"}`, href: null }] : [];
     }
     if (mode === "offers") {
       return request.offers.map((offer) => ({ key: offer.id, title: `${offer.carrier} — ${request.service?.name || "طلب"}`, detail: `${formatMoney(offer.amount, offer.currency)}${offer.description ? ` — ${offer.description}` : ""}`, href: null }));
     }
     return request.deliverables.map((file) => ({ key: file.id, title: file.label || file.fileName, detail: request.service?.name || "طلب خدمة", href: `${API_URL}/customer/requests/${encodeURIComponent(request.id)}/deliverables/${encodeURIComponent(file.id)}/file` }));
   });
-  const orderRows: SummaryRow[] = mode === "payments" ? orders.map((order) => ({ key: order.id, title: order.orderNumber, detail: `${formatMoney(order.totalAmount, order.currency)} — ${order.paymentStatus}`, href: null })) : [];
+  const orderRows: SummaryRow[] = mode === "payments" ? orders.map((order) => ({ key: order.id, title: order.orderNumber, detail: `${formatMoney(order.totalAmount, order.currency)} — ${PAYMENT_LABELS[order.paymentStatus] || "قيد المراجعة"}`, href: null })) : [];
   const allRows = [...rows, ...orderRows];
   return <div className="rounded-2xl border border-border bg-card p-5 shadow-sm"><h3 className="text-sm font-bold text-foreground">{title}</h3>{allRows.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">{empty}</p> : <div className="mt-4 grid gap-3">{allRows.map((row) => row.href ? <a key={row.key} href={row.href} className="rounded-xl border border-border bg-background p-4 text-sm text-primary hover:underline">{row.title}<span className="mt-1 block text-xs text-muted-foreground">{row.detail}</span></a> : <div key={row.key} className="rounded-xl border border-border bg-background p-4 text-sm"><span className="font-semibold text-foreground">{row.title}</span><span className="mt-1 block text-xs text-muted-foreground">{row.detail}</span></div>)}</div>}</div>;
 }
 
-function NotificationsTab({ onOpenRequest }: { onOpenRequest: (focus: Omit<RequestFocus, "key">) => void }) {
+function NotificationsTab({ onOpenRequest, onOpenSupport }: { onOpenRequest: (focus: Omit<RequestFocus, "key">) => void; onOpenSupport: (requestId: string | null) => void }) {
   const [notifications, setNotifications] = React.useState<CustomerNotification[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -792,7 +809,8 @@ function NotificationsTab({ onOpenRequest }: { onOpenRequest: (focus: Omit<Reque
   if (!notifications.length) return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">لا توجد إشعارات جديدة.</div>;
   return <div className="rounded-2xl border border-border bg-card p-5 shadow-sm"><div className="flex flex-col gap-3">{notifications.map((notification) => <button key={notification.id} type="button" data-notification-type={notification.type} onClick={() => {
     if (!notification.readAt) void markRead(notification.id);
-    if (notification.contactRequestId) {
+    if (notification.type === "SUPPORT_MESSAGE") onOpenSupport(notification.contactRequestId || null);
+    else if (notification.contactRequestId) {
       const correction = CORRECTION_TYPES.has(notification.type);
       onOpenRequest({ requestId: notification.contactRequestId, correction, requirementId: correction ? notification.requirementId : null, travelerId: correction ? notification.travelerId : null });
     }
@@ -879,7 +897,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
           <button key={request.id} type="button" onClick={() => openRequest(request.id)} className="rounded-2xl border border-border bg-card p-5 text-start shadow-sm outline-none transition hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-bold text-primary" dir="ltr">{request.requestNumber}</span>
-              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{request.status}</span>
+              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{request.statusLabel || REQUEST_LABELS[request.status]}</span>
             </div>
             <p className="mt-3 text-sm font-bold text-foreground">{request.service?.name || "طلب خدمة"}</p>
             <p className="mt-1 text-xs text-muted-foreground">آخر تحديث: {formatDate(request.latestUpdateAt)}</p>
@@ -901,15 +919,17 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
           ) : (
             <div className="mt-4 rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm"><strong>الخطوة التالية:</strong><p className="mt-1 text-muted-foreground">{detail.nextAction}</p></div>
           )}
+          <ExpediteRequest requestId={detail.id} expedite={detail.expedite} channel="account" onActionComplete={() => openRequest(detail.id)} />
+          <SupportChatButton key={`support-${detail.id}`} channel="account" requestId={detail.id} label="محادثة بخصوص هذا الطلب" />
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">الحالة</p><p className="mt-1 font-semibold">{detail.status}</p><p className="mt-2 text-xs text-muted-foreground">الدفع: {detail.paymentStatus}</p></div>
+            <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">الحالة</p><p className="mt-1 font-semibold">{detail.statusLabel || REQUEST_LABELS[detail.status]}</p><p className="mt-2 text-xs text-muted-foreground">الدفع: {PAYMENT_LABELS[detail.paymentStatus] || "قيد المراجعة"}</p></div>
             <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">تاريخ الإنشاء</p><p className="mt-1 font-semibold">{formatDate(detail.createdAt)}</p><p className="mt-2 text-xs text-muted-foreground">آخر تحديث: {formatDate(detail.updatedAt)}</p></div>
           </div>
           {detail.notes ? <p className="mt-4 rounded-xl bg-background p-4 text-sm text-muted-foreground">{detail.notes}</p> : null}
-          {detail.invoice ? <div className="mt-4 rounded-xl border border-border p-4 text-sm"><p className="font-bold">الفاتورة</p><p className="mt-2">{formatMoney(detail.invoice.amount, detail.invoice.currency)} — {detail.invoice.status}</p></div> : null}
+          {detail.invoice ? <div className="mt-4 rounded-xl border border-border p-4 text-sm"><p className="font-bold">الفاتورة</p><p className="mt-2">{formatMoney(detail.invoice.amount, detail.invoice.currency)} — {INVOICE_LABELS[detail.invoice.status] || "قيد المراجعة"}</p></div> : null}
           <OfficialInvoiceButton requestId={detail.id} invoice={detail.officialInvoice} channel="account" />
           {detail.offers.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">العروض</p><div className="mt-3 grid gap-2">{detail.offers.map((offer) => <div key={offer.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{offer.carrier}</span><strong dir="ltr">{formatMoney(offer.amount, offer.currency)}</strong></div>{offer.description ? <p className="mt-1 text-xs text-muted-foreground">{offer.description}</p> : null}</div>)}</div></div> : null}
-          <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">المستندات</p><div className="mt-2"><LegalDisclosure sensitive /></div>{detail.documents.length ? <div className="mt-3 grid gap-2">{detail.documents.map((doc) => <div key={doc.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{doc.label || doc.fileName}</span><span className="text-xs text-muted-foreground">{doc.status}</span></div>{doc.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{doc.reviewNote}</p> : null}</div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">لم تُرفع مستندات بعد.</p>}{detail.checklist?.some((item) => item.kind === "DOCUMENT") ? (
+          <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">المستندات</p><div className="mt-2"><LegalDisclosure sensitive /></div>{detail.documents.length ? <div className="mt-3 grid gap-2">{detail.documents.map((doc) => <div key={doc.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{doc.label || doc.fileName}</span><span className="text-xs text-muted-foreground">{DOCUMENT_LABELS[doc.status] || "قيد المراجعة"}</span></div>{doc.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{doc.reviewNote}</p> : null}</div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">لم تُرفع مستندات بعد.</p>}{detail.checklist?.some((item) => item.kind === "DOCUMENT") ? (
             <ul className="mt-4 grid gap-2" data-testid="account-checklist" id={`documents-${detail.id}`}>
               {detail.checklist.filter((item) => item.kind === "DOCUMENT").map((item) => {
                 const key = rowKey(item.requirementId, item.travelerId, item.guarantorId);
@@ -938,7 +958,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
             <label className="mt-4 inline-flex cursor-pointer items-center justify-center rounded-lg border border-primary/30 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/5">{uploading ? "جارٍ الرفع..." : "رفع أو إعادة رفع مستند"}<input type="file" className="sr-only" disabled={uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadDocument(detail.id, file); event.currentTarget.value = ""; }} /></label>
           )}</div>
           {detail.deliverables.length && !detail.progress?.umrah ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">الملفات النهائية</p><div className="mt-3 grid gap-2">{detail.deliverables.map((file) => <a key={file.id} href={`${API_URL}/customer/requests/${encodeURIComponent(detail.id)}/deliverables/${encodeURIComponent(file.id)}/file`} className="rounded-lg bg-background p-3 text-sm text-primary hover:underline">{file.label || file.fileName}</a>)}</div></div> : null}
-          {detail.timeline?.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">الخط الزمني</p><ol className="mt-3 flex flex-col gap-2">{detail.timeline.map((entry, index) => <li key={`${entry.createdAt}-${index}`} className="flex justify-between gap-3 text-xs"><span>{entry.action}</span><span className="text-muted-foreground" dir="ltr">{formatDate(entry.createdAt)}</span></li>)}</ol></div> : null}
+          {detail.timeline?.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">الخط الزمني</p><ol className="mt-3 flex flex-col gap-2">{detail.timeline.map((entry, index) => <li key={`${entry.createdAt}-${index}`} className="flex justify-between gap-3 text-xs"><span>{entry.label || "تحديث على الطلب"}</span><span className="text-muted-foreground" dir="ltr">{formatDate(entry.createdAt)}</span></li>)}</ol></div> : null}
         </div>
       ) : null}
     </div>

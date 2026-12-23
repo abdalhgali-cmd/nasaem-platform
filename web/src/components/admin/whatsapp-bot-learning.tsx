@@ -184,7 +184,7 @@ function ItemCard({ item, manager, busy, onAct }: { item: Item; manager: boolean
   const [question, setQuestion] = React.useState(item.question || "");
   const [answer, setAnswer] = React.useState(item.answer || "");
   const [keywords, setKeywords] = React.useState(item.keywords.join("، "));
-  const details = item.details as { askedAs?: string[]; customerSaid?: string; botReply?: string; acceptedWith?: string; steps?: { text: string; chats: number }[] };
+  const details = item.details as { conflict?: { question: string; answer: string }; askedAs?: string[]; customerSaid?: string; botReply?: string; acceptedWith?: string; steps?: { text: string; chats: number }[] };
   const style = item.kind === "STYLE" ? (item.details as { phrases?: { text: string; count: number }[]; closings?: { text: string; count: number }[] }) : null;
   return (
     <div className={card}>
@@ -193,6 +193,7 @@ function ItemCard({ item, manager, busy, onAct }: { item: Item; manager: boolean
         {item.service ? <span className="rounded-lg bg-muted px-2 py-1">{SERVICE[item.service]}</span> : null}
         <span className="rounded-lg bg-muted px-2 py-1">{STATUS[item.status]}</span>
         {item.frequency > 1 ? <span className="text-muted-foreground">تكرر في {item.frequency} محادثة</span> : null}
+        {item.source === "SUPPORT_CHAT" ? <span className="text-sky-700">من محادثات التطبيق والموقع</span> : null}
         {item.source === "CORRECTION" ? <span className="text-sky-700">من تصحيح موظف</span> : null}
       </div>
       {item.flags.length ? <ul className="mt-2 flex flex-wrap gap-2">{item.flags.map((f) => <li key={f} className="rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-800">⚠️ {FLAG[f] || f}</li>)}</ul> : null}
@@ -205,6 +206,7 @@ function ItemCard({ item, manager, busy, onAct }: { item: Item; manager: boolean
       ) : (
         <div className="mt-3 space-y-1 text-sm">{item.question ? <p className="font-black">❓ {item.question}</p> : null}<p className="whitespace-pre-wrap leading-6">{item.answer}</p></div>
       )}
+      {details.conflict ? <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900" data-testid="knowledge-conflict"><b>تخالف إجابة موجودة:</b> «{details.conflict.question}» — {details.conflict.answer}{item.status === "PENDING" ? <span className="mt-1 block font-bold">اعتماد هذه الإجابة يوقف الإجابة الأخرى.</span> : null}</div> : null}
       {details.askedAs?.length ? <p className="mt-2 text-xs text-muted-foreground">صيغ السؤال: {details.askedAs.join(" · ")}</p> : null}
       {details.customerSaid ? <p className="mt-2 text-xs text-amber-800">ردّ العميل بعدها: «{details.customerSaid}»</p> : null}
       {details.acceptedWith ? <p className="mt-2 text-xs text-emerald-700">ردّ العميل: «{details.acceptedWith}»</p> : null}
@@ -214,7 +216,7 @@ function ItemCard({ item, manager, busy, onAct }: { item: Item; manager: boolean
       {manager ? (
         <div className="mt-4 flex flex-wrap gap-2">
           {item.status === "PENDING" ? <>
-            <button type="button" disabled={busy} onClick={() => void onAct(item, "approve", editable ? { question, answer, keywords } : {})} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-black text-white">{busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{item.kind === "WARNING" ? "تمت المراجعة" : "اعتماد"}</button>
+            <button type="button" disabled={busy} onClick={() => void onAct(item, "approve", { ...(editable ? { question, answer, keywords } : {}), ...(details.conflict ? { resolveConflict: true } : {}) })} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-black text-white">{busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{item.kind === "WARNING" ? "تمت المراجعة" : "اعتماد"}</button>
             <button type="button" disabled={busy} onClick={() => void onAct(item, "reject")} className="inline-flex items-center gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-black text-red-700"><X className="size-4" />رفض</button>
           </> : null}
           {item.status === "APPROVED" ? <button type="button" disabled={busy} onClick={() => void onAct(item, "revoke")} className="inline-flex items-center gap-2 rounded-xl bg-muted px-3 py-2 text-sm font-black"><Undo2 className="size-4" />سحب الاعتماد</button> : null}

@@ -30,6 +30,7 @@ const CODE_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
 import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
+import { expediteView, withExpedite } from "../request-expedite/request-expedite.service.js";
 import { flightView } from "../flight-reservations/flight-reservations.service.js";
 import { ticketCasesView, withTicketCases } from "../ticket-cases/ticket-cases.service.js";
 import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
@@ -183,7 +184,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
   }
 
   // Whether an optional Umrah ticket booking can be offered now.
-  return (await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests))))).map((request) => {
+  return (await withExpedite(await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests)))))).map((request) => {
     const selectedOffer = request.offers.find((offer) => offer.id === request.selectedOfferId);
     const paymentCurrency = request.invoice?.currency || selectedOffer?.currency || null;
     const checklist = buildCustomerChecklist(request);
@@ -208,7 +209,9 @@ export async function listContactRequestsForPhone(phoneNormalized) {
     }
 
     // Who recorded execution and their note are staff-only.
-    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, supportingDocuments, biometricAppointments, ferrySchedule, flightReservation, ticketCaseRows, ...customerRequest } = request;
+    const { executionStartedByUserId, executionNote, tasks, linkedRequests, paymentReceipt, umrahTicketServices, umrahGroup, egyptOptions, applicationContext, supportingDocuments, biometricAppointments, ferrySchedule, flightReservation, ticketCaseRows,
+      // Work queue facts are the staff's.
+      priority, dueAt, assignedUserId, assignmentQueuedAt, expedites, expediteEnabled, ...customerRequest } = request;
 
     return {
       ...customerRequest,
@@ -241,6 +244,7 @@ export async function listContactRequestsForPhone(phoneNormalized) {
       application: applicationView(request),
       ticketCases: ticketCasesView(request),
       flight: flightView(request),
+      expedite: expediteView(request),
       egypt: egyptCustomerView(request, { receipt: paymentReceipt }),
       paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason
         ? { reason: request.paymentRejectionReason, at: request.paymentRejectedAt }

@@ -29,6 +29,8 @@ import {
 import { mountCustomerFamilyVisit } from "../family-visit/family-visit.routes.js";
 import { mountCustomerFlight } from "../flight-reservations/flight-reservations.routes.js";
 import { mountCustomerTicketCases } from "../ticket-cases/ticket-cases.routes.js";
+import { expediteHandler } from "../request-expedite/request-expedite.routes.js";
+import { mountCustomerSupport } from "../support-chat/support-chat.routes.js";
 import { applicationTicketHandler } from "../application-forms/application-requests.js";
 import { emergencyHandler } from "../egypt-clearance/egypt-emergency.js";
 import { downloadMyReceipt, postMyFlightChoice } from "../egypt-clearance/egypt-customer.controller.js";
@@ -82,6 +84,8 @@ router.post("/requests/:id/changes/:changeId/cancel", requireTrackingAuth, chang
 mountCustomerFamilyVisit(router, { audience: "tracking", guards: [requireTrackingAuth], upload: [requireFeatureEnabled("CUSTOMER_UPLOAD"), handleUpload] });
 mountCustomerFlight(router, { audience: "tracking", guards: [requireTrackingAuth] });
 mountCustomerTicketCases(router, { audience: "tracking", guards: [requireTrackingAuth] });
+router.post("/requests/:id/expedite", requireTrackingAuth, expediteHandler("tracking"));
+mountCustomerSupport(router, { audience: "tracking", guards: [requireTrackingAuth] });
 router.post("/logout", requireTrackingAuth, logout);
 
 export default router;

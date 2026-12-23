@@ -16,6 +16,7 @@ import { renderSaudiFamilyVisitScreen } from "./screens/saudi-family-visit.js";
 import { renderRequestSubmittedScreen } from "./screens/intake.js";
 import { renderRequestPaymentScreen } from "./screens/request-payment.js";
 import { renderRequestsTabScreen, renderRequestDetailScreen, renderOrderDetailScreen, renderTrackedRequestDetailScreen, renderGuestTrackingScreen } from "./screens/requests.js";
+import { renderSupportScreen } from "./screens/support.js";
 import { renderNotificationsScreen } from "./screens/notifications.js";
 import { renderAccountScreen, renderEditProfileScreen, renderChangePasswordScreen, renderMyDocumentsScreen, setOnLoggedOut, setOnReplayOnboarding } from "./screens/account.js";
 import { renderSecurityScreen } from "./screens/security.js";
@@ -70,6 +71,7 @@ function registerAllScreens() {
   registerScreen("requestDetail", renderRequestDetailScreen);
   registerScreen("orderDetail", renderOrderDetailScreen);
 
+  registerScreen("support", renderSupportScreen);
   registerScreen("notifications", renderNotificationsScreen);
 
   registerScreen("account", renderAccountScreen);

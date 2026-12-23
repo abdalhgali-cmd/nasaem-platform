@@ -88,7 +88,7 @@ export function addLearningRoutes(router, base = "/admin/learning") {
   const ItemChanges = z.object({
     question: z.string().max(200).optional(), answer: z.string().max(1500).optional(),
     keywords: z.union([z.array(z.string().max(60)).max(10), z.string().max(600)]).optional(),
-    service: z.string().max(40).nullable().optional(), note: z.string().max(300).optional(),
+    service: z.string().max(40).nullable().optional(), note: z.string().max(300).optional(), resolveConflict: z.boolean().optional(),
   }).strict();
   const parse = (req, res) => {
     const parsed = ItemChanges.safeParse(req.body || {});

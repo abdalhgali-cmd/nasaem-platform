@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
+import { requireAuth, requireRole, staffRoles } from "../../middleware/auth.middleware.js";
 import { SUPPORTED_CURRENCIES } from "../../utils/enums.js";
 import { endPrice, listPrices, setPrice } from "./service-prices.service.js";
 
@@ -21,7 +21,7 @@ router.use(requireAuth);
 // Employees see customer prices; supplier costs are for finance only.
 router.get("/", requireRole(...FINANCE, "EMPLOYEE"), async (req, res, next) => {
   try {
-    res.json({ success: true, data: await listPrices(req.user.organizationId, { showCost: FINANCE.includes(req.user.role) }) });
+    res.json({ success: true, data: await listPrices(req.user.organizationId, { showCost: staffRoles(req.user).some((role) => FINANCE.includes(role)) }) });
   } catch (error) {
     next(error);
   }

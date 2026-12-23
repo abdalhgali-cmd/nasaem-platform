@@ -2,6 +2,8 @@
 // Never derive URLs from message text: use only server-provided owned resource IDs.
 export function notificationTarget(notification) {
   const requestId = String(notification?.contactRequestId || "").trim();
+  // A new reply: straight to its conversation (null: the general one).
+  if (notification?.type === "SUPPORT_MESSAGE") return { screen: "support", params: { requestId: requestId || null } };
   if (requestId) {
     const correction = ["CONTACT_REQUEST_DOCUMENT_REJECTED", "CONTACT_REQUEST_DOCUMENT_REQUESTED"].includes(notification.type);
     const requirementId = String(notification.requirementId || "").trim();

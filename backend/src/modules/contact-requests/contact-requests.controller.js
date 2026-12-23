@@ -1,3 +1,4 @@
+import { staffRoles } from "../../middleware/auth.middleware.js";
 import { receivedSchema } from "../payment-settlement/payment-settlement.controller.js";
 import { RECONCILIATION_KINDS } from "../payment-settlement/payment-reconciliation.js";
 import { PRICE_UNAVAILABLE_MESSAGE } from "../contact-request-pricing/fixed-price.js";
@@ -170,7 +171,7 @@ export async function storeContactRequest(req, res, next) {
 
 export async function getContactRequest(req, res, next) {
   try {
-    const contactRequest = await getContactRequestById(req.params.id, req.user.organizationId, { role: req.user.role });
+    const contactRequest = await getContactRequestById(req.params.id, req.user.organizationId, { role: staffRoles(req.user) });
     if (!contactRequest) {
       return res.status(404).json({ success: false, message: "Contact request not found" });
     }
@@ -293,7 +294,10 @@ export async function patchContactRequestAssignment(req, res, next) {
       });
     }
 
-    const result = await assignContactRequest(id, parsed.data.assignedUserId, req.user.id, req.user.organizationId);
+    const result = await assignContactRequest(id, parsed.data.assignedUserId, req.user.id, req.user.organizationId, parsed.data.reason);
+    if (result.error === "REASON_REQUIRED") {
+      return res.status(400).json({ success: false, code: "REASON_REQUIRED", message: "اكتب سبب نقل الطلب من موظف إلى آخر." });
+    }
 
     if (result.error === "NOT_FOUND") {
       return res.status(404).json({ success: false, message: "Contact request not found" });

@@ -135,3 +135,24 @@ Migration: `20261222200000_egypt_approval_valid_until`. الاختبارات: `e
 | S08-11 | مهلة الدفع بعدّاد، وإغلاق عند الانتهاء، وإعادة التحقق | TESTED | نفسها | الإيصال المرسل في الوقت يُراجع بأولوية |
 | S08-12 | إصدار يدوي: رقم وملف لكل مسافر، والآلي متوقف | TESTED | `flight-case.tsx` | مرجع PNR مرفوض كرقم تذكرة |
 | S08-13 | التعديل والإلغاء والاسترداد وعدم الحضور | TESTED | `ticket-cases/` | الموظف يفتح الحالات الخاصة |
+
+## تشغيل الخدمات (PR 9)
+
+Migration: `20261223120000_service_operations`. الاختبارات: `serviceOperations`، `supportChat`، `support-view.test.mjs`، `service-program-operations.spec.ts`.
+
+| المعرّف | المتطلب | الحالة | الملفات | المسارات | العائق |
+|---|---|---|---|---|---|
+| OPS-01 | الإسناد حسب القسم والدور والتوفر والدوام والحد والضغط، مع أولوية الانتظار | TESTED | `staff-departments/` | `/api/staff-departments…` | — |
+| OPS-02 | إعادة الإسناد بسبب، مع السابق والجديد والوقت والفاعل، وبقاء كل بيانات الطلب | TESTED | `contact-requests.service.js`، `case-workspace.tsx` | `PATCH …/:id/assign` | — |
+| OPS-03 | أقسام المالية وخدمة العملاء والإدارة، والعضوية في أكثر من قسم | TESTED | `departments.js` | نفسها | — |
+| SEC-01 | تفويض مالي مستقل للموظف، والاعتماد مرفوض بدونه على الخادم | TESTED | `auth.middleware.js`، `users/` | `PATCH /api/users/:id/finance-access` | — |
+| SEC-02 | قصر تعديل طلبات القسم على أعضائه (اختياري) | TESTED | `organization.middleware.js` | كل مسارات تعديل الطلب | — |
+| SEC-03 | لا تصل للعميل الأولوية ولا الموظف ولا الملاحظات الداخلية ولا سجل الإجراءات الداخلي | TESTED | `contact-request-tracking.service.js`، `customer-portal.service.js` | ردود العميل | — |
+| EXP-01 | «تسريع الطلب» مجاناً مرة لكل مرحلة، مع رفع الأولوية والتنبيه والمؤشر والسجل | TESTED | `request-expedite/` | `…/requests/:id/expedite` | — |
+| CHAT-01 | محادثة نص وصوت وملفات، عامة أو عن طلب، مع القراءة والإشعار والتحويل والإغلاق | TESTED | `support-chat/`، `support-inbox.tsx`، `support-chat.tsx`، `screens/support.js` | `…/support/conversations`، `/api/support-chat` | الصوت على هاتف فعلي: B-08 |
+| CHAT-02 | المساعد يجيب من المعرفة المعتمدة والأسعار المنشورة وحالة الطلب، ثم يحوّل لموظف | TESTED | `support-assistant.js` | نفسها | تفريغ الصوت ونموذج اللغة يحتاجان مفتاحاً؛ بدونهما يعمل بالقواعد ويحوّل الصوت لموظف |
+| CHAT-03 | اقتراح رد كمعرفة بعد حذف بيانات العميل، وكشف التعارض | TESTED | `support-chat.service.js`، `learning.service.js` | `…/knowledge` | — |
+| CHAT-04 | التقييم، وتنبيه المدير عند المنخفض، والموظف يرى تقييمه فقط | TESTED | نفسها | `/api/support-chat/ratings` | — |
+| DASH-01 | متابعة الطلبات: جديدة ومتأخرة وتسريع وانتظار العميل والدفع والحجز والإصدار ومهل الطيران، مع البحث والفلاتر | TESTED | `operations-overview/`، `workboard.tsx` | `/api/operations-overview` | — |
+| NTF-01 | إشعار واحد للرد حتى يُقرأ، ويفتح المحادثة نفسها | TESTED | `support-chat.service.js`، `notification-core.js` | — | الإشعارات الفورية (Push) غير مربوطة |
+

@@ -221,3 +221,35 @@ export const uploadSiteMotionAsset = multer({
   fileFilter: motionVideoFileFilter,
   limits: { fileSize: 20 * 1024 * 1024 },
 }).single("video");
+
+// Support conversations: a picture, a PDF or a voice message. The type comes
+// from the file's own bytes; WEBM/MP4 containers are taken as audio only when
+// the sender declared a voice message.
+const AUDIO_SIGNATURES = [
+  ["audio/webm", (b) => b.readUInt32BE(0) === 0x1a45dfa3],
+  ["audio/ogg", (b) => b.toString("latin1", 0, 4) === "OggS"],
+  ["audio/mp4", (b) => b.toString("latin1", 4, 8) === "ftyp"],
+  ["audio/mpeg", (b) => b.toString("latin1", 0, 3) === "ID3" || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)],
+];
+export const SUPPORT_FILE_DIR = uploadDir("support-files");
+fs.mkdirSync(SUPPORT_FILE_DIR, { recursive: true });
+const receiveSupportFile = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } }).single("file");
+export function uploadSupportFile(req, res, next) {
+  receiveSupportFile(req, res, (error) => {
+    if (error) return res.status(400).json({ success: false, code: "FILE_REFUSED", message: error.code === "LIMIT_FILE_SIZE" ? "حجم الملف أكبر من 10 ميجابايت." : "تعذر استلام الملف." });
+    if (!req.file) return next();
+    const { buffer, mimetype = "", originalname } = req.file;
+    const document = detectMimeTypeFromSignature(buffer);
+    const audio = !document && mimetype.startsWith("audio/") && buffer.length > 12 ? AUDIO_SIGNATURES.find(([, matches]) => matches(buffer))?.[0] : null;
+    const type = ALLOWED_MIME_TYPES.has(document) ? document : audio;
+    if (!type) return res.status(400).json({ success: false, code: "FILE_REFUSED", message: "نوع الملف غير مدعوم. أرسل صورة أو PDF أو رسالة صوتية." });
+    const extension = { "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf", "audio/webm": ".webm", "audio/ogg": ".ogg", "audio/mp4": ".m4a", "audio/mpeg": ".mp3" }[type];
+    const filename = `${Date.now()}-${crypto.randomBytes(12).toString("hex")}${extension}`;
+    saveBufferToDirectory(buffer, SUPPORT_FILE_DIR, filename);
+    req.file = { filename, originalname: String(originalname || "").slice(0, 120), mimetype: type, size: buffer.length, voice: Boolean(audio) };
+    next();
+  });
+}
+export function removeSupportFile(filename) {
+  if (filename) fs.unlink(path.join(SUPPORT_FILE_DIR, path.basename(filename)), () => {});
+}

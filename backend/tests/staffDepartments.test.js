@@ -108,8 +108,11 @@ describe("auto-assignment", () => {
     assert.equal((await autoAssignRequest(claimed.id)).reason, "NOT_APPLICABLE");
     assert.equal((await prisma.contactRequest.findUnique({ where: { id: claimed.id } })).assignedUserId, a.id);
 
-    // The manager still reassigns.
-    const moved = await admin.patch(`/api/contact-requests/${requests[0].id}/assign`).send({ assignedUserId: outcomes[0].userId === a.id ? b.id : a.id });
+    // The manager still reassigns, with a reason.
+    const other = outcomes[0].userId === a.id ? b.id : a.id;
+    const unexplained = await admin.patch(`/api/contact-requests/${requests[0].id}/assign`).send({ assignedUserId: other });
+    assert.equal(unexplained.body.code, "REASON_REQUIRED");
+    const moved = await admin.patch(`/api/contact-requests/${requests[0].id}/assign`).send({ assignedUserId: other, reason: "إجازة الموظف" });
     assert.equal(moved.status, 200, JSON.stringify(moved.body));
   });
 

@@ -6,5 +6,5 @@ import { DepartmentsManager } from "@/components/admin/departments-manager";
 export const metadata: Metadata = { title: "إسناد الطلبات — مركز التحكم — نسائم الحرمين", description: "إسناد الطلبات إلى موظفي العمليات النشطين." };
 
 export default function AdminAssignmentsPage() {
-  return <AdminShell title="الإسناد" description="توزيع الطلبات على الموظفين النشطين مع تسجيل التغيير في سجل النشاط."><DepartmentsManager /><AssignmentsManager /></AdminShell>;
+  return <AdminShell title="الإسناد" description="توزيع الطلبات على الموظفين النشطين مع تسجيل التغيير في سجل النشاط."><div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10"><DepartmentsManager /></div><AssignmentsManager /></AdminShell>;
 }

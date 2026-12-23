@@ -54,7 +54,7 @@ export async function clearTrackingSession() {
 
 // Always carries an Authorization key so api.js never substitutes the
 // customer account token on tracking routes.
-async function trackingHeaders() {
+export async function trackingHeaders() {
   const token = await getTrackingToken();
   return { Authorization: token ? `Bearer ${token}` : "" };
 }
@@ -138,6 +138,8 @@ export const flightAction = (requestId, path, body) => trackingPost(requestId, `
 export const flightAlternatives = async (requestId) => api(`/tracking/requests/${requestId}/flight/alternatives`, { headers: await trackingHeaders() });
 // Ticket changes and cancellations (backend ticket-cases/).
 export const ticketCase = (requestId, path, body) => trackingPost(requestId, `ticket-cases${path}`, body);
+// «تسريع الطلب» (backend request-expedite/).
+export const requestExpedite = (requestId) => trackingPost(requestId, "expedite");
 // Change requests (backend service-changes/).
 export const requestChange = (requestId, body) => trackingPost(requestId, "changes", body);
 export const cancelChange = (requestId, changeId) => trackingPost(requestId, `changes/${encodeURIComponent(changeId)}/cancel`);

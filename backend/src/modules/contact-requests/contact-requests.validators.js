@@ -178,6 +178,7 @@ export const createContactRequestSchema = z.object({
 // empty {} body already means "unassign" rather than "no-op".
 export const assignContactRequestSchema = z.object({
   assignedUserId: z.string().trim().min(1).optional().nullable(),
+  reason: z.string().trim().max(300).optional(),
 });
 
 export const updateContactRequestStatusSchema = z

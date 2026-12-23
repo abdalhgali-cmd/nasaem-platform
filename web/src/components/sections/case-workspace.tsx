@@ -164,6 +164,7 @@ type CaseRow = {
   serviceRef: { name: string } | null;
   visaType: { name: string; country: string } | null;
   assignedUser: { id: string; fullName: string } | null;
+  expedites?: { id: string; stage: string; status: string; note: string | null; requestedAt: string; handledNote: string | null }[];
   travelers: Traveler[];
   documents: CaseDocument[];
   tasks: CaseTask[];
@@ -814,6 +815,19 @@ function ReadinessRow({ done, label }: { done: boolean; label: string }) {
   );
 }
 
+// «تسريع الطلب» asked by the customer, free: what was done is recorded.
+function ExpediteNotice({ expedite, busy, onHandle }: { expedite: { requestedAt: string; note: string | null }; busy: boolean; onHandle: (note: string) => Promise<void> }) {
+  const [note, setNote] = React.useState("");
+  return (
+    <form className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 md:col-span-2" data-testid="expedite-notice" onSubmit={(e) => { e.preventDefault(); void onHandle(note.trim()); }}>
+      <p className="font-black">طلب العميل تسريع هذه المرحلة — {new Date(expedite.requestedAt).toLocaleString("ar-EG-u-nu-latn", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
+      {expedite.note ? <p className="mt-1">{expedite.note}</p> : null}
+      <p className="mt-1 text-xs">أولوية داخلية مجانية، وليست الإجراء الطارئ المدفوع لمصر ولا السريع لأوغندا.</p>
+      <div className="mt-2 flex flex-wrap gap-2"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} aria-label="ما تم بشأن طلب التسريع" placeholder="ما الذي تم؟" className="h-9 min-w-56 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-sm" /><button type="submit" disabled={busy || note.trim().length < 3} className="h-9 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50">تمت المتابعة</button></div>
+    </form>
+  );
+}
+
 function OverviewTab({
   caseRow,
   staff,
@@ -826,9 +840,24 @@ function OverviewTab({
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
   const readiness = caseRow.readiness;
+  // Moving a request from one employee to another asks why (audited).
+  const [move, setMove] = React.useState<string | null>(null);
+  const [reason, setReason] = React.useState("");
+  const assign = (assignedUserId: string | null, why?: string) => run(async () => {
+    await readJson(await fetch(`${API_URL}/contact-requests/${caseRow.id}/assign`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assignedUserId, ...(why ? { reason: why } : {}) }),
+    }));
+  });
+  const expedite = caseRow.expedites?.find((e) => e.status === "OPEN");
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {expedite ? <ExpediteNotice expedite={expedite} busy={busy} onHandle={(note) => run(async () => {
+        await readJson(await fetch(`${API_URL}/contact-requests/${caseRow.id}/expedites/${expedite.id}/handle`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }));
+      })} /> : null}
       <div className="rounded-2xl border border-border/70 p-4">
         <h3 className="text-sm font-black">الجاهزية</h3>
         <ul className="mt-2 flex flex-col gap-2">
@@ -854,15 +883,9 @@ function OverviewTab({
           disabled={busy}
           onChange={(e) => {
             const assignedUserId = e.target.value || null;
-            void run(async () => {
-              const res = await fetch(`${API_URL}/contact-requests/${caseRow.id}/assign`, {
-                method: "PATCH",
-                credentials: "include",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ assignedUserId }),
-              });
-              await readJson(res);
-            });
+            const current = caseRow.assignedUser;
+            if (current && assignedUserId && current.id !== assignedUserId) return setMove(assignedUserId);
+            void assign(assignedUserId);
           }}
           className="mt-3 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm font-semibold outline-none"
         >
@@ -873,6 +896,12 @@ function OverviewTab({
             </option>
           ))}
         </select>
+        {move ? (
+          <form className="mt-3 grid gap-2 rounded-lg border border-border p-3" data-testid="reassign-reason" onSubmit={(e) => { e.preventDefault(); void assign(move, reason.trim()); setMove(null); setReason(""); }}>
+            <label className="grid gap-1 text-xs font-bold">سبب النقل إلى {staff.find((u) => u.id === move)?.fullName}<input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} className="h-10 rounded-lg border border-border bg-background px-3 text-sm font-normal" /></label>
+            <div className="flex gap-2"><button type="submit" disabled={busy || reason.trim().length < 3} className="h-9 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50">نقل الطلب</button><button type="button" className="h-9 px-3 text-xs font-bold" onClick={() => { setMove(null); setReason(""); }}>إلغاء</button></div>
+          </form>
+        ) : null}
 
         <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
           <dt className="text-muted-foreground">الخدمة</dt>

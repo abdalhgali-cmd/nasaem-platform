@@ -11,6 +11,8 @@ type NotificationRow = { id: string; title: string; message: string; type: strin
 // A notification about a request or an order opens that record directly in the
 // back-office dashboard (which reads these deep-link parameters).
 function notificationHref(row: NotificationRow): string | null {
+  if (["SUPPORT_CONVERSATION", "SUPPORT_RATING"].includes(row.type)) return "/admin/support";
+  if (row.type === "KNOWLEDGE_CONFLICT") return "/admin/whatsapp";
   if (row.contactRequestId) return `/admin/cases?requestId=${encodeURIComponent(row.contactRequestId)}`;
   if (row.orderId) return `/admin/tools/orders?id=${encodeURIComponent(row.orderId)}`;
   return null;

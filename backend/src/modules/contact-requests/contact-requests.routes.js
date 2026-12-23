@@ -6,6 +6,7 @@ import { mountStaffFerryBooking } from "../ferries/ferry-desk.routes.js";
 import { getStaffApplication } from "../application-forms/application-requests.js";
 import { changeHandlers, patchChange } from "../service-changes/service-changes.controller.js";
 import { postClaim } from "./contact-request-claim.js";
+import { mountStaffExpedite } from "../request-expedite/request-expedite.routes.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
 import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
 import { postRefund } from "../umrah/umrah-refunds.js";
@@ -271,6 +272,7 @@ router.get("/:id/documents/:documentId/history", requireAuth, requireRole("SUPER
 // Umrah flight/sea travel details (umrah-travel-plan.js); visa-only requests have none.
 router.get("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getTravelPlan);
 router.put("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putTravelPlan);
+mountStaffExpedite(router);
 router.patch(
   "/:id/assign",
   requireAuth,

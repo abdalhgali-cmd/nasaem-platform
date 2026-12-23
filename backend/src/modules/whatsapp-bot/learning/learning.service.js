@@ -150,6 +150,9 @@ export async function approveItem(id, changes = {}, { userId, db = prisma } = {}
   const item = await db.botLearningItem.findUnique({ where: { id } });
   if (!item) return null;
   if (item.status !== "PENDING") throw new LearningError("هذا الاقتراح تمت مراجعته من قبل", 409);
+  // A proposal that contradicts another answer is never adopted by a plain
+  // approval: the manager says that this one is right.
+  if (item.details?.conflict && !changes.resolveConflict) throw new LearningError("هذه الإجابة تخالف إجابة موجودة. راجعهما ثم أكّد أن هذه هي الصحيحة.", 409);
   const question = String(changes.question ?? item.question ?? (item.kind === "PROCEDURE" ? `طريقة ${SERVICE_LABEL[item.service] || "الخدمة"}` : "")).trim().slice(0, 200);
   const keywords = keywordList(changes.keywords ?? item.keywords);
   let appliedRef = null;
@@ -167,6 +170,12 @@ export async function approveItem(id, changes = {}, { userId, db = prisma } = {}
     appliedRef = `learn-${item.id.slice(-10)}`;
     await saveKnowledge({ faqs: [...knowledge.faqs, { id: appliedRef, question, answer, keywords, active: true }] }, { userId, note: `اعتماد من مركز التعليم: ${question}`, db });
   }
+  // The other answer stops being used, so only the chosen one remains.
+  const rival = item.details?.conflict;
+  if (rival?.type === "FAQ") {
+    const knowledge = await getKnowledge(db);
+    await saveKnowledge({ faqs: knowledge.faqs.map((f) => (f.id === rival.id ? { ...f, active: false } : f)) }, { userId, note: `إيقاف إجابة متعارضة: ${rival.question}`.slice(0, 200), db });
+  } else if (rival) await db.botLearningItem.updateMany({ where: { id: rival.id, status: { in: ["APPROVED", "PENDING"] } }, data: { status: rival.type === "PENDING" ? "REJECTED" : "REVOKED", reviewedById: userId, reviewedAt: new Date(), reviewNote: "استُبدلت بإجابة أخرى بعد مراجعة التعارض" } });
   if (item.kind === "STYLE") await db.botLearningItem.updateMany({ where: { kind: "STYLE", status: "APPROVED" }, data: { status: "REVOKED" } });
   const saved = await db.botLearningItem.update({ where: { id }, data: { status: "APPROVED", question, answer, keywords, appliedRef, reviewedById: userId, reviewedAt: new Date(), reviewNote: changes.note ? String(changes.note).slice(0, 300) : null } });
   invalidateLearnedIndex();
