@@ -3,6 +3,7 @@ import { CONFIG } from "../config.js";
 import { esc, money, toast, skeletonList, emptyState, errorState, setLoading, confirmDialog } from "../ui.js";
 import { icon } from "../icons.js";
 import { go } from "../router.js";
+import { openFile } from "../open-file.js";
 import * as tracking from "../tracking.js";
 import { showOtpSupport } from "../otp-support.js";
 import { getCustomer, isAccountUnlocked, getSessionState, SessionState } from "../auth.js";
@@ -1167,7 +1168,7 @@ async function downloadDeliverable(requestId, deliverableId) {
 
 // Files are fetched with the customer's own session and opened locally;
 // their server address is never shared or public.
-async function downloadAccountPath(path) {
+async function downloadAccountPath(path, name = "ملف نسائم الحرمين") {
   try {
     const token = await getToken();
     const response = await fetch(`${CONFIG.apiBaseUrl}${path}`, {
@@ -1176,8 +1177,7 @@ async function downloadAccountPath(path) {
     });
     if (!response.ok) throw new Error("تعذر فتح الملف");
     const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank");
+    await openFile(blob, name);
   } catch (error) {
     toast(error.message, { tone: "error" });
   }
@@ -1187,10 +1187,10 @@ async function downloadTrackedDeliverable(requestId, deliverableId) {
   return downloadTrackedPath(`/tracking/requests/${requestId}/deliverables/${deliverableId}/file`);
 }
 
-async function downloadTrackedPath(path) {
+async function downloadTrackedPath(path, name = "ملف نسائم الحرمين") {
   try {
     const blob = await tracking.fetchTrackedFile(path);
-    window.open(URL.createObjectURL(blob), "_blank");
+    await openFile(blob, name);
   } catch (error) {
     toast(error.message, { tone: "error" });
   }

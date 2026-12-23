@@ -5,6 +5,7 @@ import prisma from "../../config/database.js";
 import { normalizePhone } from "../../utils/phone.js";
 import { sendWhatsAppMessage, whatsAppReadiness } from "../../utils/whatsapp.js";
 import { signTrackingToken } from "../../utils/jwt.js";
+import { auditQaCode, isQaTestPhone, qaOtpEnabled } from "../qa-otp/qa-otp.js";
 import { logActivity } from "../../utils/activityLog.js";
 import { deriveTrackingStatusLabel } from "./contact-request-tracking.status.js";
 import { deriveRequestProgress } from "../contact-request-progress/request-progress.js";
@@ -53,7 +54,10 @@ export async function requestLoginCode(rawPhone) {
   // real WhatsApp/SMS provider.
   const isDebugOtpAllowed = process.env.NODE_ENV === "test" || process.env.NODE_ENV === "development";
   const channel = await whatsAppReadiness();
-  if (channel !== "AVAILABLE" && !isDebugOtpAllowed) {
+  // QA only (qa-otp.js): a reserved test number's code goes to the
+  // administrators' inbox. Never in production, never for another number.
+  const qaInbox = channel !== "AVAILABLE" && !isDebugOtpAllowed && qaOtpEnabled() && isQaTestPhone(phone);
+  if (channel !== "AVAILABLE" && !isDebugOtpAllowed && !qaInbox) {
     return { error: "OTP_CHANNEL_UNAVAILABLE", channel };
   }
 
@@ -65,6 +69,10 @@ export async function requestLoginCode(rawPhone) {
   });
   const loginCode = await prisma.contactRequestLoginCode.create({ data: { phone, code, expiresAt } });
 
+  if (qaInbox) {
+    await auditQaCode("ISSUED", loginCode);
+    return { delivery: "QA_INBOX" };
+  }
   if (channel !== "AVAILABLE") {
     return { delivery: "DEBUG_ONLY", debugCode: code };
   }
@@ -86,15 +94,17 @@ export async function verifyLoginCode(rawPhone, code) {
   });
   if (!loginCode) return { success: false, message: "رمز التحقق غير صالح أو منتهي الصلاحية" };
   if (loginCode.code !== code) {
-    const attempts = loginCode.attempts + 1;
+    // Counted in the database, so simultaneous guesses are all counted.
+    const { attempts } = await prisma.contactRequestLoginCode.update({ where: { id: loginCode.id }, data: { attempts: { increment: 1 } } });
     const exhausted = attempts >= MAX_ATTEMPTS;
-    await prisma.contactRequestLoginCode.update({
-      where: { id: loginCode.id },
-      data: { attempts, ...(exhausted ? { consumedAt: new Date() } : {}) },
-    });
+    if (exhausted) await prisma.contactRequestLoginCode.updateMany({ where: { id: loginCode.id, consumedAt: null }, data: { consumedAt: new Date() } });
+    await auditQaCode(exhausted ? "EXHAUSTED" : "FAILED", loginCode);
     return { success: false, message: exhausted ? "تم تجاوز عدد المحاولات المسموح، يرجى طلب رمز جديد" : "رمز التحقق غير صحيح" };
   }
-  await prisma.contactRequestLoginCode.update({ where: { id: loginCode.id }, data: { consumedAt: new Date() } });
+  // Used once: of two simultaneous uses, one wins; and never past the attempts.
+  const used = await prisma.contactRequestLoginCode.updateMany({ where: { id: loginCode.id, consumedAt: null, attempts: { lt: MAX_ATTEMPTS } }, data: { consumedAt: new Date() } });
+  if (!used.count) return { success: false, message: "رمز التحقق غير صالح أو منتهي الصلاحية" };
+  await auditQaCode("VERIFIED", loginCode);
   return { success: true, token: signTrackingToken(phone) };
 }
 

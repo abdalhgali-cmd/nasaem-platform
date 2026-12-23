@@ -10,6 +10,7 @@ import { isAccountUnlocked } from "../auth.js";
 import * as tracking from "../tracking.js";
 import { conversationRowHtml, messagesHtml, ratingHtml, supportBase, withText } from "../support-view.js";
 import { validateFile } from "../intake-core.js";
+import { openFile } from "../open-file.js";
 
 const POLL_MS = 6000;
 
@@ -144,10 +145,11 @@ async function renderThread(bodyEl, channel, requestId) {
     if (!button || button.disabled) return;
     button.disabled = true;
     try {
-      const url = URL.createObjectURL(await readFile(channel, `/${chat.id}/files/${button.dataset.file}`));
+      const file = await readFile(channel, `/${chat.id}/files/${button.dataset.file}`);
+      const url = URL.createObjectURL(file);
       if (button.dataset.mime.startsWith("audio/")) button.outerHTML = `<audio controls autoplay src="${url}"></audio>`;
       else if (button.dataset.mime.startsWith("image/")) button.outerHTML = `<img src="${url}" alt="صورة مرفقة">`;
-      else { window.open(url, "_blank"); button.disabled = false; }
+      else { await openFile(file, "مرفق المحادثة"); button.disabled = false; }
     } catch (error) {
       toast(error.message, { tone: "error" });
       button.disabled = false;

@@ -4,7 +4,8 @@ import { test, expect, request as newRequest, type APIRequestContext, type Brows
 // The eight services on a deployed QA, website and app, with synthetic people
 // and fixture prices named TEST (owner approval 2026-12-23). Each website
 // request goes from the form to the file the signed-in customer downloads.
-// No phone code can arrive on QA (no WhatsApp), so nothing here uses /track.
+// The app's requests, reviewed quotations and flights are followed with the
+// phone's code, read by the test administrator from the QA-only inbox.
 const WEB = process.env.QA_WEB || "http://localhost:3000";
 const API = process.env.QA_API || "http://localhost:5000/api";
 const APP = "http://localhost:8093";
@@ -15,6 +16,9 @@ const PDF = { name: "test.pdf", mimeType: "application/pdf", buffer: Buffer.from
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 let serial = Number(String(Date.now()).slice(-8));
 const next = () => String((serial += 7)).slice(-8).padStart(8, "1");
+// Reserved QA test numbers (0900 00 xxxx): one for the website, one for the app.
+const WEB_PHONE = `090000${next().slice(-4)}`;
+const APP_PHONE = `090000${next().slice(-4)}`;
 const COUNTRIES = [
   { code: "VISA-ETHIOPIA", price: "VISA_ETHIOPIA", slug: "ethiopia", airport: "أديس أبابا (ADD)", amount: "71" },
   { code: "VISA-UGANDA", price: "VISA_UGANDA", slug: "uganda", airport: "عنتيبي (EBB)", amount: "91" },
@@ -102,6 +106,68 @@ test.afterAll(async () => {
   await customer?.context().close();
 });
 
+// QA keeps production's limit on new requests from one address. The run
+// respects it: when it is used up, it waits for the window to pass.
+const SUBMIT_LIMIT = Number(process.env.QA_SUBMIT_LIMIT || 5);
+let window: { start: number; used: number } | null = null;
+async function submissionSlot() {
+  if (window && Date.now() - window.start > 15 * 60_000 + 10_000) window = null;
+  if (window && window.used >= SUBMIT_LIMIT) {
+    const wait = window.start + 15 * 60_000 + 10_000 - Date.now();
+    console.log(`[wait] ${Math.ceil(wait / 1000)} s: ${SUBMIT_LIMIT} new requests per 15 minutes`);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    window = null;
+  }
+  window ??= { start: Date.now(), used: 0 };
+  window.used += 1;
+}
+
+/** The code as a tester gets it: the administrator's page, never the customer's answer. */
+async function phoneCode(phone: string) {
+  let code = "";
+  await expect.poll(async () => {
+    const rows = (await get("admin", "/qa/otp-inbox")) as unknown as { phone: string; code: string }[];
+    code = rows.find((row) => row.phone === `+249${phone.slice(1)}`)?.code || "";
+    return code;
+  }, { timeout: 20_000 }).toMatch(/^\d{6}$/);
+  return code;
+}
+let tracking = false;
+async function openTracking(id: string) {
+  await customer.goto(`${WEB}/track`, { waitUntil: "networkidle" });
+  if (!tracking) {
+    const asked = customer.waitForResponse((r) => r.url().includes("/tracking/request-code"));
+    await customer.getByPlaceholder("+249 9XX XXX XXX").fill(WEB_PHONE);
+    await customer.locator("form", { has: customer.getByPlaceholder("+249 9XX XXX XXX") }).locator('button[type="submit"]').click();
+    const answer = await asked;
+    expect(answer.status(), await answer.text()).toBe(200);
+    const code = await phoneCode(WEB_PHONE);
+    expect(await answer.text(), "the code is never in the customer's answer").not.toContain(code);
+    await customer.getByPlaceholder("000000").fill(code);
+    await customer.locator("form", { has: customer.getByPlaceholder("000000") }).locator('button[type="submit"]').click();
+    tracking = true;
+  }
+  const card = customer.locator("li, article, div").filter({ hasText: id }).last();
+  await expect(customer.getByText(id).first()).toBeVisible({ timeout: 30_000 });
+  return card;
+}
+async function trackedPay(total: string) {
+  const step = customer.getByTestId("payment-step").first();
+  await expect(step.getByTestId("payment-amount")).toHaveText(total, { timeout: 30_000 });
+  await step.getByTestId("payment-account").filter({ hasText: "TEST" }).first().getByRole("radio").check();
+  await step.getByTestId("payment-receipt-input").setInputFiles(image);
+  const sent = customer.waitForResponse((r) => /\/tracking\/requests\/[^/]+\/payment-receipt$/.test(r.url()));
+  await step.getByRole("button", { name: "رفع الإيصال للمراجعة" }).click();
+  expect((await sent).status()).toBe(201);
+}
+async function trackedDownload(id: string, label: string) {
+  await customer.reload({ waitUntil: "networkidle" });
+  const link = customer.getByRole("link", { name: label }).first();
+  await expect(link).toBeVisible({ timeout: 30_000 });
+  const res = await customer.request.get(new URL((await link.getAttribute("href"))!, WEB).toString());
+  expect([res.status(), res.headers()["content-type"]], id).toEqual([200, "application/pdf"]);
+}
+
 /** The payment step after the form: the exact total, an account, the receipt. */
 async function pay(page: Page, total: string) {
   const step = page.getByTestId("payment-step");
@@ -121,9 +187,9 @@ async function sentId(answer: Promise<Awaited<ReturnType<typeof submitted>>>) {
 
 /** Employee reviews, the accountant (not the employee) confirms, the employee
  * issues; the customer opens the file and the invoice from the account. */
-async function fulfil(name: string, id: string, label: string, issue?: (travelers: string[]) => Promise<unknown>) {
+async function staffDeliver(name: string, id: string, label: string, issue?: (travelers: string[]) => Promise<unknown>) {
   const base = `/contact-requests/${id}`;
-  if (name === "umrah") await post("employee", `${base}/claim`);
+  if (name.includes("umrah")) await post("employee", `${base}/claim`);
   const detail = await get("employee", base) as unknown as { documents: Row[]; travelers: Row[]; paymentStatus: string };
   for (const doc of detail.documents.filter((d) => d.status === "PENDING" && d.classification !== "FINANCIAL_DOCUMENT")) await ok(await staff.employee.patch(url(`${base}/documents/${doc.id}/status`), { data: { status: "ACCEPTED" } }));
   expect(detail.paymentStatus).toBe("UNDER_REVIEW");
@@ -133,7 +199,12 @@ async function fulfil(name: string, id: string, label: string, issue?: (traveler
   const travelers = detail.travelers.map((t) => t.id);
   if (issue) await issue(travelers);
   else for (const [index, traveler] of travelers.entries()) await ok(await staff.employee.post(url(`${base}/deliverables`), { multipart: { label: `${label} ${index + 1}`, travelerIds: JSON.stringify([traveler]), publish: "true", file: PDF } }));
-
+}
+const egyptApproval = (id: string) => (travelers: string[]) => staff.employee.post(url(`/contact-requests/${id}/egypt/approval`), { multipart: { issuedOn: inDays(0), travelerIds: JSON.stringify(travelers), file: PDF } }).then(ok);
+const flightTicket = (id: string) => async (travelers: string[]) => { for (const travelerId of travelers) await ok(await staff.employee.post(url(`/contact-requests/${id}/flight/ticket`), { multipart: { travelerId, ticketNumber: `90${next()}${next().slice(-3)}`, file: PDF } })); };
+const reserveFlight = (id: string, total: string) => post("employee", `/contact-requests/${id}/flight/reserve`, { pnr: `P${next().slice(-5)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total, currency: "SDG", seatsConfirmed: true });
+async function fulfil(name: string, id: string, label: string, issue?: (travelers: string[]) => Promise<unknown>) {
+  await staffDeliver(name, id, label, issue);
   await customer.goto(`${WEB}/account`, { waitUntil: "networkidle" });
   const mine = async (p: string) => customer.evaluate(async (u) => { const token = localStorage.getItem("nasaem.customer.token.v1"); const r = await fetch(u, { credentials: "include", headers: token ? { Authorization: `Bearer ${token}` } : {} }); return { status: r.status, type: r.headers.get("content-type"), body: (r.headers.get("content-type") || "").includes("json") ? await r.json() : null }; }, /localhost/.test(API) ? url(p) : `${WEB}/api${p}`);
   const own = await mine(`/customer/requests/${id}`);
@@ -167,6 +238,7 @@ test("website · Umrah: package, guarantor, payment, visa", async () => {
   await p.getByRole("button", { name: "التالي" }).click();
   const total = (await p.getByTestId("fixed-total").innerText()).trim();
   await p.getByTestId("confirm-fixed-total").check();
+  await submissionSlot();
   const answer = submitted(p);
   await p.getByRole("button", { name: "تأكيد ومتابعة إلى الدفع" }).click();
   const id = await sentId(answer);
@@ -188,11 +260,12 @@ test("website · Egypt approval: border, payment, approval file", async () => {
   await expect(p.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(p.getByTestId("egypt-total-amount")).toHaveText("81 USD");
   await p.getByTestId("egypt-confirm-total").check();
+  await submissionSlot();
   const answer = submitted(p);
   await p.getByRole("button", { name: "إرسال طلب الموافقة" }).click();
   const id = await sentId(answer);
   await pay(p, "81 USD");
-  const own = await fulfil("egypt", id, "", (travelers) => staff.employee.post(url(`/contact-requests/${id}/egypt/approval`), { multipart: { issuedOn: inDays(0), travelerIds: JSON.stringify(travelers), file: PDF } }).then(ok));
+  const own = await fulfil("egypt", id, "", egyptApproval(id));
   expect((own.egypt as { approval: { issued: boolean } }).approval.issued).toBe(true);
   await p.screenshot({ path: `${shots}/web-egypt.png` });
 });
@@ -214,6 +287,7 @@ for (const country of COUNTRIES) test(`website · ${country.slug}: form, exact t
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${next()}`);
   await expect(form.getByTestId("application-total")).toHaveText(`${country.amount} USD`, { timeout: 30_000 });
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
+  await submissionSlot();
   const answer = submitted(p);
   await form.getByRole("button", { name: /تأكيد الطلب/ }).click();
   const id = await sentId(answer);
@@ -242,6 +316,7 @@ test("website · family visit: relation, price, payment, visa", async () => {
   const slots = form.locator("[data-slot] input");
   for (let i = 0; i < (await slots.count()); i += 1) await slots.nth(i).setInputFiles(image);
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
+  await submissionSlot();
   const answer = submitted(p);
   await form.getByRole("button", { name: /تأكيد الطلب/ }).click();
   const id = await sentId(answer);
@@ -270,6 +345,7 @@ test("website · ferry: sailing, fare, payment, ticket", async () => {
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${next()}`);
   await expect(form.getByTestId("application-total")).toHaveText("301 SAR", { timeout: 30_000 });
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
+  await submissionSlot();
   const answer = submitted(p);
   await form.getByRole("button", { name: /تأكيد الطلب/ }).click();
   const id = await sentId(answer);
@@ -278,7 +354,7 @@ test("website · ferry: sailing, fare, payment, ticket", async () => {
   await p.screenshot({ path: `${shots}/web-ferry.png` });
 });
 
-test("website · flight: search, request, reservation; payment then needs the customer's phone code", async () => {
+test("website · flight: search, request, reservation, phone code, receipt, finance, ticket, download", async () => {
   const p = customer;
   await p.goto(`${WEB}/flights`, { waitUntil: "networkidle" });
   await p.getByLabel("من", { exact: true }).fill("PZU");
@@ -288,25 +364,65 @@ test("website · flight: search, request, reservation; payment then needs the cu
   await p.locator("article", { hasText: flightNumber }).getByRole("button", { name: "اختيار الرحلة" }).click({ timeout: 30_000 });
   await p.getByRole("button", { name: "متابعة إلى بيانات المسافرين" }).click();
   await p.getByPlaceholder("الاسم الكامل").fill("TEST عميل القبول");
-  await p.getByPlaceholder("رقم الهاتف / واتساب").fill(`+2499${next()}`);
+  await p.getByPlaceholder("رقم الهاتف / واتساب").fill(WEB_PHONE);
   await p.getByPlaceholder("الاسم الأول حسب الجواز").fill("TEST");
   await p.getByPlaceholder("اسم العائلة حسب الجواز").fill("PASSENGER");
   await p.getByPlaceholder("الجنسية").fill("سوداني");
   await p.getByPlaceholder("رقم الجواز").fill(`SYNT${next().slice(-5)}`);
   await p.locator('input[type="date"]').nth(-3).fill("1990-01-01");
+  await submissionSlot();
   await p.getByRole("button", { name: "إرسال طلب الحجز" }).click();
   await expect(p.getByTestId("flight-request-sent")).toBeVisible({ timeout: 30_000 });
   const id = (await p.getByTestId("flight-request-reference").innerText()).trim();
-  await post("employee", `/contact-requests/${id}/flight/reserve`, { pnr: `P${next().slice(-5)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total: "100000", currency: "SDG", seatsConfirmed: true });
-  const detail = await get("employee", `/contact-requests/${id}`);
-  expect(String(detail.paymentStatus)).toBe("AWAITING_TRANSFER");
-  const track = await p.request.post(/localhost/.test(API) ? url("/tracking/request-code") : `${WEB}/api/tracking/request-code`, { headers: { Origin: WEB }, data: { phone: "+249911111111" } });
-  console.log(`[result] flight: ${id} AWAITING_TRANSFER; phone code: ${track.status()}`);
-  await p.screenshot({ path: `${shots}/web-flight.png` });
+  await openTracking(id);
+  await expect(p.getByTestId("payment-step"), "nothing to pay before the reservation").toHaveCount(0);
+  await reserveFlight(id, "100000");
+  await p.reload({ waitUntil: "networkidle" });
+  await trackedPay("100,000 SDG");
+  await staffDeliver("flight", id, "", flightTicket(id));
+  await p.reload({ waitUntil: "networkidle" });
+  const own = ((await (await p.request.get(/localhost/.test(API) ? url("/tracking/requests") : `${WEB}/api/tracking/requests`)).json()).data as Row[]).find((r) => r.id === id)!;
+  expect([own.outcome, (own.flight as { state: string }).state]).toEqual(["COMPLETED", "TICKETED"]);
+  const [file] = own.deliverables as Row[];
+  await trackedDownload(id, String(file.label));
+  console.log(`[result] flight: ${id} ${own.statusLabel}`);
+  await p.screenshot({ path: `${shots}/web-flight.png`, fullPage: true });
 });
 
-test("app · all eight services are sent and reach the employee", async ({ browser }) => {
+test("website · reviewed quotation: price by staff, accepted with the phone code, receipt, finance, visa, download", async () => {
+  const p = customer;
+  const country = COUNTRIES[0];
+  await undo[0](); // no price today: the agency quotes
+  await p.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("nasaem-form-draft:")) localStorage.removeItem(key); });
+  await p.goto(`${WEB}/services/${country.slug}`, { waitUntil: "networkidle" });
+  const form = p.getByTestId("application-form");
+  await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 30_000 });
+  const traveler = form.getByTestId("application-traveler").first();
+  await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST QUOTED");
+  await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
+  await traveler.getByLabel("مطار الوصول *").fill(country.airport);
+  await traveler.getByLabel("تاريخ السفر *").fill(inDays(30));
+  for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+  await form.getByLabel("اسمك *").fill("TEST عميل القبول");
+  await form.getByLabel("رقم الهاتف (واتساب) *").fill(WEB_PHONE);
+  await expect(form.getByTestId("application-quote")).toContainText("السعر بعد المراجعة", { timeout: 30_000 });
+  await submissionSlot();
+  const answer = submitted(p);
+  await form.getByRole("button", { name: /إرسال الطلب/ }).click();
+  const id = await sentId(answer);
+  await post("employee", `/contact-requests/${id}/invoice`, { amount: 77, currency: "USD" });
+  await openTracking(id);
+  await p.getByRole("button", { name: "موافقة على السعر", exact: true }).first().click();
+  await trackedPay("77 USD");
+  await staffDeliver("quotation", id, "TEST تأشيرة عرض");
+  await trackedDownload(id, "TEST تأشيرة عرض 1");
+  console.log(`[result] quotation: ${id} approved, paid, downloaded`);
+  await p.screenshot({ path: `${shots}/web-quotation.png`, fullPage: true });
+});
+
+test("app · all eight services, each from the form to the file the customer opens", async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ar", hasTouch: true });
+  test.setTimeout(60 * 60_000);
   const app = await context.newPage();
   app.on("pageerror", (error) => errors.push(`app: ${error.message}`));
   const visas = ((await (await staff.admin.get(url("/services/public"))).json()).data.visaTypes) as Row[];
@@ -325,7 +441,7 @@ test("app · all eight services are sent and reach the employee", async ({ brows
     await app.locator("#applicationForm").waitFor({ timeout: 30_000 });
   };
   const fill = (values: Record<string, string>) => Promise.resolve(Object.entries(values)).then(async (rows) => { for (const [name, value] of rows) await app.fill(`[name="${name}"]`, value); });
-  const contact = () => fill({ name: "TEST عميل التطبيق", phone: `09${next()}` });
+  const contact = () => fill({ name: "TEST عميل التطبيق", phone: APP_PHONE });
   const files = async () => {
     const slots = app.locator("#applicationForm [data-slot]");
     await app.waitForTimeout(1500);
@@ -338,19 +454,66 @@ test("app · all eight services are sent and reach the employee", async ({ brows
       await app.screenshot({ path: `${shots}/app-${name}-stuck.png`, fullPage: true });
       throw new Error(`app ${name} was not sent: ${(await app.locator('[role="alert"], .field-error, .step-errors').allInnerTexts()).filter(Boolean).join(" | ")}`);
     });
+    const receipt = async (form: string, submit: string) => {
+      await app.locator(".settlement-option", { hasText: "TEST" }).first().locator('[name="settlementAccountId"]').check();
+      await app.locator(`${form} [data-receipt-input="PDF"]`).setInputFiles(PDF);
+      await app.locator(submit).click();
+    };
+    let id = "";
     if (await payment.isVisible()) {
       await expect(app.locator("#directPaymentAmount")).not.toBeEmpty({ timeout: 30_000 });
-      await app.screenshot({ path: `${shots}/app-${name}.png` });
-      await app.locator("#paymentLaterBtn").click();
+      await app.screenshot({ path: `${shots}/app-${name}-pay.png` });
+      const sent = app.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
+      await receipt("#directReceiptForm", "#sendReceiptBtn");
+      const answer = await sent;
+      expect(answer.status(), await answer.text()).toBe(201);
+      id = /contact-requests\/([^/]+)\//.exec(answer.url())![1];
+    } else {
+      id = (await reference.innerText()).trim();
     }
-    await expect(reference).toBeVisible({ timeout: 30_000 });
-    const id = (await reference.innerText()).trim();
-    expect(String((await get("employee", `/contact-requests/${id}`)).id)).toBe(id);
-    console.log(`[result] app ${name}: ${id}`);
+    if (name === "flight") {
+      await reserveFlight(id, "100000");
+      await openRequest(id);
+      // No price was chosen in the search, so the customer accepts it first.
+      const accept = app.locator("#approveBtn").first();
+      const upload = app.locator("#uploadReceiptBtn");
+      await accept.or(upload).first().waitFor({ timeout: 30_000 }).catch(async (error) => { await app.screenshot({ path: `${shots}/app-flight-stuck.png`, fullPage: true }); throw error; });
+      if (await accept.isVisible()) await accept.click();
+      await upload.click({ timeout: 30_000 });
+      const sent = app.waitForResponse((r) => /\/tracking\/requests\/[^/]+\/payment-receipt$/.test(r.url()));
+      await receipt("#receiptForm", "#receiptSubmitBtn");
+      expect((await sent).status()).toBe(201);
+    }
+    await staffDeliver(`app ${name}`, id, `TEST ملف ${name}`, name === "egypt" ? egyptApproval(id) : name === "flight" ? flightTicket(id) : undefined);
+    await openRequest(id);
+    const file = app.locator('.deliverable-btn, [data-egypt-file="APPROVAL"] button, button[data-deliverable]').first();
+    await expect(file).toBeVisible({ timeout: 30_000 });
+    const opened = app.waitForResponse((r) => /\/deliverables\/[^/]+\/file$/.test(r.url()));
+    await file.click();
+    const answer = await opened;
+    expect([answer.status(), answer.headers()["content-type"]]).toEqual([200, "application/pdf"]);
+    await app.screenshot({ path: `${shots}/app-${name}.png` });
+    console.log(`[result] app ${name}: ${id} paid, issued, opened`);
+  };
+  // «طلباتي» with the phone's code, once for the whole run.
+  const openRequest = async (id: string) => {
+    await home();
+    await app.locator('#bottomNav [data-tab="requests"]').click();
+    const form = app.locator("#trackPhoneForm");
+    await form.or(app.locator(".request-row").first()).first().waitFor({ timeout: 30_000 });
+    if (await form.isVisible()) {
+      await app.fill('#trackPhoneForm [name="phone"]', APP_PHONE);
+      await app.locator("#sendCodeBtn").click();
+      await app.waitForSelector('#trackCodeForm [name="code"]', { timeout: 30_000 });
+      await app.fill('#trackCodeForm [name="code"]', await phoneCode(APP_PHONE));
+      await app.locator("#verifyCodeBtn").click();
+    }
+    await app.locator(`.request-row[data-id="${id}"]`).click({ timeout: 30_000 });
   };
   const sendApplication = async (name: string) => {
     const total = app.locator("#confirmApplicationTotal");
     if (await total.waitFor({ timeout: 8_000 }).then(() => true).catch(() => false)) await total.check();
+    await submissionSlot();
     await app.locator("#sendApplicationBtn").click();
     await later(name);
   };
@@ -368,7 +531,7 @@ test("app · all eight services are sent and reach the employee", async ({ brows
     await sendApplication(country.slug);
   });
 
-  if (!only || only === "family visit") await test.step("family visit", async () => {
+  if (!only || only.split(",").includes("family visit")) await test.step("family visit", async () => {
     await open("VISA-FAMILY-VISIT");
     const form = app.locator("#applicationForm");
     await fill({ "c.inviterName": "TEST صاحب الدعوة", "t0.fullName": "TEST الزوجة", "t0.passportNo": `SYNV${next().slice(-4)}`, "t0.birthDate": "1990-05-01" });
@@ -391,7 +554,7 @@ test("app · all eight services are sent and reach the employee", async ({ brows
     }, code);
     void moduleName; void fn;
   };
-  if (!only || only === "ferry") await test.step("ferry", async () => {
+  if (!only || only.split(",").includes("ferry")) await test.step("ferry", async () => {
     await shortcut("ferries", "", "SVC-FERRY");
     const start = app.locator("#startRequestBtn");
     await start.or(app.locator("#applicationForm")).first().waitFor({ timeout: 30_000 });
@@ -407,7 +570,7 @@ test("app · all eight services are sent and reach the employee", async ({ brows
     await contact();
     await sendApplication("ferry");
   });
-  if (!only || only === "flight") await test.step("flight", async () => {
+  if (!only || only.split(",").includes("flight")) await test.step("flight", async () => {
     await shortcut("flights", "", "SVC-FLIGHT");
     const start = app.locator("#startRequestBtn");
     await start.or(app.locator("#flightSearchForm")).first().waitFor({ timeout: 30_000 });
@@ -426,7 +589,7 @@ test("app · all eight services are sent and reach the employee", async ({ brows
 
   const intake = async (name: string) => {
     await app.locator('[name="t_name_0"]').waitFor({ timeout: 30_000 });
-    await fill({ "t_name_0": "TEST مسافر", name: "TEST عميل التطبيق", phone: `09${next()}` });
+    await fill({ "t_name_0": "TEST مسافر", name: "TEST عميل التطبيق", phone: APP_PHONE });
     if (await app.locator('[name="t_passport_0"]').count()) await fill({ t_passport_0: `SYNE${next().slice(-5)}`, t_birth_0: "1990-01-01" });
     if (await app.locator('[name="guarantorPhone"]').count()) await fill({ guarantorPhone: "+966501234567", g_name_0: "TEST ضامن", g_iqama_0: `2${next()}1`, g_expiry_0: inDays(365) });
     if (await app.locator('[name="entryPort"]').count()) await fill({ entryPort: "أرقين" });
@@ -435,10 +598,11 @@ test("app · all eight services are sent and reach the employee", async ({ brows
     const go = async () => { const b = app.locator("#nextStepBtn:not([disabled])"); await b.waitFor(); await b.dispatchEvent("click"); };
     if (await app.locator("#umrahStepLabel").count()) { await go(); await expect(app.locator("#umrahStepLabel")).toHaveAttribute("data-umrah-step", "3"); }
     if (await app.locator("#confirmTotal").count()) await app.locator("#confirmTotal").check();
+    await submissionSlot();
     await go();
     await later(name);
   };
-  if (!only || only === "umrah") await test.step("umrah", async () => {
+  if (!only || only.split(",").includes("umrah")) await test.step("umrah", async () => {
     await home();
     await app.locator("#homeUmrahBtn").click();
     const card = app.locator(".package-card", { hasText: "تأشيرة عمرة فقط" }).first();
@@ -447,7 +611,7 @@ test("app · all eight services are sent and reach the employee", async ({ brows
     if ((await card.getAttribute("aria-checked")) !== "true") await card.click();
     await intake("umrah");
   });
-  if (!only || only === "egypt") await test.step("egypt", async () => {
+  if (!only || only.split(",").includes("egypt")) await test.step("egypt", async () => {
     await home();
     const variant = app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-BORDER"]');
     await variant.click({ timeout: 30_000 });
@@ -478,7 +642,7 @@ test("control centre: every page opens for the manager without an error", async 
 
 test("nothing private without a session; no page or server error in the run", async ({ playwright }) => {
   const api = await playwright.request.newContext(/localhost/.test(API) || !process.env.HTTPS_PROXY ? {} : { proxy: { server: process.env.HTTPS_PROXY } });
-  for (const p of ["/contact-requests", "/users", "/branches", "/operations-overview", "/service-prices", "/support-chat/conversations", "/customer/requests", "/tracking/requests", "/finance/invoices"]) expect((await api.get(url(p))).status(), p).toBe(401);
+  for (const p of ["/contact-requests", "/users", "/branches", "/operations-overview", "/service-prices", "/support-chat/conversations", "/customer/requests", "/tracking/requests", "/finance/invoices", "/qa/otp-inbox"]) expect((await api.get(url(p))).status(), p).toBe(401);
   await api.dispose();
   expect(errors).toEqual([]);
 });

@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         // App-local native plugins must be registered before the bridge starts.
         registerPlugin(SecureSessionPlugin.class);
         registerPlugin(GoogleIdentityPlugin.class);
+        registerPlugin(FileViewerPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

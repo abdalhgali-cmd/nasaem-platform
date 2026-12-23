@@ -10,6 +10,7 @@
 // After a successful start nothing here runs again; a later database outage
 // is handled per request (503, staff sessions kept), as before.
 import prismaPackage from "@prisma/client";
+import { assertQaOtpAllowed } from "./modules/qa-otp/qa-otp.js";
 import { assertDatabaseCompatible } from "./release/compatibility.js";
 
 const { Prisma } = prismaPackage;
@@ -67,6 +68,7 @@ export async function verifyDatabaseBeforeStart({
 // The whole start decision. `listen` and `startWorkers` are called only after
 // verification passes, in that order.
 export async function startServer({ app, db, port, host = "0.0.0.0", startWorkers = () => {}, log = console, ...verifyOptions }) {
+  assertQaOtpAllowed();
   await verifyDatabaseBeforeStart({ db, log, ...verifyOptions });
   const server = await new Promise((resolve, reject) => {
     // Express 5 calls back with the error when listening fails.
