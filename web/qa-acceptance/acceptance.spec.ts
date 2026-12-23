@@ -45,7 +45,9 @@ const get = async (who: keyof Staff, p: string) => ok(await staff[who].get(url(p
 async function newCustomer(browser: Browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ar" });
   const page = await context.newPage();
-  page.on("pageerror", (error) => errors.push(`${page.url()}: ${error.message}`));
+  // Google's sign-in script loads its parts from gstatic, which a test machine
+  // may not reach: that is the only message left out.
+  page.on("pageerror", (error) => { if (error.message !== "gis is not defined") errors.push(`${page.url()}: ${error.message}`); });
   page.on("response", (r) => { if (r.status() >= 500) errors.push(`${r.status()} ${r.url()}`); });
   await page.goto(`${WEB}/account/register`, { waitUntil: "networkidle" });
   await page.locator("#fullName").fill("TEST عميل القبول");
