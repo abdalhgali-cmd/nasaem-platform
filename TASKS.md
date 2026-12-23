@@ -12,7 +12,9 @@
 - TESTED LOCALLY, PR 7 (`feat/ferry-booking-20261222`): vessels, fares and reviewed timetables, direct booking of a published sailing, sailing messages, ticket changes and cancellations with one evidenced refund. Fares are not set (B-03).
 - TESTED LOCALLY, PR 8 (`feat/flight-providers-20261222`): stored-data search with a calendar, preliminary reservation before any payment, airline deadline, manual ticketing, durable schedule reads. No airline is connected (B-04); connected-source behaviour is proved with test doubles only.
 - TESTED LOCALLY, PR 9 (`feat/service-operations-20261222`): assignment with working hours, limits and a waiting queue; reassignment reasons; independent financial authorization; free expediting; support conversations with the assistant; operations board. Transcription, the language model and push need credentials; voice on a real phone is NOT TESTED.
-- NEXT: PR 10, acceptance and the final report.
+- TESTED LOCALLY, PR 10 (`feat/services-acceptance-20261222`): passport reading and saved drafts in the service forms, branches screen, every mandatory scenario mapped to a test (`docs/implementation/SCENARIOS.md`), final report (`FINAL_REPORT.md`). Fixed: branches were readable and editable by every agency.
+- NOT TESTED: a physical Android phone, real WhatsApp/e-mail delivery, any live airline connection, Tarco Monitor on the agency's machine.
+- NEXT: owner review of #233 to PR 10, prices (B-01 to B-03), approval before any QA deployment or APK distribution.
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 
