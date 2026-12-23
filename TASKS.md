@@ -14,7 +14,10 @@
 - TESTED LOCALLY, PR 9 (`feat/service-operations-20261222`): assignment with working hours, limits and a waiting queue; reassignment reasons; independent financial authorization; free expediting; support conversations with the assistant; operations board. Transcription, the language model and push need credentials; voice on a real phone is NOT TESTED.
 - TESTED LOCALLY, PR 10 (`feat/services-acceptance-20261222`): passport reading and saved drafts in the service forms, branches screen, every mandatory scenario mapped to a test (`docs/implementation/SCENARIOS.md`), final report (`FINAL_REPORT.md`). Fixed: branches were readable and editable by every agency.
 - NOT TESTED: a physical Android phone, real WhatsApp/e-mail delivery, any live airline connection, Tarco Monitor on the agency's machine.
-- NEXT: owner review of #233 to PR 10, prices (B-01 to B-03), approval before any QA deployment or APK distribution.
+- VERIFIED on QA 2026-12-23 (owner-approved deployment, synthetic data, website and backend `69c37b19`, all GitHub Actions green): the eight services from the form to the downloaded file on the website and with the APK's own interface, a reviewed quotation accepted with the phone code, control-centre pages, private routes 401. Evidence and links: `docs/implementation/QA_REPORT.md`.
+- VERIFIED: QA APK `qa-v0.3.300` on an Android 14 emulator. QA-only code inbox (`/admin/qa-otp`); a server that is not attested staging refuses to start with it.
+- Cleanup done: no TEST price, fare, sailing, flight or account is active; the three `qa-test-*` accounts are disabled. Production was not touched.
+- NEXT: owner tries QA and a physical phone; prices (B-01 to B-03); review of #233 to #242. Before production: verified backup and restore, backend before website, and the service definitions a deployment does not create (B-10).
 
 ## Services backend consolidation — 2026-12-12 (isolated candidate)
 
