@@ -24,7 +24,8 @@ const COUNTRIES = [
   { code: "VISA-UGANDA", price: "VISA_UGANDA", slug: "uganda", airport: "عنتيبي (EBB)", amount: "91" },
   { code: "VISA-SOUTH-SUDAN", price: "VISA_SOUTH_SUDAN", slug: "south-sudan", airport: "جوبا (JUB)", amount: "111" },
 ];
-const sailDay = 40 + (serial % 100);
+// Moved on when an earlier run already registered this vessel on that day.
+let sailDay = 40 + (serial % 100);
 const flightNumber = `T${next().slice(-5)}`;
 
 type Staff = Record<"admin" | "employee" | "accountant", APIRequestContext>;
@@ -95,7 +96,10 @@ test.beforeAll(async ({ browser }, info) => {
   }
   const desk = (await get("admin", "/ferries/desk")) as unknown as { vessels: Row[]; operators: Row[] };
   const vessel = desk.vessels.find((v) => v.key === "DALILA")!;
-  const { sailing } = (await post("admin", "/ferries/desk/sailings", { vesselId: vessel.id, operatorId: desk.operators[0].id, direction: "SUAKIN_JEDDAH", date: inDays(sailDay), arriveBy: "14:00", departureTime: "18:00" })) as unknown as { sailing: Row };
+  const sail = () => staff.admin.post(url("/ferries/desk/sailings"), { data: { vesselId: vessel.id, operatorId: desk.operators[0].id, direction: "SUAKIN_JEDDAH", date: inDays(sailDay), arriveBy: "14:00", departureTime: "18:00" } });
+  let sailed = await sail();
+  for (let i = 0; i < 20 && sailed.status() === 409; i += 1) { sailDay += 1; sailed = await sail(); }
+  const { sailing } = (await ok(sailed)) as unknown as { sailing: Row };
   undo.push(() => staff.admin.patch(url(`/ferries/desk/sailings/${sailing.id}`), { data: { active: false } }));
   const fare = await post("admin", "/ferries/desk/fares", { vesselId: vessel.id, direction: "SUAKIN_JEDDAH", classKey: "FIRST_BED", adult: "301", child: "201", infant: "51", currency: "SAR", validFrom: inDays(0) });
   undo.push(() => staff.admin.post(url(`/ferries/desk/fares/${(fare as { fare?: Row }).fare?.id || fare.id}/end`), { data: {} }));
