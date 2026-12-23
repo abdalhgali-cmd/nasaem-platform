@@ -79,6 +79,7 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
     const refused = [401, 403, 404, 410].includes(error?.status);
     bodyEl.innerHTML = `
       ${errorState(error.message, { title: "تعذر تحميل بيانات الدفع", onRetry: refused ? undefined : () => replace("requestPayment", params, { title: "الدفع" }) })}
+      <p class="field-hint">طلبك محفوظ برقم <code id="requestReference" dir="ltr">${esc(params.id)}</code> ولن يُرسل مرة أخرى.</p>
       <button type="button" class="secondary" id="paymentLaterBtn">متابعة بدون الدفع الآن</button>`;
     // Only a definitive refusal of the payment link drops the resume; offline,
     // rate-limited or a server error leave it for later.

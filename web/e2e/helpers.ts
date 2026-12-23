@@ -15,10 +15,15 @@ const BACKEND_DIR = path.resolve(__dirname, "../../backend");
 export function readTrackingLoginCode(phoneNormalized: string): string {
   const script = `
     import("./src/config/database.js").then(async ({ default: prisma }) => {
-      const row = await prisma.contactRequestLoginCode.findFirst({
-        where: { phone: ${JSON.stringify(phoneNormalized)}, consumedAt: null },
-        orderBy: { createdAt: "desc" },
-      });
+      // The page may still be sending the request that creates the code.
+      let row = null;
+      for (let i = 0; !row && i < 40; i += 1) {
+        if (i) await new Promise((done) => setTimeout(done, 250));
+        row = await prisma.contactRequestLoginCode.findFirst({
+          where: { phone: ${JSON.stringify(phoneNormalized)}, consumedAt: null },
+          orderBy: { createdAt: "desc" },
+        });
+      }
       if (!row) { console.error("no unconsumed login code found"); process.exit(1); }
       process.stdout.write(row.code);
       await prisma.$disconnect();
