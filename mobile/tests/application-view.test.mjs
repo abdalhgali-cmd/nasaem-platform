@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { flightReservationHtml, timeLeft, ferryTripHtml, ticketCaseFormHtml, ticketCasesHtml, withValue, applicationHtml, biometricFormHtml, familyVisitHtml, detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, summaryHtml } from "../www/js/application-view.js";
+import { flightReservationHtml, timeLeft, ferryTripHtml, ticketCaseFormHtml, ticketCasesHtml, withValue, applicationHtml, biometricFormHtml, familyVisitHtml, detailsOf, fieldHtml, fieldShown, filesWithoutTraveler, summaryHtml, fillFromPassport } from "../www/js/application-view.js";
 
 const esc = (value) => String(value ?? "").replace(/</g, "&lt;");
 const form = { fields: [{ key: "option", scope: "CASE" }, { key: "city", scope: "TRAVELER", shared: true }, { key: "relation", scope: "TRAVELER" }] };
@@ -90,7 +90,22 @@ test("a reservation: its deadline counts down and its reference is not called a 
   assert.match(expired, /flightRevalidateBtn/);
 });
 
+test("a booked flight is no longer one the agency will propose", () => {
+  const legs = [{ from: "PZU", to: "JED", date: "2027-01-02", offer: null }];
+  assert.match(flightReservationHtml({ ...reserved, legs, pnr: null }, esc), /تقترح الوكالة الرحلة/);
+  const booked = flightReservationHtml({ ...reserved, legs, state: "TICKETED" }, esc);
+  assert.match(booked, /حجزتها الوكالة/);
+  assert.doesNotMatch(booked, /تقترح الوكالة/);
+});
+
 test("a changed price shows both amounts", () => {
   const html = flightReservationHtml({ ...reserved, state: "RESERVED", previousPrice: { total: "90000", currency: "SDG" } }, esc);
   assert.match(html, /90,000 SDG.*100,000 SDG/s);
+});
+
+test("a passport reading fills only what is empty, and never the Arabic name", () => {
+  const read = { latinName: "AHMED ALI", passportNo: "P1", birthDate: "1990-01-01", nationality: "سوداني" };
+  const empty = () => ({ fullName: "", passportNo: "", birthDate: "", nationality: "" });
+  assert.deepEqual(fillFromPassport(empty(), read, { nationality: true }), { fullName: "AHMED ALI", passportNo: "P1", birthDate: "1990-01-01", nationality: "سوداني" });
+  assert.deepEqual(fillFromPassport({ ...empty(), passportNo: "X9" }, read, { arabicFourNames: true }), { fullName: "", passportNo: "X9", birthDate: "1990-01-01", nationality: "" });
 });

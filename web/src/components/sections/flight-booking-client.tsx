@@ -5,6 +5,8 @@ import * as React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { customerAuthHeaders } from "@/lib/customer-api";
+import { clearTypedDraft, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 
 type Flight = {
   id: string;
@@ -44,6 +46,16 @@ const emptyPassenger = (): Passenger => ({
   passportIssueCountry: "",
   passengerType: "ADULT",
 });
+const DRAFT = "flight-passengers";
+type Draft = { contact: { fullName: string; phone: string; email: string }; passengers: Passenger[] };
+/** The searched travelers, each taking back what was typed for the same age group. */
+function passengersFromDraft(counts: PassengerCounts, kept: Passenger[] = []) {
+  const left = [...kept];
+  return passengersFromCounts(counts).map((p) => {
+    const at = left.findIndex((k) => k.passengerType === p.passengerType);
+    return at < 0 ? p : { ...p, ...left.splice(at, 1)[0] };
+  });
+}
 function passengersFromCounts(counts: PassengerCounts) {
   return [
     ...Array.from({ length: counts.adults }, () => ({
@@ -71,15 +83,12 @@ function ageOnDate(birthDate: string, travelDate: string) {
 }
 
 export function FlightBookingClient({ flights, passengerCounts, travelDate, onClose }: { flights: Flight[]; passengerCounts: PassengerCounts; travelDate: string; onClose: () => void }) {
-  const [passengers, setPassengers] = React.useState<Passenger[]>(() => passengersFromCounts(passengerCounts));
-  const [contact, setContact] = React.useState({
-    fullName: "",
-    phone: "",
-    email: "",
-  });
+  const [passengers, setPassengers] = React.useState<Passenger[]>(() => passengersFromDraft(passengerCounts, readTypedDraft<Draft>(DRAFT)?.passengers));
+  const [contact, setContact] = React.useState(() => readTypedDraft<Draft>(DRAFT)?.contact ?? { fullName: "", phone: "", email: "" });
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState("");
   const [sent, setSent] = React.useState("");
+  React.useEffect(() => { if (!sent) saveTypedDraft(DRAFT, { contact, passengers }); }, [sent, contact, passengers]);
   // One key for this form: a retry after a lost response never books twice.
   const submissionKey = React.useRef("");
   // Indicative: each seated passenger (adult or child) at the shown price. An
@@ -110,7 +119,7 @@ export function FlightBookingClient({ flights, passengerCounts, travelDate, onCl
       const response = await fetch(`${API_URL}/contact-requests`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: customerAuthHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           name: contact.fullName, phone: contact.phone, ...(contact.email ? { email: contact.email } : {}), service: "تذاكر الطيران", serviceId: service.id, message: "طلب حجز طيران من الموقع", submissionKey: submissionKey.current,
           travelerCount: passengers.length,
@@ -120,6 +129,7 @@ export function FlightBookingClient({ flights, passengerCounts, travelDate, onCl
       });
       const payload = await response.json();
       if (!response.ok || !payload.success) throw new Error(payload.details?.errors?.map((e: { message: string }) => e.message).join(" ") || payload.message || "تعذر إنشاء طلب الحجز");
+      clearTypedDraft(DRAFT);
       setSent(payload.data.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "حدث خطأ");

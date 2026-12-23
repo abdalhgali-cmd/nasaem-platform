@@ -26,7 +26,7 @@ function refuse(code, message) {
   throw Object.assign(new Error(message), { code });
 }
 
-function requireQaEnvironment(env) {
+export function requireQaEnvironment(env) {
   // Same staging-only configuration as modules/staging-ops/staging-guard.js.
   // QA uses DEPLOYMENT_ENVIRONMENT=staging; NODE_ENV=production is normal.
   if (env.DEPLOYMENT_ENVIRONMENT !== "staging" || !/^(?:[0-9a-fA-F]{2}){32,}$/.test(env.ENVIRONMENT_ATTESTATION_KEY || "")) {

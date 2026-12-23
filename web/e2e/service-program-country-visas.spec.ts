@@ -98,7 +98,7 @@ test("Ethiopia in the app: no price yet, so it is sent for a quote and says so",
     await app.fill('[name="t0.v.arrivalAirport"]', "أديس أبابا (ADD)");
     await app.fill('[name="t0.v.travelDate"]', inDays(30));
     await expect(form.locator(".slot")).toHaveCount(4, { timeout: 15_000 });
-    await form.getByLabel("صورة الجواز").setInputFiles(image);
+    await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(image);
     await form.getByLabel("الصورة الشخصية").setInputFiles(image);
     await expect(form.locator(".slot-ok")).toHaveCount(2);
     await app.fill('[name="name"]', "TEST عميل إثيوبيا");

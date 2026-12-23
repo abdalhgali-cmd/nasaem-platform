@@ -472,5 +472,7 @@
   "GET /api/support-chat/conversations/:id/files/:messageId": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/request-expedite/settings": ["ADMIN", "SUPER_ADMIN"],
   "PUT /api/request-expedite/settings": ["ADMIN", "SUPER_ADMIN"],
-  "GET /api/operations-overview": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"]
+  "GET /api/operations-overview": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/application-forms/:itemId/passport": "PUBLIC",
+  "GET /api/qa/otp-inbox": ["ADMIN", "SUPER_ADMIN"]
 }

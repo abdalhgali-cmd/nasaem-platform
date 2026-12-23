@@ -2,11 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
+import { customerAuthHeaders } from "@/lib/customer-api";
 import { customerErrorMessage } from "@/lib/network-error";
+import { clearSubmissionKey, loadSubmissionKey, submissionFingerprint } from "@/lib/submission-key";
+import { clearTypedDraft, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 
 // A service's application, drawn from what the server describes
 // (backend application-forms/): fields, documents, price, target and
@@ -27,6 +30,8 @@ type Check = {
   extras: { key: string; label: string; amount: string; currency: string }[];
 };
 type Values = Record<string, string>;
+type Contact = { name: string; phone: string; email: string };
+type Draft = { caseValues: Values; travelers: Traveler[]; contact: Contact };
 type Traveler = { fullName: string; passportNo: string; birthDate: string; nationality: string; own: boolean; values: Values };
 
 const input = "mt-1 h-12 w-full rounded-xl border border-border bg-background px-4 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
@@ -75,6 +80,42 @@ function FieldInput({ field, value, onChange, id }: { field: FormField; value: s
   );
 }
 
+type PassportReading = { latinName: string | null; passportNo: string | null; birthDate: string | null; nationality: string | null; expiry: string | null; expired: boolean };
+
+// Reads the passport's data page (backend application-forms/passport-reader).
+// The picture is not stored by the reading; typing by hand always works.
+function PassportReader({ itemId, index, onRead }: { itemId: string; index: number; onRead: (file: File, read: PassportReading) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [note, setNote] = React.useState<{ ok: boolean; text: string } | null>(null);
+  async function read(file: File | undefined) {
+    if (!file) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      const body = new FormData();
+      body.set("image", file);
+      const res = await fetch(`${API_URL}/application-forms/${encodeURIComponent(itemId)}/passport`, { method: "POST", body });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.data) throw new Error(payload?.message || "لم نتمكن من قراءة الجواز. اكتب البيانات يدويًا.");
+      onRead(file, payload.data);
+      setNote({ ok: !payload.data.expired, text: payload.data.expired ? "قرأنا الجواز، لكنه منتهي الصلاحية. راجع البيانات، وقد تحتاج إلى تجديده." : "قرأنا الجواز. راجع البيانات قبل الإرسال." });
+    } catch (err) {
+      setNote({ ok: false, text: customerErrorMessage(err, "لم نتمكن من قراءة الجواز. اكتب البيانات يدويًا.") });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="sm:col-span-2" data-testid={`passport-reader-${index}`}>
+      <label className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-primary/30 px-3 text-sm font-bold text-primary focus-within:ring-2 focus-within:ring-primary hover:bg-primary/5 ${busy ? "pointer-events-none opacity-60" : ""}`}>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4" />}{busy ? "نقرأ الجواز…" : "املأ البيانات من صورة الجواز"}
+        <input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; void read(file); }} />
+      </label>
+      {note ? <p role="status" className={`mt-2 text-xs font-semibold ${note.ok ? "text-success" : "text-amber-700 dark:text-amber-400"}`}>{note.text}</p> : null}
+    </div>
+  );
+}
+
 export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTypeId: string | null; serviceId: string | null; serviceName: string }) {
   const itemId = visaTypeId || serviceId || "";
   const surface = `application:${itemId}`;
@@ -83,7 +124,9 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const [reload, setReload] = React.useState(0);
   const [caseValues, setCaseValues] = React.useState<Values>({});
   const [travelers, setTravelers] = React.useState<Traveler[]>([emptyTraveler()]);
-  const [contact, setContact] = React.useState({ name: "", phone: "", email: "" });
+  const [contact, setContact] = React.useState<Contact>({ name: "", phone: "", email: "" });
+  const [restored, setRestored] = React.useState(false);
+  const draftLoaded = React.useRef(false);
   const [files, setFiles] = React.useState<Record<string, File>>({});
   const [check, setCheck] = React.useState<Check | null>(null);
   const [checking, setChecking] = React.useState(false);
@@ -101,6 +144,27 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     // eslint-disable-next-line react-hooks/set-state-in-effect -- restoring browser-tab state once on mount.
     if (pending) setResult({ id: pending.requestId, access: pending.access, resumed: true });
   }, [surface]);
+
+  // What was typed before a reload or a dropped connection (never the files).
+  React.useEffect(() => {
+    const draft = readTypedDraft<Draft>(surface);
+    if (draft?.travelers?.length) {
+      /* eslint-disable react-hooks/set-state-in-effect -- restoring what this browser kept, once on mount. */
+      setCaseValues(draft.caseValues ?? {});
+      setTravelers(draft.travelers);
+      setContact(draft.contact ?? { name: "", phone: "", email: "" });
+      setRestored(true);
+      /* eslint-enable react-hooks/set-state-in-effect */
+    }
+    draftLoaded.current = false;
+  }, [surface]);
+  React.useEffect(() => {
+    // The first run sees the form as it was before the draft came back.
+    if (!draftLoaded.current) { draftLoaded.current = true; return; }
+    if (result) return;
+    const timer = window.setTimeout(() => saveTypedDraft(surface, { caseValues, travelers, contact }), 300);
+    return () => window.clearTimeout(timer);
+  }, [surface, result, caseValues, travelers, contact]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -167,6 +231,17 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const who = (index: number) => `المسافر ${index + 1}${travelers[index]?.fullName.trim() ? ` (${travelers[index].fullName.trim()})` : ""}`;
   const setTraveler = (index: number, patch: Partial<Traveler>) => setTravelers((list) => list.map((t, i) => (i === index ? { ...t, ...patch } : t)));
 
+  function startOver() {
+    clearTypedDraft(surface);
+    setCaseValues({});
+    setTravelers([emptyTraveler()]);
+    setContact({ name: "", phone: "", email: "" });
+    setFiles({});
+    setConfirmed("");
+    setProblems([]);
+    setRestored(false);
+  }
+
   function removeTraveler(index: number) {
     setTravelers((list) => list.filter((_, i) => i !== index));
     // Each file stays with its traveler.
@@ -187,6 +262,20 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     setFiles((current) => ({ ...current, [slotKey(slot)]: file }));
   }
 
+  // What the passport says fills only what is still empty, for the customer to
+  // review; the same picture becomes the traveler's passport file.
+  function applyPassport(index: number, file: File, read: PassportReading) {
+    const traveler = travelers[index];
+    setTraveler(index, {
+      ...(!traveler.fullName.trim() && !form!.basics.arabicFourNames && read.latinName ? { fullName: read.latinName } : {}),
+      ...(!traveler.passportNo.trim() && read.passportNo ? { passportNo: read.passportNo } : {}),
+      ...(!traveler.birthDate && read.birthDate ? { birthDate: read.birthDate } : {}),
+      ...(form!.basics.nationality && !traveler.nationality.trim() && read.nationality ? { nationality: read.nationality } : {}),
+    });
+    const slot = slots.find((s) => s.travelerIndex === index && /جواز/.test(requirementOf.get(s.requirementId)?.name || ""));
+    if (slot && !files[slotKey(slot)]) pickFile(slot, file);
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -203,7 +292,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     if (missing.length) return summaryRef.current?.scrollIntoView({ block: "center" });
     setBusy(true);
     try {
-      submissionKey.current ||= crypto.randomUUID();
+      // The same application after a reload keeps its key too.
+      submissionKey.current = loadSubmissionKey(`${surface}:key`, submissionFingerprint([contact.phone, itemId, JSON.stringify(people), JSON.stringify(details)]), () => crypto.randomUUID(), submissionKey.current);
       const chosen = slots.filter((s) => files[slotKey(s)]);
       const body = new FormData();
       const set = (key: string, value: string) => body.set(key, value);
@@ -223,7 +313,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       set("documentRequirementIds", JSON.stringify(chosen.map((s) => s.requirementId)));
       set("documentTravelerIndexes", JSON.stringify(chosen.map((s) => (s.travelerIndex === null ? "" : String(s.travelerIndex)))));
       for (const s of chosen) body.append("documents", files[slotKey(s)]);
-      const res = await fetch(`${API_URL}/contact-requests`, { method: "POST", credentials: "include", body });
+      const res = await fetch(`${API_URL}/contact-requests`, { method: "POST", credentials: "include", headers: customerAuthHeaders(), body });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.data?.id) {
         if (payload?.code === "PRICE_CHANGED" || payload?.code === "PRICING_MODE_CHANGED") { setConfirmed(""); setReload((n) => n + 1); }
@@ -233,6 +323,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       }
       const access = (payload.data.paymentAccess as PaymentAccess | undefined) ?? null;
       if (access) savePendingPayment(surface, { requestId: payload.data.id, access });
+      clearTypedDraft(surface);
+      clearSubmissionKey(`${surface}:key`);
       setResult({ id: payload.data.id, access });
     } catch (error) {
       setProblems([customerErrorMessage(error, "تعذّر إرسال الطلب. بياناتك باقية؛ أعد المحاولة ولن يتكرر الطلب.")]);
@@ -258,6 +350,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const caseSlots = slots.filter((s) => s.travelerIndex === null);
   return (
     <form onSubmit={submit} noValidate className="mx-auto grid max-w-3xl gap-6" data-testid="application-form" data-kind={form.kind}>
+      {restored ? <p className="flex flex-wrap items-center gap-2 rounded-2xl border border-border p-3 text-sm" role="status" data-testid="application-draft">استعدنا ما كتبته سابقًا. الملفات تُختار من جديد.<button type="button" className="min-h-10 font-bold text-primary underline" onClick={startOver}>ابدأ من جديد</button></p> : null}
       {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
 
       <section className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2">
@@ -270,6 +363,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
         return (
           <fieldset key={index} className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2" data-testid="application-traveler">
             <legend className="px-2 font-extrabold">المسافر {index + 1}</legend>
+            {form.basics.passportNo || !form.basics.arabicFourNames ? <PassportReader itemId={itemId} index={index} onRead={(file, read) => applyPassport(index, file, read)} /> : null}
             <label className="text-sm font-bold sm:col-span-2">{form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
             {form.basics.passportNo ? <label className="text-sm font-bold">رقم الجواز *<input dir="ltr" value={traveler.passportNo} onChange={(e) => setTraveler(index, { passportNo: e.target.value.toUpperCase() })} className={input} /></label> : null}
             {form.basics.birthDate ? <label className="text-sm font-bold">تاريخ الميلاد *<input type="date" max={todayText()} value={traveler.birthDate} onChange={(e) => setTraveler(index, { birthDate: e.target.value })} className={input} /></label> : null}

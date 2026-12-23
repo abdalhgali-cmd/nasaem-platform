@@ -2,6 +2,7 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { withSdg } from "./application-price-view.js";
+import { passportLimiter, readPassport } from "./passport-reader.js";
 import { checkApplication, describeForm, formChecklist, publicFormItem } from "./application-forms.service.js";
 
 // Public: what a service asks for, and a check of the answers so far (price,
@@ -23,6 +24,8 @@ router.get("/:itemId", limiter, async (req, res, next) => {
     next(error);
   }
 });
+
+router.post("/:itemId/passport", passportLimiter, readPassport);
 
 router.post("/:itemId/check", limiter, async (req, res, next) => {
   try {

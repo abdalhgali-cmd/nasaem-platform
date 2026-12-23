@@ -49,7 +49,7 @@ export function FlightCase({ caseId, onChanged }: { caseId: string; onChanged: (
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       <section className={card}>
         <h3 className="flex items-center gap-2 font-extrabold"><Plane className="size-4 text-[var(--nh-nile)]" aria-hidden="true" />{flight?.stateText}</h3>
-        {flight ? <FlightLegs legs={flight.legs} /> : null}
+        {flight ? <FlightLegs legs={flight.legs} booked={Boolean(flight.pnr)} /> : null}
         {flight?.pnr ? <p>PNR <bdi dir="ltr" className="font-mono font-bold">{flight.pnr}</bdi>{flight.deadline ? <> · المهلة <bdi dir="ltr">{new Date(flight.deadline).toLocaleString("en-GB", { timeZone: "Africa/Khartoum" })}</bdi> (الخرطوم)</> : null}</p> : null}
         {flight?.reviewReason ? <p className="font-bold text-[var(--nh-warning-ink)]">{flight.reviewReason}</p> : null}
         {flight?.indicative ? <p className="text-muted-foreground">السعر الذي رآه العميل: <bdi dir="ltr">{Number(flight.indicative.total).toLocaleString("en-US")} {flight.indicative.currency}</bdi></p> : null}

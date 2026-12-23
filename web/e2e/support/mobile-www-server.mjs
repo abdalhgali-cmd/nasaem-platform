@@ -6,7 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../mobile/www");
+// MOBILE_WWW_ROOT: the bundle taken out of a built APK (qa-acceptance).
+const root = process.env.MOBILE_WWW_ROOT || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../mobile/www");
 const apiBase = process.env.MOBILE_API_BASE || "http://localhost:5000/api";
 const port = Number(process.env.MOBILE_WWW_PORT || 8081);
 

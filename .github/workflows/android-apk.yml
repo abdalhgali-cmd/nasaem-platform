@@ -175,11 +175,62 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The built APK on a real Android system (emulator): the file viewer hands a
+  # PDF over through the provider, and the installed release app starts and
+  # shows content that only the QA backend can give. Cameras, fingerprints and
+  # a physical phone remain untested here. On request only: it needs the QA
+  # backend to be running the same version.
+  emulator-check:
+    needs: build-apk
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install and sync
+        working-directory: mobile
+        run: npm install --no-audit --no-fund && npx cap sync android && base64 -d android-debug.keystore.b64 > android/debug.keystore
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nasaem-AlHaramain-release-apk
+          path: apk
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Instrumented test, then the release APK against QA
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash mobile/scripts/emulator-check.sh "$(find "$GITHUB_WORKSPACE/apk" -name '*.apk' | head -1)"
+      - name: Keep the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screens
+          path: emulator-screens
+          if-no-files-found: ignore
+          retention-days: 30
+
   # Testers on phones cannot install a GitHub artifact (login, ZIP, 30-day
   # expiry). On request only, the same verified APK is published as a QA
   # pre-release: a direct .apk link, clearly marked QA, never "latest".
   publish-qa-link:
-    needs: build-apk
+    needs: [build-apk, emulator-check]
     if: github.event_name == 'workflow_dispatch' && inputs.publish_qa_link
     runs-on: ubuntu-latest
     permissions:

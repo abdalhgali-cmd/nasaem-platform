@@ -841,6 +841,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
 
   // Opened from a notification: that request, scrolled to the file it asks for.
   const [focusRow, setFocusRow] = React.useState<string | null>(null);
+  const listed = Boolean(requests);
   React.useEffect(() => {
     if (!focus) return;
     setFocusRow(focus.requirementId ? rowKey(focus.requirementId, focus.travelerId) : focus.correction ? FIRST_TO_FIX : null);
@@ -848,7 +849,9 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one open per notification tap (focus.key)
   }, [focus?.key]);
   React.useEffect(() => {
-    if (!focusRow || !detail) return;
+    // The rows are on the page only once the list has loaded too, and it may
+    // answer after the request itself.
+    if (!focusRow || !detail || !listed) return;
     if (focusRow === FIRST_TO_FIX) {
       const items = (detail.checklist ?? []).filter((item) => item.kind === "DOCUMENT");
       const first = items.find((item) => item.state === "REJECTED") || items.find((item) => item.required && item.state === "MISSING");
@@ -859,7 +862,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
     if (!row) return;
     row.scrollIntoView({ behavior: "smooth", block: "center" });
     (row.querySelector<HTMLInputElement>('input[type="file"]') || row).focus({ preventScroll: true });
-  }, [focusRow, detail]);
+  }, [focusRow, detail, listed]);
 
   // A checklist row is replaced on its own requirement and pilgrim: the
   // server supersedes only that rejected file; siblings, the receipt and the

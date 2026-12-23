@@ -34,8 +34,8 @@ function useCountdown(deadline: string | null) {
   return { over: left === 0, days: Math.floor(left / 86_400_000), text: `${two(Math.floor(left / 3_600_000) % 24)}:${two(Math.floor(left / 60_000) % 60)}:${two(Math.floor(left / 1000) % 60)}` };
 }
 
-export function FlightLegs({ legs }: { legs: FlightLeg[] }) {
-  return <ul className="mt-2 grid gap-1 text-xs">{legs.map((leg, i) => <li key={i}><b><bdi dir="ltr">{leg.from} → {leg.to}</bdi></b> · <bdi dir="ltr">{leg.date}</bdi>{leg.offer ? ` · ${leg.offer.airline}${leg.offer.flightNumber ? ` ${leg.offer.flightNumber}` : ""}${leg.offer.departTime ? ` · ${leg.offer.departTime}` : " · الوقت يُؤكَّد مع الحجز"}${leg.offer.baggage ? ` · الأمتعة ${leg.offer.baggage}` : ""}` : " · تقترح الوكالة الرحلة"}</li>)}</ul>;
+export function FlightLegs({ legs, booked = false }: { legs: FlightLeg[]; booked?: boolean }) {
+  return <ul className="mt-2 grid gap-1 text-xs">{legs.map((leg, i) => <li key={i}><b><bdi dir="ltr">{leg.from} → {leg.to}</bdi></b> · <bdi dir="ltr">{leg.date}</bdi>{leg.offer ? ` · ${leg.offer.airline}${leg.offer.flightNumber ? ` ${leg.offer.flightNumber}` : ""}${leg.offer.departTime ? ` · ${leg.offer.departTime}` : " · الوقت يُؤكَّد مع الحجز"}${leg.offer.baggage ? ` · الأمتعة ${leg.offer.baggage}` : ""}` : booked ? " · حجزتها الوكالة" : " · تقترح الوكالة الرحلة"}</li>)}</ul>;
 }
 
 export function FlightReservationCard({ requestId, flight, onActionComplete }: { requestId: string; flight: FlightReservation; onActionComplete: () => Promise<void> }) {
@@ -65,7 +65,7 @@ export function FlightReservationCard({ requestId, flight, onActionComplete }: {
   return (
     <section className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm min-[400px]:p-4" data-testid="flight-reservation" data-state={flight.state} aria-label="حجز الطيران">
       <h4 className="flex items-center gap-2 font-bold"><Plane className="size-4 text-primary" />{flight.stateText}</h4>
-      <FlightLegs legs={flight.legs} />
+      <FlightLegs legs={flight.legs} booked={Boolean(flight.pnr)} />
       {flight.pnr ? <p className="mt-2 text-xs">مرجع الحجز (PNR): <bdi dir="ltr" className="font-mono font-bold">{flight.pnr}</bdi>{flight.state === "TICKETED" ? "" : " — ليس تذكرة بعد."}</p> : null}
       {flight.previousPrice && flight.price ? <p className="mt-2 rounded-lg bg-amber-500/10 p-2 text-xs" data-testid="flight-price-change">تغيّر السعر عند الحجز: كان <bdi dir="ltr" className="line-through">{amount(flight.previousPrice)}</bdi> وأصبح <bdi dir="ltr" className="font-bold">{amount(flight.price)}</bdi>. وافق عليه أولًا ليُفتح الدفع.</p>
         : flight.price ? <p className="mt-2 text-xs">السعر المؤكد: <bdi dir="ltr" className="font-bold">{amount(flight.price)}</bdi></p>

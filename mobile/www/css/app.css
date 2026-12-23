@@ -156,8 +156,10 @@ button, input, select, textarea { font-family: inherit; font-size: 16px; }
   padding: 7px 10px calc(7px + var(--safe-top));
   transform: translateY(-110%);
   transition: transform .25s ease;
+  /* Off-screen is not enough: a screen reader would still announce it. */
+  visibility: hidden;
 }
-.offline-banner.show { transform: translateY(0); }
+.offline-banner.show { transform: translateY(0); visibility: visible; }
 
 /* Toast */
 .toast {

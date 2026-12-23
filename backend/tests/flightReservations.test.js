@@ -93,6 +93,26 @@ describe("search", () => {
   });
 });
 
+describe("kinds of trip", () => {
+  test("a round trip is one request with both legs and one total; a connecting flight shows its stop", async () => {
+    const go = await flight(day(62));
+    const back = await flight(day(66), { originCode: "JED", originName: "جدة", destinationCode: "PZU", destinationName: "بورتسودان", price: 80000 });
+    const legs = [leg(day(62), go), leg(day(66), back, "JED", "PZU")];
+    const ok = await check(legs, [person()]);
+    assert.deepEqual([ok.errors.length, ok.summary.at(-1).value], [0, "180,000 SDG"]);
+    const view = await (await book(legs)).view();
+    assert.deepEqual(view.flight.legs.map((l) => `${l.from}-${l.to}`), ["PZU-JED", "JED-PZU"]);
+    await prisma.supplierFare.create({ data: { quoteKey: "TEST-FLT|CONNECT", source: "BADR", account: "TEST-FLT", airlineCode: "J4", origin: "PZU", destination: "AUH", departDate: new Date(`${day(31)}T00:00:00Z`), flightNumber: "J4 901", passengerType: "ADULT", totalAmount: 300000, currency: "SDG", observedAt: new Date(), stops: 1, connectionMinutes: 95 } });
+    await prisma.botMarginRule.create({ data: { service: "FLIGHT", origin: "PZU", destination: "AUH", marginPercent: 0, minMarginSdg: 0, roundToSdg: 1000 } });
+    try {
+      const [offer] = (await request(app).get(`/api/flights/booking/offers?from=PZU&to=AUH&date=${day(31)}`)).body.data.offers;
+      assert.deepEqual([offer.stops, offer.connectionMinutes], [1, 95]);
+    } finally {
+      await prisma.botMarginRule.deleteMany({ where: { origin: "PZU", destination: "AUH" } });
+    }
+  });
+});
+
 describe("passengers", () => {
   test("ages are taken on the day of the flight; an infant needs an adult; no passport twice", async () => {
     const offer = await flight(day(60));
@@ -191,6 +211,32 @@ describe("the preliminary reservation", () => {
 });
 
 describe("tickets", () => {
+  test("a no-show with the airline's fee, then the airline cancels: amounts recorded by staff, agreed to, each refunded once", async () => {
+    const trip = await book([leg(day(58), await flight(day(58)))], [person(), person()]);
+    await trip.staff("reserve", reserve({ total: "200000" }));
+    await trip.declare();
+    await accountant.post(`/api/contact-requests/${trip.id}/confirm-payment`).send({ reason: "مطابقة تجريبية مع الكشف" });
+    await employee.post(`/api/contact-requests/${trip.id}/start-execution`).send({});
+    const [absent, other] = (await trip.view()).travelers.map((t) => t.id);
+    for (const travelerId of [absent, other]) assert.equal((await employee.post(`/api/contact-requests/${trip.id}/flight/ticket`).field("travelerId", travelerId).field("ticketNumber", `907${String(Date.now()).slice(-7)}${String((serial += 1)).padStart(3, "0")}`).attach("file", PDF(), { filename: "t.pdf", contentType: "application/pdf" })).status, 201);
+    const cases = `/api/contact-requests/${trip.id}/ticket-cases`;
+    const close = async (travelerId, reason, quote, refund) => {
+      const { id } = (await employee.post(cases).send({ kind: "CANCEL", travelerIds: [travelerId], reason })).body.data;
+      assert.equal((await employee.post(`${cases}/${id}/quote`).send({ base: "100000", ...quote })).status, 200);
+      const agreed = await trip.tracking.post(`/api/tracking/requests/${trip.id}/ticket-cases/${id}/answer`).send({ accept: true, acceptedTotal: "0", acceptedRefund: refund, acceptedCurrency: "SDG", bank: { beneficiary: "TEST مستفيد", bankName: "TEST بنك", accountNumber: "1234567890" } });
+      assert.equal(agreed.body.data?.status, "READY", JSON.stringify(agreed.body));
+      assert.equal((await employee.post(`${cases}/${id}/complete`).send({ supplierReference: "TEST-REF" })).body.data.status, "REFUND_DUE");
+      const pay = () => accountant.post(`${cases}/${id}/refund`).attach("file", PDF(), { filename: "transfer.pdf", contentType: "application/pdf" });
+      assert.equal((await pay()).status, 200);
+      assert.equal((await pay()).status, 409);
+    };
+    await close(absent, "عدم حضور الراكب", { lines: [{ label: "رسوم عدم الحضور لدى الشركة", amount: "70000" }], conditions: "شروط الشركة لعدم الحضور" }, "30000");
+    await close(other, "ألغت شركة الطيران الرحلة", { conditions: "إلغاء من الشركة: يُعاد المبلغ كاملًا" }, "100000");
+    const refunds = await prisma.contactRequestRefund.findMany({ where: { contactRequestId: trip.id } });
+    assert.deepEqual(refunds.map((r) => Number(r.amount)).sort((a, b) => a - b), [30000, 100000]);
+    assert.equal((await trip.view()).outcome, "CANCELLED");
+  });
+
   test("a reference is not a ticket: each passenger's own number and file, then a change or cancellation", async () => {
     const trip = await book([leg(day(57), await flight(day(57)))], [person(), person()]);
     await trip.staff("reserve", reserve({ total: "200000" }));

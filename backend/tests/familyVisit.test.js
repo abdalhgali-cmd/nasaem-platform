@@ -176,6 +176,19 @@ describe("biometric appointment", () => {
     assert.equal(appointment.reference, undefined, "the external reference is internal");
   });
 
+  test("another center: only administrators add it; the form offers it and an appointment can be asked for there", async () => {
+    const { settings } = (await admin.get("/api/family-visit/centers")).body.data;
+    const second = { ...settings.centers[0], id: "test-second", name: "TEST مركز ثانٍ", city: "TEST مدينة" };
+    assert.equal((await employee.put("/api/family-visit/centers").send({ ...settings, centers: [...settings.centers, second] })).status, 403);
+    assert.equal((await admin.put("/api/family-visit/centers").send({ ...settings, centers: [...settings.centers, second] })).status, 200);
+    try {
+      const c = await paidCase();
+      assert.equal((await c.act("appointment", { centerId: "test-second", preferredDate: workday(10) })).status, 201);
+      assert.ok(JSON.stringify((await c.view()).appointment).includes("TEST مركز ثانٍ"));
+    } finally {
+      assert.equal((await admin.put("/api/family-visit/centers").send(settings)).status, 200);
+    }
+  });
   test("an alternative date waits for the customer; accepting it does not book by itself", async () => {
     const c = await paidCase();
     await c.act("appointment", { centerId: "port-sudan", preferredDate: workday(10) });

@@ -128,7 +128,7 @@ Migration: `20261222200000_egypt_approval_valid_until`. الاختبارات: `e
 | S08-04 | قراءة مجدولة بطابور دائم، وتكرار أعلى للقريب والمطلوب، وإيقاف مؤقت للمصدر المتعثر | TESTED (ببديل اختبار) | `flight-sync.js`، `/admin/flight-sources` | لا مصدر متصل اليوم |
 | S08-05 | بحث من المخزّن، وتقويم، وأقرب الأيام | TESTED | `flight-offers.js` | التفصيل غير المعروف يبقى فارغاً |
 | S08-06 | الفئات العمرية يوم السفر، ورضيع لكل بالغ، ومنع تكرار المسافر | TESTED | `flight-reservations.service.js` | — |
-| S08-07 | القراءة الذكية للجواز في نموذج الطيران | PARTIAL | `passport-ocr/` | موجودة في العمرة ومصر، وغير مضافة لهذا النموذج |
+| S08-07 | القراءة الذكية للجواز في نماذج الخدمات | TESTED | `application-forms/passport-reader.js` | تأشيرات الدول الثلاث والزيارة والعبّارات في الموقع والتطبيق، والطيران في التطبيق. نموذج الطيران في الموقع يُكتب يدوياً. تملأ الفارغ فقط، والصورة لا تُخزَّن |
 | S08-08 | الدفع مغلق حتى تأكيد الحجز والسعر والمقاعد | TESTED | `flight-policy.js` | لكل طلبات الطيران، من أي شاشة |
 | S08-09 | منع الحجز المكرر، ومطابقة الإجابة المفقودة قبل أي محاولة | TESTED (ببديل اختبار) | نفسها | المجهول يذهب لموظف |
 | S08-10 | تغيّر السعر أو نفاد المقاعد قبل الدفع، والتعارض بعده | TESTED | نفسها | بعد الدفع: تصعيد فقط |
@@ -156,3 +156,14 @@ Migration: `20261223120000_service_operations`. الاختبارات: `serviceOp
 | DASH-01 | متابعة الطلبات: جديدة ومتأخرة وتسريع وانتظار العميل والدفع والحجز والإصدار ومهل الطيران، مع البحث والفلاتر | TESTED | `operations-overview/`، `workboard.tsx` | `/api/operations-overview` | — |
 | NTF-01 | إشعار واحد للرد حتى يُقرأ، ويفتح المحادثة نفسها | TESTED | `support-chat.service.js`، `notification-core.js` | — | الإشعارات الفورية (Push) غير مربوطة |
 
+## القبول (PR 10)
+
+بلا migration. الاختبارات: `acceptanceScenarios`، `branches`، `service-program-passport`، `service-program-drafts`، `service-program-three-countries`. كل سيناريو إلزامي مقابل اختباره في `SCENARIOS.md`.
+
+| المعرّف | المتطلب | الحالة | أين | ملاحظة |
+|---|---|---|---|---|
+| UX-01 | حفظ ما كُتب في نماذج الخدمات بعد إعادة التحميل أو إغلاق التطبيق | TESTED | `typed-draft.ts`، `application-form.js`، `flight-booking-client.tsx` | 14 يوماً على الجهاز نفسه، والملفات لا تُحفظ |
+| DASH-02 | إدارة الفروع | TESTED | `branches/`، `branches-manager.tsx` في `/admin/users` | الإضافة والإيقاف كانا موجودين؛ أُضيف التعديل والأعداد. وكانت الواجهة تعرض فروع كل الوكالات؛ عُزلت. ربط موظف موجود بفرع غير متاح من الشاشة |
+| QA-01 | قناة رموز التحقق لأرقام الاختبار على QA وحدها | TESTED على QA | `backend/src/modules/qa-otp/`، `/admin/qa-otp` | `GET /api/qa/otp-inbox` للمدير. الاختبار: `qaOtpInbox`. لا تعمل خارج `staging` |
+| QA-02 | الرحلات الثماني على QA في الموقع وواجهة التطبيق | TESTED على QA | `web/qa-acceptance/` | `QA_REPORT.md` |
+| QA-03 | فتح الملفات في عارض الهاتف | TESTED على محاكي | `FileViewerPlugin.java`، `open-file.js` | الهاتف الفعلي لم يُختبر (B-08) |
