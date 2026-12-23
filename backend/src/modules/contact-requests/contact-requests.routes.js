@@ -127,9 +127,11 @@ router.post("/", publicContactLimiter, attachOptionalCustomer, handleIntakeDocum
 // The payment step right after submission (request-scoped token from the
 // creation response, header X-Payment-Access): amount, the agency's account
 // in that currency, and the transfer receipt. See payment-access.service.js.
+// Twelve calls per submission allowed: 60 per client per 15 minutes in
+// production; only test/development may raise it (public-contact-limit.js).
 const paymentAccessLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 60,
+  limit: 12 * resolvePublicContactLimit(),
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many requests. Please try again later." },
