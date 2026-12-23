@@ -104,12 +104,17 @@ test.beforeAll(async ({ browser }, info) => {
   const fare = await post("admin", "/ferries/desk/fares", { vesselId: vessel.id, direction: "SUAKIN_JEDDAH", classKey: "FIRST_BED", adult: "301", child: "201", infant: "51", currency: "SAR", validFrom: inDays(0) });
   undo.push(() => staff.admin.post(url(`/ferries/desk/fares/${(fare as { fare?: Row }).fare?.id || fare.id}/end`), { data: {} }));
   const flight = await post("admin", "/flights", { airline: "TARCO", flightNumber, originCode: "PZU", originName: "بورتسودان", destinationCode: "JED", destinationName: "جدة", departureAt: `${inDays(sailDay)}T08:00:00.000Z`, arrivalAt: `${inDays(sailDay)}T10:00:00.000Z`, price: 100000, currency: "SDG", seatsAvailable: 9 });
-  undo.push(() => staff.admin.delete(url(`/flights/${flight.id}`)));
+  undo.push(() => staff.admin.patch(url(`/flights/${flight.id}`), { data: { active: false } }));
   customer = await newCustomer(browser);
 });
 test.afterAll(async () => {
-  for (const restore of undo.reverse()) await restore().catch(() => undefined);
+  const left: string[] = [];
+  for (const restore of undo.reverse()) {
+    const done = await restore().catch((error: Error) => error) as { ok?(): boolean; url?(): string; status?(): number; message?: string };
+    if (!done.ok?.()) left.push(done.url ? `${done.status?.()} ${done.url()}` : String(done.message));
+  }
   await customer?.context().close();
+  expect(left, "every fixture is closed again").toEqual([]);
 });
 
 // QA keeps production's limit on new requests from one address. The run

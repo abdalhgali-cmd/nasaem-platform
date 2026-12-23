@@ -18,14 +18,14 @@ SHA-256 للتطبيق: `5411828331d92886a4d4f55fcd7169cd1f080321707e2fc52361826
 
 | الخدمة | الموقع | التطبيق |
 |---|---|---|
-| العمرة | ناجحة `cmxzva5230094pb2a3ivjd8jh` | قيد التنفيذ |
-| الموافقة الأمنية لمصر | ناجحة `cmxzvar6v00c1pb2a4s1aiu1x` | قيد التنفيذ |
+| العمرة | ناجحة `cmxzva5230094pb2a3ivjd8jh` | ناجحة `cmxzx8b4701hppb2asz9uin7v` |
+| الموافقة الأمنية لمصر | ناجحة `cmxzvar6v00c1pb2a4s1aiu1x` | ناجحة `cmxzx8srw01k2pb2ayrvszzz8` |
 | تأشيرة إثيوبيا | ناجحة `cmxzvbojg00e8pb2axwmtaihh` | ناجحة `cmxzwnm5n0135pb2a36ey9k4b` |
 | تأشيرة أوغندا | ناجحة `cmxzvbw3z00gvpb2a4gpz23xr` | ناجحة `cmxzwo506015vpb2as76gwiru` |
 | تأشيرة جنوب السودان | ناجحة `cmxzvtndk00jipb2a5ecwk6vm` | ناجحة `cmxzworph018epb2aspmcd8j7` |
 | الزيارة العائلية | لم تكتمل: تُعاد بعد نشر الإصلاح | ناجحة `cmxzwp9be01axpb2aotjhi5qx` |
-| العبّارات | ناجحة `cmxzwguwo00qqpb2adjk8i47l` | قيد التنفيذ |
-| الطيران | ناجحة `cmxzwhgio00stpb2aefl88pl9` | قيد التنفيذ |
+| العبّارات | ناجحة `cmxzwguwo00qqpb2adjk8i47l` | ناجحة `cmxzx75c801dopb2aosdax22q` |
+| الطيران | ناجحة `cmxzwhgio00stpb2aefl88pl9` | ناجحة `cmxzx7tfz01fhpb2az74fedsa` |
 | عرض بعد المراجعة | ناجحة `cmxzwibtq00vgpb2ac484sv9b` | — |
 
 - **التطبيق** هنا هو الواجهة المستخرجة من ملف APK نفسه، تعمل في متصفح بحجم هاتف وتتصل بخادم QA. لم تُكمَل الرحلات باللمس على هاتف.
