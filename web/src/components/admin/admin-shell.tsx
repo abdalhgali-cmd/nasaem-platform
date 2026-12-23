@@ -54,6 +54,9 @@ export type AdminUser = {
   fullName: string;
   email?: string | null;
   role: "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE" | "ACCOUNTANT" | "CONTENT_MANAGER";
+  // An employee given the independent financial authorization also has the
+  // accountant's pages (the API decides the same way: requireRole).
+  financeAccess?: boolean;
 };
 
 type Role = AdminUser["role"];
@@ -83,6 +86,8 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     { href: "/admin/umrah", label: "طلبات العمرة", icon: Moon, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     // The per-case workspace, for the roles that actually work cases.
     { href: "/admin/cases", label: "مساحة عمل الحالات", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/workboard", label: "متابعة الطلبات", icon: Gauge, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/support", label: "محادثات العملاء", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     { href: "/admin/notifications", label: "الإشعارات", icon: Bell },
     // «نسيم» WhatsApp assistant; same roles as /api/whatsapp-bot/admin (costs, margins and the simulator are managers only).
     { href: "/admin/whatsapp", label: "واتساب — نسيم", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
@@ -219,7 +224,7 @@ export function AdminShell({ children, title, description }: { children: React.R
 
   const visibleGroups = navigationGroups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.roles || !user || item.roles.includes(user.role)),
+    items: group.items.filter((item) => !item.roles || !user || item.roles.includes(user.role) || (user.role === "EMPLOYEE" && user.financeAccess && item.roles.includes("ACCOUNTANT"))),
   })).filter((group) => group.items.length > 0);
 
   // The most specific matching item is the active one (/admin/umrah/groups

@@ -40,6 +40,7 @@ export function setOnReplayOnboarding(callback) {
 function publicMenu() {
   return `
     <div class="account-menu">
+      <button class="account-menu-item" id="supportBtn">${icon("chat", { size: 18 })}<span>محادثة مع الوكالة</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="trackGuestBtn">${icon("requests", { size: 18 })}<span>تتبع طلب برقم الهاتف</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="aboutBtn">${icon("info", { size: 18 })}<span>من نحن وتواصل معنا</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="replayOnboardingBtn">${icon("plane", { size: 18 })}<span>عرض الجولة التعريفية</span>${icon("chevron-start", { size: 16 })}</button>
@@ -49,6 +50,7 @@ function publicMenu() {
 
 function wirePublicMenu(bodyEl) {
   bodyEl.querySelector("#trackGuestBtn")?.addEventListener("click", () => goToTab("requests", "requests", { title: "طلباتي" }));
+  bodyEl.querySelector("#supportBtn")?.addEventListener("click", () => go("support", {}, { title: "محادثاتي مع الوكالة", tab: "account" }));
   bodyEl.querySelector("#aboutBtn")?.addEventListener("click", () => go("about", {}, { title: "من نحن", tab: "account" }));
   bodyEl.querySelector("#replayOnboardingBtn")?.addEventListener("click", () => onReplayOnboarding());
   bodyEl.querySelectorAll("[data-legal]").forEach((btn) =>

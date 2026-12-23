@@ -294,6 +294,9 @@ jobs:
       CORS_ORIGIN: http://localhost:3000/,http://localhost:8081
       SEED_ADMIN_PASSWORD: CiTest@12345
       API_RATE_LIMIT: 2000
+      # Every browser test signs in as the one seeded administrator, so the
+      # whole suite shares one session budget. Production keeps the default.
+      API_SESSION_RATE_LIMIT: 8000
       PUBLIC_CONTACT_RATE_LIMIT: 80
       TRACKING_CODE_RATE_LIMIT: 30
       # Production accepts new applications only for Umrah + Egypt (backend

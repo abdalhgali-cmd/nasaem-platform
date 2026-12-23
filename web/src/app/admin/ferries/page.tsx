@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function FerryDeskPage() {
-  return <AdminShell><FerryDesk /></AdminShell>;
+  return <AdminShell><div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10"><FerryDesk /></div></AdminShell>;
 }

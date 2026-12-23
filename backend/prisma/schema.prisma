@@ -410,6 +410,13 @@ model User {
   // Bumped when the account is deactivated or its password changes; staff
   // tokens carry it as `sv` and stop working once it moves on.
   sessionVersion Int        @default(0)
+  // Independent financial authorization of an EMPLOYEE (super admin only,
+  // audited): the finance routes open to them as they do to an accountant.
+  financeAccess  Boolean    @default(false)
+  // Weekly working hours for assignment (staff-departments/work-schedule.js):
+  // { "0": [{ "from": "09:00", "to": "17:00" }], … } Khartoum time, 0 = Sunday.
+  // Null: no hours recorded, never "off duty".
+  workSchedule   Json?
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
@@ -1645,6 +1652,8 @@ model ContactRequest {
   // Staff priority (LOW | NORMAL | HIGH | URGENT), set by staff with dueAt
   // (case-priority PATCH); orders the work queues, never shown to customers.
   priority               String                      @default("NORMAL")
+  // Waiting for an available employee of its department (auto-assign.js).
+  assignmentQueuedAt     DateTime?
   // Egypt security approval. The canonical travel (entry) date: one typed,
   // indexed date that schedules the staff reminders and the travel queue
   // (intakeData.egyptTravel.entryDate is kept equal for older clients).
@@ -1695,6 +1704,8 @@ model ContactRequest {
   ferrySchedule          FerrySchedule?              @relation(fields: [ferryScheduleId], references: [id], onDelete: SetNull)
   // The airline reservation behind a flight request (flight-reservations/).
   flightReservation      FlightReservation?
+  expedites              RequestExpedite[]
+  supportConversations   SupportConversation[]
   // Umrah packages: the group this request's pilgrims travel with.
   umrahGroupId           String?
   umrahGroup             UmrahGroup?                 @relation(fields: [umrahGroupId], references: [id], onDelete: SetNull)
@@ -2570,14 +2581,17 @@ model UmrahTravelPlan {
 // the department only decides which new requests may be auto-assigned to
 // which employees. autoAssign is off until a manager turns it on.
 model StaffDepartment {
-  id             String   @id @default(cuid())
-  organizationId String
-  key            String
-  name           String
-  autoAssign     Boolean  @default(false)
-  active         Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id                String   @id @default(cuid())
+  organizationId    String
+  key               String
+  name              String
+  autoAssign        Boolean  @default(false)
+  active            Boolean  @default(true)
+  // On: an EMPLOYEE changes this department's requests only as a member or as
+  // the assignee. Off (default): any employee, as before.
+  restrictToMembers Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   members      StaffDepartmentMember[]
@@ -2590,6 +2604,8 @@ model StaffDepartmentMember {
   departmentId   String
   userId         String
   available      Boolean   @default(true)
+  // Automatic assignment stops at this many open requests; null = no limit.
+  maxOpenCases   Int?
   lastAssignedAt DateTime?
   createdAt      DateTime  @default(now())
 
@@ -2819,4 +2835,91 @@ model UmrahGroupSupplier {
   group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
 
   @@index([groupId])
+}
+
+// «تسريع الطلب»: the customer asked, free of charge, for attention at one
+// stage of the request (request-expedite). One per stage. Never the paid
+// Egypt emergency or Uganda express, and never a promised time.
+model RequestExpedite {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  organizationId   String
+  stage            String
+  status           String    @default("OPEN")
+  note             String?
+  previousPriority String
+  requestedAt      DateTime  @default(now())
+  handledAt        DateTime?
+  handledByUserId  String?
+  handledNote      String?
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([contactRequestId, stage])
+  @@index([organizationId, status, requestedAt])
+}
+
+// Support conversation inside the app and the website (support-chat). Owned by
+// an account (customerId) or a verified phone (phoneNormalized), about one
+// request or general. Never merged with the WhatsApp conversations.
+model SupportConversation {
+  id               String    @id @default(cuid())
+  organizationId   String
+  customerId       String?
+  phoneNormalized  String?
+  customerName     String?
+  contactRequestId String?
+  departmentKey    String    @default("SUPPORT")
+  status           String    @default("OPEN")
+  // BOT: the assistant answers. HUMAN: a person does; the assistant is silent.
+  mode             String    @default("BOT")
+  assignedUserId   String?
+  handoffReason    String?
+  needsAttention   Boolean   @default(false)
+  // What the assistant understood so far (never returned to the customer).
+  slots            Json?
+  customerReadAt   DateTime?
+  staffReadAt      DateTime?
+  lastMessageAt    DateTime  @default(now())
+  rating           Int?
+  ratingComment    String?
+  ratedUserId      String?
+  ratedAt          DateTime?
+  closedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest?  @relation(fields: [contactRequestId], references: [id], onDelete: SetNull)
+  messages       SupportMessage[]
+
+  @@index([customerId, lastMessageAt])
+  @@index([phoneNormalized, lastMessageAt])
+  @@index([organizationId, status, departmentKey, lastMessageAt])
+  @@index([assignedUserId, status])
+  @@index([contactRequestId])
+}
+
+// author: CUSTOMER | STAFF | BOT | SYSTEM. kind: TEXT | VOICE | FILE | NOTE (a
+// NOTE is internal and never leaves the staff screens). clientKey makes a
+// message re-sent after a lost connection the same message.
+model SupportMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  author         String
+  staffUserId    String?
+  kind           String   @default("TEXT")
+  body           String?
+  transcript     String?
+  filePath       String?
+  fileName       String?
+  mimeType       String?
+  sizeBytes      Int?
+  clientKey      String?
+  meta           Json?
+  createdAt      DateTime @default(now())
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, clientKey])
+  @@index([conversationId, createdAt])
 }

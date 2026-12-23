@@ -1,5 +1,5 @@
 import { createUserSchema, updateUserRoleSchema, updateUserStatusSchema } from "./users.validators.js";
-import { changeUserRole, changeUserStatus, createUser, getUserById, listUsers } from "./users.service.js";
+import { changeFinanceAccess, changeUserRole, changeUserStatus, createUser, getUserById, listUsers } from "./users.service.js";
 import { logActivity } from "../../utils/activityLog.js";
 
 export async function getUsers(req, res, next) {
@@ -148,6 +148,18 @@ export async function updateStatus(req, res, next) {
       message: "User status updated successfully",
       data: result.user,
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateFinanceAccess(req, res, next) {
+  try {
+    if (typeof req.body?.financeAccess !== "boolean") return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "حدد منح التفويض المالي أو سحبه." });
+    const result = await changeFinanceAccess({ id: req.params.id, financeAccess: req.body.financeAccess, actor: req.user });
+    if (!result) return res.status(404).json({ success: false, message: "User not found" });
+    await logActivity({ userId: req.user.id, action: "USER_FINANCE_ACCESS_CHANGED", entity: "User", entityId: req.params.id, oldValue: result.before, newValue: result.after, req });
+    return res.json({ success: true, data: result.user });
   } catch (error) {
     next(error);
   }

@@ -13,6 +13,7 @@ import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, up
 import { validateFile } from "../intake-core.js";
 import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
 import { applicationHtml, biometricFormHtml, flightAlternativesHtml, flightReservationHtml, timeLeft, ticketCaseFormHtml, ticketCasesHtml } from "../application-view.js";
+import { expediteHtml } from "../support-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
 import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
@@ -60,10 +61,11 @@ const TIMELINE_ACTION_AR = {
   CONTACT_REQUEST_DELIVERABLE_UPLOADED: "تم رفع ملف نهائي",
   CONTACT_REQUEST_AUTO_COMPLETED: "تم إكمال الطلب",
   EGYPT_CLEARANCE_TRAVEL_PLAN_UPDATED: "تم حفظ بيانات السفر",
+  REQUEST_EXPEDITE_REQUESTED: "طلبت تسريع الطلب",
 };
 
 function timelineLabel(action) {
-  return TIMELINE_ACTION_AR[action] || action;
+  return TIMELINE_ACTION_AR[action] || "تحديث على الطلب";
 }
 
 function requestStatusLabel(request) {
@@ -522,6 +524,8 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${applicationHtml(request.application, esc, { closed: request.status === "CLOSED" })}
       ${flightReservationHtml(request.flight, esc)}
       ${ticketCasesHtml(request.ticketCases, esc)}
+      ${expediteHtml(request.expedite, esc)}
+      <button type="button" class="secondary" id="requestSupportBtn">${icon("chat", { size: 16 })} محادثة بخصوص هذا الطلب</button>
 
       ${!egypt && !umrah && request.deliverables?.length ? `
         <div class="detail-block" id="deliverablesBlock">
@@ -537,7 +541,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${request.timeline?.length ? `
         <details class="detail-block request-history">
           <summary>سجل الطلب</summary>
-          ${request.timeline.map((entry) => `<div class="timeline-row">${icon("check-circle", { size: 14 })}<span>${esc(timelineLabel(entry.action))}</span></div>`).join("")}
+          ${request.timeline.filter((entry) => TIMELINE_ACTION_AR[entry.action]).map((entry) => `<div class="timeline-row">${icon("check-circle", { size: 14 })}<span>${esc(timelineLabel(entry.action))}</span></div>`).join("")}
         </details>` : ""}
     `;
 
@@ -579,6 +583,20 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
     const run = (action, message) => ensureTrackingAndRun(panel, action, { onDone: () => { toast(message); load(); } });
     bodyEl.querySelectorAll("[data-application-ticket]").forEach((btn) => btn.addEventListener("click", () => run(() => tracking.requestApplicationTicket(request.id, btn.dataset.applicationTicket), "أُرسل طلب التذكرة إلى الوكالة")));
+    bodyEl.querySelector("#requestSupportBtn")?.addEventListener("click", () => go("support", { requestId: request.id, source: viaTracking ? "tracking" : "account" }, { title: "المحادثة", tab: "requests" }));
+    bodyEl.querySelector("#expediteBtn")?.addEventListener("click", async (event) => {
+      const done = () => { toast("وصل طلب التسريع إلى الموظف المسؤول"); load(); };
+      if (viaTracking) return run(() => tracking.requestExpedite(request.id), "وصل طلب التسريع إلى الموظف المسؤول");
+      event.currentTarget.disabled = true;
+      try {
+        await api(`/customer/requests/${encodeURIComponent(request.id)}/expedite`, { method: "POST", body: "{}" });
+        done();
+      } catch (error) {
+        toast(error.message, { tone: "error" });
+        load();
+      }
+      return undefined;
+    });
     if (request.flight) bindFlight(bodyEl, panel, request, run);
     if (request.ticketCases) bindTicketCases(bodyEl, panel, request, run);
     if (request.application?.familyVisit) bindFamilyVisit(bodyEl, panel, request, run);

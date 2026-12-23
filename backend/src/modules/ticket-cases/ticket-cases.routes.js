@@ -46,7 +46,7 @@ export function mountStaffTicketCases(target, { inOrganization, uploadTicket, up
     const request = await prisma.contactRequest.findFirst({ where: { id: req.params.id, ...org(req) }, include: WORKFLOW_INCLUDE });
     if (!request) return res.status(404).json({ success: false, message: "الطلب غير موجود" });
     const [own] = await withTicketCases([request]);
-    const view = ticketCasesView(own, { staff: true, finance: req.user.role !== "EMPLOYEE" });
+    const view = ticketCasesView(own, { staff: true, finance: req.user.role !== "EMPLOYEE" || req.user.financeAccess });
     if (view) {
       const row = own.ticketCaseRows.find((c) => ["REQUESTED", "QUOTED"].includes(c.status));
       view.suggestion = row ? (await ticketService(request).suggest?.({ request, ticketCase: row })) || null : null;

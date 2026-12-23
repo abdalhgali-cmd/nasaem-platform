@@ -1,3 +1,4 @@
+import { expediteView, withExpedite } from "../request-expedite/request-expedite.service.js";
 import { createHash } from "node:crypto";
 import { deriveRequestProgress } from "../contact-request-progress/request-progress.js";
 import { allowedActions, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
@@ -321,6 +322,7 @@ function toCustomerRequest(request) {
     application: applicationView(request),
       ticketCases: ticketCasesView(request),
       flight: flightView(request),
+    expedite: expediteView(request, progress),
       egypt: egyptCustomerView(request, { receipt: request.paymentReceipt }),
   };
 }
@@ -331,14 +333,38 @@ export async function listMyRequests(customerId, { page, limit, skip }) {
     prisma.contactRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip, take: limit, include: CUSTOMER_REQUEST_INCLUDE }),
     prisma.contactRequest.count({ where }),
   ]);
-  return { data: (await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests))))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
+  return { data: (await withExpedite(await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests)))))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
 }
+
+// The request history a customer sees, in their words.
+const CUSTOMER_TIMELINE = Object.freeze({
+  CONTACT_REQUEST_RECEIVED: "تم استلام طلبك",
+  CONTACT_REQUEST_STATUS_CHANGED: "تم تحديث حالة الطلب",
+  CONTACT_REQUEST_DOCUMENT_UPLOADED: "تم رفع مستند",
+  CONTACT_REQUEST_DOCUMENT_REVIEWED: "تمت مراجعة مستند",
+  CONTACT_REQUEST_INVOICE_SET: "تم إرسال السعر من الوكالة",
+  CONTACT_REQUEST_INVOICE_APPROVED: "تمت الموافقة على السعر",
+  CONTACT_REQUEST_INVOICE_REJECTED: "تم رفض السعر",
+  CONTACT_REQUEST_OFFER_ADDED: "تمت إضافة عرض جديد",
+  CONTACT_REQUEST_OFFER_SELECTED: "تم اختيار عرض",
+  CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED: "تم رفع إثبات الدفع",
+  CONTACT_REQUEST_PAYMENT_CONFIRMED: "تم تأكيد الدفع",
+  CONTACT_REQUEST_PAYMENT_REJECTED: "تم رفض إيصال الدفع",
+  CONTACT_REQUEST_EXECUTION_STARTED: "بدأ تنفيذ طلبك",
+  CONTACT_REQUEST_TRANSFER_MARKED_SENT: "تم إعلام الوكالة بالتحويل",
+  CONTACT_REQUEST_DELIVERABLE_UPLOADED: "تم رفع ملف نهائي",
+  CONTACT_REQUEST_AUTO_COMPLETED: "تم إكمال الطلب",
+  EGYPT_CLEARANCE_TRAVEL_PLAN_UPDATED: "تم حفظ بيانات السفر",
+  REQUEST_EXPEDITE_REQUESTED: "طلبت تسريع الطلب",
+});
 
 export async function getMyRequestById(customerId, requestId) {
   const request = await prisma.contactRequest.findFirst({ where: { id: requestId, customerId }, include: CUSTOMER_REQUEST_INCLUDE });
   if (!request) return null;
   const timeline = await prisma.activityLog.findMany({
-    where: { entity: "ContactRequest", entityId: requestId },
+    // Only what happened for the customer: assignments, priorities, notes and
+    // other internal actions are never sent.
+    where: { entity: "ContactRequest", entityId: requestId, action: { in: Object.keys(CUSTOMER_TIMELINE) } },
     orderBy: { createdAt: "asc" },
     select: { action: true, createdAt: true },
   });
@@ -346,8 +372,8 @@ export async function getMyRequestById(customerId, requestId) {
   const settlement = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request)
     ? await loadSettlement(prisma, payableOf(request), await prisma.contactRequestDocument.findMany({ where: { contactRequestId: requestId, classification: "FINANCIAL_DOCUMENT" }, select: { classification: true, paymentSettlement: true } }))
     : { options: [], rate: null };
-  const [withServices] = await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices([request]))));
-  return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions: settlement.options, paymentRate: settlement.rate };
+  const [withServices] = await withExpedite(await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices([request])))));
+  return { ...toCustomerRequest(withServices), timeline: timeline.map((entry) => ({ ...entry, label: CUSTOMER_TIMELINE[entry.action] })), paymentSettlementOptions: settlement.options, paymentRate: settlement.rate };
 }
 
 export async function uploadMyRequestDocument(customerId, requestId, { label, file, requirementId, travelerId, guarantorId, quality }) {

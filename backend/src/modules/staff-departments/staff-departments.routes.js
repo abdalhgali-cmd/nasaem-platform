@@ -5,31 +5,26 @@
 
 import { Router } from "express";
 import { z } from "zod";
+import prismaPackage from "@prisma/client";
 import prisma from "../../config/database.js";
 import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
 import { logActivity } from "../../utils/activityLog.js";
+import { CONVERSATION_ONLY, DEPARTMENT_KEYS, eligibleUserWhere, isEligible } from "./departments.js";
+import { onDuty, workScheduleSchema } from "./work-schedule.js";
 
-export const DEPARTMENT_KEYS = Object.freeze({
-  UMRAH: "العمرة",
-  EGYPT_CLEARANCE: "الموافقات الأمنية لمصر",
-  VISA: "التأشيرات",
-  FAMILY_VISIT: "الزيارة العائلية",
-  FLIGHT: "الطيران",
-  FERRY: "العبّارات",
-  HOTEL: "الفنادق",
-  GENERAL: "الطلبات العامة",
-});
+const { Prisma } = prismaPackage;
 
 const departmentBody = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   autoAssign: z.boolean().optional(),
   active: z.boolean().optional(),
-  members: z.array(z.object({ userId: z.string().min(1), available: z.boolean().default(true) })).max(200).optional(),
+  restrictToMembers: z.boolean().optional(),
+  members: z.array(z.object({ userId: z.string().min(1), available: z.boolean().default(true), maxOpenCases: z.number().int().min(1).max(1000).nullable().optional() })).max(200).optional(),
 }).strict();
 
 const availabilityBody = z.object({ available: z.boolean(), key: z.enum(Object.keys(DEPARTMENT_KEYS)).optional() }).strict();
 
-const MEMBER_SELECT = { userId: true, available: true, lastAssignedAt: true, user: { select: { fullName: true, role: true, status: true } } };
+const MEMBER_SELECT = { userId: true, available: true, maxOpenCases: true, lastAssignedAt: true, user: { select: { fullName: true, role: true, status: true, financeAccess: true, workSchedule: true } } };
 
 export async function listDepartments(organizationId) {
   const rows = await prisma.staffDepartment.findMany({ where: { organizationId }, include: { members: { select: MEMBER_SELECT } } });
@@ -38,6 +33,7 @@ export async function listDepartments(organizationId) {
     by: ["assignedUserId"], where: { organizationId, assignedUserId: { not: null }, status: { not: "CLOSED" } }, _count: { _all: true },
   });
   const openBy = new Map(open.map((row) => [row.assignedUserId, row._count._all]));
+  const waiting = await prisma.contactRequest.count({ where: { organizationId, assignedUserId: null, assignmentQueuedAt: { not: null }, status: { not: "CLOSED" } } });
   const departments = Object.entries(DEPARTMENT_KEYS).map(([key, label]) => {
     const row = byKey.get(key);
     return {
@@ -45,11 +41,18 @@ export async function listDepartments(organizationId) {
       name: row?.name || label,
       autoAssign: row?.autoAssign ?? false,
       active: row?.active ?? true,
-      members: (row?.members || []).map((m) => ({ userId: m.userId, fullName: m.user.fullName, available: m.available, lastAssignedAt: m.lastAssignedAt, openCases: openBy.get(m.userId) || 0, eligible: m.user.status === "ACTIVE" && m.user.role === "EMPLOYEE" })),
+      restrictToMembers: row?.restrictToMembers ?? false,
+      conversationsOnly: CONVERSATION_ONLY.includes(key),
+      members: (row?.members || []).map((m) => ({ userId: m.userId, fullName: m.user.fullName, available: m.available, maxOpenCases: m.maxOpenCases, lastAssignedAt: m.lastAssignedAt, openCases: openBy.get(m.userId) || 0, onDuty: onDuty(m.user.workSchedule), eligible: isEligible(key, m.user) })),
     };
   });
-  const employees = await prisma.user.findMany({ where: { organizationId, role: "EMPLOYEE", status: "ACTIVE" }, select: { id: true, fullName: true }, orderBy: { fullName: "asc" } });
-  return { departments, employees };
+  const staff = await prisma.user.findMany({ where: { organizationId, role: { not: "CONTENT_MANAGER" }, status: "ACTIVE" }, select: { id: true, fullName: true, role: true, status: true, financeAccess: true, workSchedule: true }, orderBy: { fullName: "asc" } });
+  return {
+    departments, waiting,
+    employees: staff.filter((u) => u.role === "EMPLOYEE").map((u) => ({ id: u.id, fullName: u.fullName, workSchedule: u.workSchedule })),
+    // Who may join each conversation department (another role than EMPLOYEE).
+    candidates: Object.fromEntries(CONVERSATION_ONLY.map((key) => [key, staff.filter((u) => isEligible(key, u)).map((u) => ({ id: u.id, fullName: u.fullName }))])),
+  };
 }
 
 export async function saveDepartment(organizationId, key, input, actorId) {
@@ -60,15 +63,15 @@ export async function saveDepartment(organizationId, key, input, actorId) {
   if (members) {
     const ids = [...new Set(members.map((m) => m.userId))];
     if (ids.length !== members.length) return { status: 400, code: "DUPLICATE_MEMBER", message: "الموظف مكرر في القسم." };
-    // Only active employees of this organization: an accountant or a manager
-    // is never a candidate, and nobody from another organization.
-    const valid = await prisma.user.count({ where: { id: { in: ids }, organizationId, role: "EMPLOYEE", status: "ACTIVE" } });
-    if (valid !== ids.length) return { status: 400, code: "INVALID_MEMBER", message: "الأعضاء يجب أن يكونوا موظفين نشطين في نفس المؤسسة." };
+    // Only active staff of this organization whose role fits the department
+    // (departments.js): an accountant or a manager never receives requests.
+    const valid = await prisma.user.count({ where: { id: { in: ids }, ...eligibleUserWhere(key, organizationId) } });
+    if (valid !== ids.length) return { status: 400, code: "INVALID_MEMBER", message: key === "FINANCE" ? "أعضاء المالية: محاسب أو موظف لديه تفويض مالي." : key === "MANAGEMENT" ? "أعضاء الإدارة: مدير نشط في المؤسسة." : "الأعضاء يجب أن يكونوا موظفين نشطين في نفس المؤسسة." };
   }
   await prisma.$transaction(async (tx) => {
     const department = await tx.staffDepartment.upsert({
       where: { organizationId_key: { organizationId, key } },
-      create: { organizationId, key, name: fields.name || DEPARTMENT_KEYS[key], autoAssign: fields.autoAssign ?? false, active: fields.active ?? true },
+      create: { organizationId, key, name: fields.name || DEPARTMENT_KEYS[key], autoAssign: fields.autoAssign ?? false, active: fields.active ?? true, restrictToMembers: fields.restrictToMembers ?? false },
       update: fields,
     });
     if (members) {
@@ -77,8 +80,8 @@ export async function saveDepartment(organizationId, key, input, actorId) {
       for (const member of members) {
         await tx.staffDepartmentMember.upsert({
           where: { departmentId_userId: { departmentId: department.id, userId: member.userId } },
-          create: { departmentId: department.id, userId: member.userId, available: member.available },
-          update: { available: member.available },
+          create: { departmentId: department.id, userId: member.userId, available: member.available, maxOpenCases: member.maxOpenCases ?? null },
+          update: { available: member.available, ...(member.maxOpenCases !== undefined ? { maxOpenCases: member.maxOpenCases } : {}) },
         });
       }
     }
@@ -106,7 +109,7 @@ router.get("/", requireRole("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   }
 });
 
-router.get("/me", requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), async (req, res, next) => {
+router.get("/me", requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"), async (req, res, next) => {
   try {
     const rows = await prisma.staffDepartmentMember.findMany({
       where: { userId: req.user.id, department: { organizationId: req.user.organizationId } },
@@ -118,13 +121,28 @@ router.get("/me", requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), async (req, r
   }
 });
 
-router.patch("/me/availability", requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), async (req, res, next) => {
+router.patch("/me/availability", requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"), async (req, res, next) => {
   try {
     const parsed = availabilityBody.safeParse(req.body || {});
     if (!parsed.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "حدد التوفر (متاح / غير متاح)." });
     const refusal = await setOwnAvailability(req.user, parsed.data);
     if (refusal) return res.status(refusal.status).json({ success: false, code: refusal.code, message: refusal.message });
     res.json({ success: true, data: { available: parsed.data.available } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// An employee's weekly working hours (null clears them).
+router.put("/staff/:userId/schedule", requireRole("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const parsed = z.object({ workSchedule: workScheduleSchema }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "راجع ساعات الدوام: البداية قبل النهاية بصيغة 09:00." });
+    const user = await prisma.user.findFirst({ where: { id: req.params.userId, organizationId: req.user.organizationId }, select: { id: true, workSchedule: true } });
+    if (!user) return res.status(404).json({ success: false, message: "الموظف غير موجود" });
+    await prisma.user.update({ where: { id: user.id }, data: { workSchedule: parsed.data.workSchedule ?? Prisma.DbNull } });
+    await logActivity({ userId: req.user.id, action: "STAFF_WORK_SCHEDULE_UPDATED", entity: "User", entityId: user.id, organizationId: req.user.organizationId, oldValue: { workSchedule: user.workSchedule }, newValue: parsed.data });
+    res.json({ success: true, data: await listDepartments(req.user.organizationId) });
   } catch (error) {
     next(error);
   }

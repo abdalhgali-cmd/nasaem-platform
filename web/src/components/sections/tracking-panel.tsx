@@ -16,6 +16,8 @@ import {
 } from "@/components/sections/payment-transfer";
 import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
+import { ExpediteRequest, type Expedite } from "@/components/sections/expedite-request";
+import { SupportChatButton } from "@/components/sections/support-chat";
 import { FlightReservationCard, type FlightReservation } from "@/components/sections/flight-reservation-card";
 import { TicketCasesSection, type TicketCases } from "@/components/sections/ticket-cases-section";
 import { ApplicationSection, type ApplicationView } from "@/components/sections/application-section";
@@ -179,6 +181,7 @@ type TrackedRequest = {
   application?: ApplicationView | null;
   ticketCases?: TicketCases | null;
   flight?: FlightReservation | null;
+  expedite?: Expedite | null;
   documents: TrackedDocument[];
   checklist?: ChecklistItem[];
   nextActions?: NextAction[];
@@ -1397,6 +1400,7 @@ export function TrackingPanel() {
           </Button>
         </div>
 
+        <SupportChatButton channel="tracking" label="محادثة عامة مع الوكالة" />
         {requests.length === 0 ? (
           <p className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             لا توجد طلبات مرتبطة بهذا الرقم بعد.
@@ -1427,6 +1431,8 @@ export function TrackingPanel() {
                     <RequestActionPanel req={req} />
                   </>
                 )}
+                <ExpediteRequest requestId={req.id} expedite={req.expedite} channel="tracking" onActionComplete={refreshRequests} />
+                <SupportChatButton channel="tracking" requestId={req.id} label="محادثة بخصوص هذا الطلب" />
                 <p className="mt-2 text-sm text-muted-foreground">{req.message}</p>
                 {req.status === "CLOSED" && req.outcomeNote ? (
                   <p className="mt-1 text-sm text-muted-foreground">{req.outcomeNote}</p>

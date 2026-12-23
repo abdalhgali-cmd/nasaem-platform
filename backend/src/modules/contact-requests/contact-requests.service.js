@@ -99,7 +99,7 @@ function withoutUmrahPackage(intakeData) {
 
 export async function notifyAdmins({ title, message, type, organizationId = "org_nasaem_default", contactRequestId, alsoRoles = [] }) {
   const admins = await prisma.user.findMany({
-    where: { organizationId, role: { in: ["SUPER_ADMIN", "ADMIN", ...alsoRoles] }, status: "ACTIVE" },
+    where: { organizationId, status: "ACTIVE", OR: [{ role: { in: ["SUPER_ADMIN", "ADMIN", ...alsoRoles] } }, ...(alsoRoles.includes("ACCOUNTANT") ? [{ role: "EMPLOYEE", financeAccess: true }] : [])] },
     select: { id: true },
   });
 
@@ -617,6 +617,7 @@ export function computeReadiness(contactRequest) {
 // unowned work-queue view — kept as one filter param rather than a second
 // boolean flag, mirroring how `status` already works here.
 const CONTACT_REQUEST_CASE_INCLUDE = {
+  expedites: { orderBy: { requestedAt: "desc" } },
   invoice: true,
   documents: { orderBy: { createdAt: "desc" } },
   offers: { orderBy: { createdAt: "desc" } },
@@ -704,7 +705,7 @@ export const SERVICE_KIND_FILTERS = Object.freeze({
   },
 });
 
-function contactRequestListWhere({ status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo }) {
+export function contactRequestListWhere({ status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo }) {
   const from = parseDay(createdFrom, false);
   const to = parseDay(createdTo, true);
   const where = {
@@ -917,9 +918,7 @@ export async function setContactRequestPriority(id, { priority, dueAt }, actingU
   return { contactRequest: updated };
 }
 
-export async function assignContactRequest(id, assignedUserId, actingUserId, organizationId) {
-  const contactRequest = await prisma.contactRequest.findFirst({ where: { id, organizationId } });
-  if (!contactRequest) return { error: "NOT_FOUND" };
+export async function assignContactRequest(id, assignedUserId, actingUserId, organizationId, reason = null) {
 
   if (assignedUserId) {
     const assignee = await prisma.user.findFirst({
@@ -929,18 +928,34 @@ export async function assignContactRequest(id, assignedUserId, actingUserId, org
     if (!assignee) return { error: "ASSIGNEE_NOT_FOUND" };
   }
 
-  const updated = await prisma.contactRequest.update({
-    where: { id },
-    data: { assignedUserId: assignedUserId || null },
-    include: { assignedUser: { select: safeUserSelect } },
+  // Only the assignee changes: documents, messages, money and history stay on
+  // the request. Moving it from one employee to another needs a reason; both
+  // names, the reason, the time and who did it are in the audit row.
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "ContactRequest" WHERE id = ${id} FOR UPDATE`;
+    const before = await tx.contactRequest.findFirst({ where: { id, organizationId }, select: { assignedUserId: true, assignedUser: { select: { fullName: true } } } });
+    if (!before) return { error: "NOT_FOUND" };
+    const replaced = before.assignedUserId && assignedUserId && before.assignedUserId !== assignedUserId;
+    if (replaced && String(reason || "").trim().length < 3) return { error: "REASON_REQUIRED" };
+    const updated = await tx.contactRequest.update({
+      where: { id },
+      data: { assignedUserId: assignedUserId || null, assignmentQueuedAt: null },
+      include: { assignedUser: { select: safeUserSelect } },
+    });
+    await tx.activityLog.create({ data: {
+      userId: actingUserId, organizationId,
+      action: assignedUserId ? "CONTACT_REQUEST_ASSIGNED" : "CONTACT_REQUEST_UNASSIGNED",
+      entity: "ContactRequest", entityId: id,
+      oldValue: { assignedUserId: before.assignedUserId, assignedTo: before.assignedUser?.fullName || null },
+      newValue: { assignedUserId: updated.assignedUserId, assignedTo: updated.assignedUser?.fullName || null, ...(reason ? { reason } : {}) },
+    } });
+    return { updated, previousUserId: replaced ? before.assignedUserId : null };
   });
-
-  logActivity({
-    userId: actingUserId,
-    action: assignedUserId ? "CONTACT_REQUEST_ASSIGNED" : "CONTACT_REQUEST_UNASSIGNED",
-    entity: "ContactRequest",
-    entityId: id,
-  });
+  if (result.error) return result;
+  const { updated, previousUserId } = result;
+  if (previousUserId && previousUserId !== actingUserId) {
+    await createNotification({ title: "نُقل طلب من قائمتك", message: `لم يعد الطلب ${describeRequest(updated)} مسندًا إليك.`, type: "CASE_REASSIGNED", userId: previousUserId, contactRequestId: updated.id });
+  }
 
   // Assignment previously updated the row silently — the newly-assigned
   // employee had no way to know a case landed in their queue short of

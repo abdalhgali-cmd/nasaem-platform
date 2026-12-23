@@ -50,6 +50,7 @@ function mountEgyptPricingAdmin(root) {
   const message = $("#egypt-pricing-message");
   const get = (name) => form.elements.namedItem(name);
   let loaded = false;
+  let loading = false; // a second load would overwrite what is being typed
   let variants = {};
 
   function alertText(text, kind = "info") {
@@ -65,6 +66,8 @@ function mountEgyptPricingAdmin(root) {
     }
   }
   async function reload() {
+    if (loading) return;
+    loading = true;
     form.hidden = true;
     alertText("جارٍ تحميل إعدادات الخدمة...");
     try {
@@ -85,6 +88,8 @@ function mountEgyptPricingAdmin(root) {
     } catch (error) {
       loaded = false;
       alertText(`تعذّر تحميل الإعدادات: ${error.message}`, "error");
+    } finally {
+      loading = false;
     }
   }
 
