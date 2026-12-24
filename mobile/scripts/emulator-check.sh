@@ -43,12 +43,13 @@ wait_for() { for _ in $(seq 1 45); do
 wait_for "المتابعة كزائر"
 screen "1-start"
 tap "المتابعة كزائر"
-# The three country visas exist only in the QA catalogue: seeing them proves
-# the installed app reached the updated QA backend.
-wait_for "الخدمات"
+# The home screen shows a service as open only when the catalogue answers; the
+# country visas exist only in QA: opening one proves the app reached it.
+wait_for "خدماتنا"
 screen "2-home"
-tap "الخدمات"
-wait_for "أوغندا"
+wait_for "تأشيرة أوغندا"
+tap "تأشيرة أوغندا"
+wait_for "المطلوب منك"
 screen "3-services-from-qa"
 if dump | grep -qF "لا يوجد اتصال بالإنترنت"; then echo "::error::the app says it is offline"; explain; exit 1; fi
 if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PACKAGE"; then echo "::error::the app crashed"; exit 1; fi

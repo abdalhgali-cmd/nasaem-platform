@@ -154,7 +154,7 @@ export default function PaymentReviewPage() {
             <h1 className="mt-1 text-2xl font-black sm:text-3xl">مراجعة الدفعات</h1>
             <p className="mt-2 text-sm leading-7 text-muted-foreground">طلبات التواصل والطلبات التي أعلن أصحابها عن التحويل وتحتاج تأكيد الموظف أو المحاسب.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
             <Button asChild variant="outline"><Link href="/admin/invoices">الفواتير والتسويات</Link></Button>
             <Button asChild variant="gold"><Link href="/admin">مركز العمليات</Link></Button>

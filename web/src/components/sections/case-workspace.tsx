@@ -86,7 +86,8 @@ const SLA_CLASS: Record<string, string> = {
 };
 
 // What each queue asks of the employee now, and where in the case it is done.
-type CaseTab = "overview" | "egypt" | "umrah" | "application" | "tickets" | "flight" | "workflow" | "money" | "travelers" | "documents" | "tasks" | "provider" | "chat" | "notes" | "activity";
+const CASE_TABS = ["overview", "egypt", "umrah", "application", "tickets", "flight", "workflow", "money", "travelers", "documents", "tasks", "provider", "chat", "notes", "activity"] as const;
+type CaseTab = (typeof CASE_TABS)[number];
 const QUEUE_STEP: Record<QueueKey, { text: string; tab: CaseTab }> = {
   NEEDS_REVIEW: { text: "راجع المستندات المرفوعة", tab: "documents" },
   MISSING_DOCUMENTS: { text: "اطلب المستندات الناقصة من العميل", tab: "documents" },
@@ -694,9 +695,15 @@ function CaseDetail({
   // A paid ferry or flight ticket may be changed or cancelled.
   const isFlight = caseRow.progress?.serviceKind === "FLIGHT";
   const isTicket = ["FERRY", "FLIGHT"].includes(caseRow.progress?.serviceKind ?? "") && caseRow.paymentStatus === "CONFIRMED";
-  const [tab, setTab] = React.useState<CaseTab>(
-    initialTab === "egypt" && isEgypt ? "egypt" : initialTab === "umrah" && isUmrah ? "umrah" : initialTab === "application" && isApplication ? "application" : initialTab === "tickets" && isTicket ? "tickets" : initialTab === "flight" && isFlight ? "flight" : "overview"
-  );
+  // Any section can be linked to (?tab=money); one this service lacks opens the overview.
+  const own: Partial<Record<CaseTab, boolean>> = { egypt: isEgypt, umrah: isUmrah, application: isApplication, tickets: isTicket, flight: isFlight };
+  const [tab, setTab] = React.useState<CaseTab>(() => (CASE_TABS.includes(initialTab as CaseTab) && own[initialTab as CaseTab] !== false ? initialTab as CaseTab : "overview"));
+  // The address follows the open section, so a refresh stays where the employee is.
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    if (tab === "overview") url.searchParams.delete("tab"); else url.searchParams.set("tab", tab);
+    window.history.replaceState(window.history.state, "", url);
+  }, [tab]);
   const [warnings, setWarnings] = React.useState<Warning[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [actionError, setActionError] = React.useState("");

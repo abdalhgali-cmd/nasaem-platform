@@ -7,6 +7,8 @@ const source = readFileSync(createRequire(__filename).resolve("axe-core/axe.min.
 
 /** WCAG 2.1 A and AA problems on the page as it is now (names, contrast, structure). */
 export async function a11yProblems(page: Page): Promise<string[]> {
+  // Colours are read once every short transition has ended.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => null))));
   await page.evaluate(source);
   return page.evaluate(async () => {
     const { axe } = window as unknown as { axe: { run: (root: Document, options: object) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }> } };

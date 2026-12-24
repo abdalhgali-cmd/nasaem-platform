@@ -465,7 +465,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
 
     bodyEl.innerHTML = `
       <div class="request-summary">
-        <span class="status-pill">${esc(requestStatusLabel(request))}</span>
+        <span class="status-pill">${esc(umrah?.status || request.progress?.label || requestStatusLabel(request))}</span>
         <h2>${esc(request.service?.name || request.visaType?.name || "طلب خدمة")}</h2>
         ${umrah ? "" : turnHtml(request)}
       </div>

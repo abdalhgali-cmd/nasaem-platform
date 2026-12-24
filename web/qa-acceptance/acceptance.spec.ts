@@ -1,5 +1,6 @@
 import path from "node:path";
 import { test, expect, request as newRequest, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { fillApplication, fillIntake, webNext, webNextUntil } from "../e2e/app-steps";
 
 // The eight services on a deployed QA, website and app, with synthetic people
 // and fixture prices named TEST (owner approval 2026-12-23). Each website
@@ -234,19 +235,23 @@ async function fulfil(name: string, id: string, label: string, issue?: (traveler
 test("website · Umrah: package, guarantor, payment, visa", async () => {
   const p = customer;
   await p.goto(`${WEB}/umrah?package=SVC-UMRAH-VISA`, { waitUntil: "networkidle" });
-  await p.getByRole("button", { name: "التالي" }).click({ timeout: 30_000 });
+  // One question a page: the type, how many, the pilgrim, the guarantor, the pictures.
+  await expect(p.getByRole("button", { name: "التالي" })).toBeEnabled({ timeout: 30_000 });
+  await webNextUntil(p, "details");
+  await p.getByPlaceholder("اسم المسافر 1").fill("TEST معتمر");
+  await webNext(p);
   await p.getByPlaceholder("اسمك الكامل").fill("TEST معتمر");
   await p.getByPlaceholder("+249 9XX XXX XXX").fill(`+2499${next()}`);
   await p.getByTestId("umrah-guarantor-phone").fill("+966501234567");
   await p.getByTestId("umrah-guarantor-name-0").fill("TEST ضامن");
   await p.getByTestId("umrah-guarantor-iqama-0").fill(`23${next()}`);
   await p.getByTestId("umrah-guarantor-expiry-0").fill(inDays(365));
-  await p.getByPlaceholder("اسم المسافر 1").fill("TEST معتمر");
+  await webNext(p);
   const pick = p.locator('label:has-text("اختر ملفًا") input[type="file"]');
   await expect(pick.first()).toBeAttached();
   const count = await pick.count();
   for (let i = 0; i < count; i += 1) { await pick.first().setInputFiles(image); await expect(p.locator('[data-testid="draft-doc"][data-status="uploaded"]')).toHaveCount(i + 1, { timeout: 60_000 }); }
-  await p.getByRole("button", { name: "التالي" }).click();
+  await webNext(p);
   const total = (await p.getByTestId("fixed-total").innerText()).trim();
   await p.getByTestId("confirm-fixed-total").check();
   await submissionSlot();
@@ -262,13 +267,17 @@ test("website · Egypt approval: border, payment, approval file", async () => {
   const p = customer;
   await p.goto(`${WEB}/visas/egypt-security-approval`, { waitUntil: "networkidle" });
   await p.locator('[data-code="VISA-EGYPT-CLEARANCE-BORDER"]').click({ timeout: 30_000 });
+  await webNextUntil(p, "travelers");
   await p.getByPlaceholder("الاسم كما في الجواز").fill("TEST مسافر مصر");
-  await p.getByPlaceholder("+249...").fill(`+2499${next()}`);
   await p.getByPlaceholder("رقم الجواز").fill(`TESTE${next().slice(-4)}`);
-  await p.getByLabel("تاريخ الميلاد *").first().fill("1990-05-01");
-  await p.getByTestId("egypt-entry-port").fill("أرقين");
+  await p.locator('input[type="date"]:visible').fill("1990-05-01");
   await p.locator('input[type="file"]').first().setInputFiles(image);
   await expect(p.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 90_000 });
+  await webNextUntil(p, "route");
+  await p.getByTestId("egypt-entry-port").fill("أرقين");
+  await webNextUntil(p, "contact");
+  await p.getByPlaceholder("+249...").fill(`+2499${next()}`);
+  await webNextUntil(p, "review");
   await expect(p.getByTestId("egypt-total-amount")).toHaveText("81 USD");
   await p.getByTestId("egypt-confirm-total").check();
   await submissionSlot();
@@ -288,14 +297,17 @@ for (const country of COUNTRIES) test(`website · ${country.slug}: form, exact t
   await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 30_000 });
   const usual = form.getByRole("radio", { name: /معتاد/ });
   if (await usual.count()) await usual.check();
+  await webNext(p);
   const traveler = form.getByTestId("application-traveler").first();
   await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST PASSENGER");
   await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
   await traveler.getByLabel("مطار الوصول *").fill(country.airport);
   await traveler.getByLabel("تاريخ السفر *").fill(inDays(30));
   for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+  await webNextUntil(p, "contact");
   await form.getByLabel("اسمك *").fill("TEST عميل القبول");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${next()}`);
+  await webNextUntil(p, "review");
   await expect(form.getByTestId("application-total")).toHaveText(`${country.amount} USD`, { timeout: 30_000 });
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
   await submissionSlot();
@@ -315,17 +327,22 @@ test("website · family visit: relation, price, payment, visa", async () => {
   const center = form.getByLabel("مركز البصمة المفضل *");
   if (await center.count()) await center.selectOption({ index: 1 });
   else await form.getByRole("group", { name: /مركز البصمة/ }).getByRole("radio").first().check();
+  await webNext(p);
   const card = form.getByTestId("application-traveler").first();
   await card.getByLabel("الاسم كما في الجواز *").fill("TEST الزوجة");
   await card.getByLabel("رقم الجواز *").fill(`SYNV${next().slice(-4)}`);
   await card.getByLabel("تاريخ الميلاد *").fill("1990-05-01");
   await card.getByLabel("صلة الزائر بصاحب الدعوة *").selectOption("WIFE");
   await card.getByRole("radio", { name: "لا" }).check();
+  const attach = async () => { const slots = form.locator("[data-slot] input"); for (let i = 0; i < (await slots.count()); i += 1) await slots.nth(i).setInputFiles(image); };
+  await attach();
+  await webNextUntil(p, "documents");
+  await attach();
+  await webNextUntil(p, "contact");
   await form.getByLabel("اسمك *").fill("TEST عميل القبول");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${next()}`);
+  await webNextUntil(p, "review");
   await expect(form.getByTestId("application-total")).toHaveText("501 SAR", { timeout: 30_000 });
-  const slots = form.locator("[data-slot] input");
-  for (let i = 0; i < (await slots.count()); i += 1) await slots.nth(i).setInputFiles(image);
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
   await submissionSlot();
   const answer = submitted(p);
@@ -347,13 +364,16 @@ test("website · ferry: sailing, fare, payment, ticket", async () => {
   if (await sailing.count()) await sailing.first().check();
   else await list.selectOption({ label: await list.locator("option", { hasText: inDays(sailDay) }).first().innerText() });
   await form.getByRole("radio", { name: /درجة أولى بسرير — بالغ 301/ }).check();
+  await webNext(p);
   const card = form.getByTestId("application-traveler").first();
   await card.getByLabel("الاسم الرباعي بالعربية *").fill("أحمد محمد علي حسن");
   await card.getByLabel("رقم الجواز *").fill(`SYNF${next().slice(-4)}`);
   await card.getByLabel("تاريخ الميلاد *").fill("1988-02-02");
   await card.getByLabel("الجنسية *").fill("سوداني");
+  await webNextUntil(p, "contact");
   await form.getByLabel("اسمك *").fill("TEST عميل القبول");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${next()}`);
+  await webNextUntil(p, "review");
   await expect(form.getByTestId("application-total")).toHaveText("301 SAR", { timeout: 30_000 });
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
   await submissionSlot();
@@ -405,18 +425,21 @@ test("website · reviewed quotation: price by staff, accepted with the phone cod
   const country = COUNTRIES[0];
   await undo[0](); // no price today: the agency quotes
   try {
-  await p.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("nasaem-form-draft:")) localStorage.removeItem(key); });
+  await p.evaluate(() => { for (const key of Object.keys(localStorage)) if (key.startsWith("nasaem-form-draft:")) localStorage.removeItem(key); sessionStorage.clear(); });
   await p.goto(`${WEB}/services/${country.slug}`, { waitUntil: "networkidle" });
   const form = p.getByTestId("application-form");
   await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 30_000 });
+  await webNext(p);
   const traveler = form.getByTestId("application-traveler").first();
   await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST QUOTED");
   await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
   await traveler.getByLabel("مطار الوصول *").fill(country.airport);
   await traveler.getByLabel("تاريخ السفر *").fill(inDays(30));
   for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+  await webNextUntil(p, "contact");
   await form.getByLabel("اسمك *").fill("TEST عميل القبول");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(WEB_PHONE);
+  await webNextUntil(p, "review");
   await expect(form.getByTestId("application-quote")).toContainText("السعر بعد المراجعة", { timeout: 30_000 });
   await submissionSlot();
   const answer = submitted(p);
@@ -456,13 +479,7 @@ test("app · all eight services, each from the form to the file the customer ope
     if (await start.isVisible()) await start.click();
     await app.locator("#applicationForm").waitFor({ timeout: 30_000 });
   };
-  const fill = (values: Record<string, string>) => Promise.resolve(Object.entries(values)).then(async (rows) => { for (const [name, value] of rows) await app.fill(`[name="${name}"]`, value); });
-  const contact = () => fill({ name: "TEST عميل التطبيق", phone: APP_PHONE });
-  const files = async () => {
-    const slots = app.locator("#applicationForm [data-slot]");
-    await app.waitForTimeout(1500);
-    for (let i = 0; i < (await slots.count()); i += 1) { await slots.nth(i).setInputFiles(image); await expect(app.locator("#applicationForm .slot-ok")).toHaveCount(i + 1, { timeout: 15_000 }); }
-  };
+  const person = { name: "TEST عميل التطبيق", phone: APP_PHONE, file: image };
   const later = async (name: string) => {
     const reference = app.locator("#requestReference");
     const payment = app.getByTestId("direct-payment-step");
@@ -539,25 +556,33 @@ test("app · all eight services, each from the form to the file the customer ope
   if (!only) for (const country of COUNTRIES) await test.step(country.slug, async () => {
     await open(country.code);
     const form = app.locator("#applicationForm");
-    await form.getByRole("radio", { name: "تأشيرة فقط" }).check();
-    const usual = form.getByRole("radio", { name: /معتاد/ });
-    if (await usual.count()) await usual.check();
-    await fill({ "t0.fullName": "TEST PASSENGER", "t0.v.departureCity": "بورتسودان", "t0.v.arrivalAirport": country.airport, "t0.v.travelDate": inDays(30) });
-    await contact();
-    await files();
+    await fillApplication(app, {
+      ...person, travelers: ["TEST PASSENGER"],
+      choice: async () => {
+        await form.getByRole("radio", { name: "تأشيرة فقط" }).check();
+        const usual = form.getByRole("radio", { name: /معتاد/ });
+        if (await usual.count()) await usual.check();
+      },
+      traveler: async () => { for (const [name, value] of [["departureCity", "بورتسودان"], ["arrivalAirport", country.airport], ["travelDate", inDays(30)]]) await app.fill(`[name="t0.v.${name}"]`, value); },
+    });
     await sendApplication(country.slug);
   });
 
   if (!only || only.split(",").includes("family visit")) await test.step("family visit", async () => {
     await open("VISA-FAMILY-VISIT");
     const form = app.locator("#applicationForm");
-    await fill({ "c.inviterName": "TEST صاحب الدعوة", "t0.fullName": "TEST الزوجة", "t0.passportNo": `SYNV${next().slice(-4)}`, "t0.birthDate": "1990-05-01" });
-    const center = form.locator('[name="c.center"]');
-    if ((await center.first().evaluate((el) => el.tagName)) === "SELECT") await center.selectOption({ index: 1 }); else await center.first().check();
-    await form.locator('[name="t0.v.relation"]').selectOption("WIFE");
-    await form.locator('[data-traveler="0"]').getByRole("radio", { name: "لا" }).check();
-    await contact();
-    await files();
+    await fillApplication(app, {
+      ...person, travelers: ["TEST الزوجة"],
+      choice: async () => {
+        await app.fill('[name="c.inviterName"]', "TEST صاحب الدعوة");
+        const center = form.locator('[name="c.center"]');
+        if ((await center.first().evaluate((el) => el.tagName)) === "SELECT") await center.selectOption({ index: 1 }); else await center.first().check();
+      },
+      traveler: async () => {
+        await form.locator('[name="t0.v.relation"]').selectOption("WIFE");
+        await form.locator('[data-traveler="0"]').getByRole("radio", { name: "لا" }).check();
+      },
+    });
     await sendApplication("family");
   });
 
@@ -577,14 +602,14 @@ test("app · all eight services, each from the form to the file the customer ope
     await start.or(app.locator("#applicationForm")).first().waitFor({ timeout: 30_000 });
     if (await start.isVisible()) await start.click();
     const form = app.locator("#applicationForm");
-    await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check({ timeout: 30_000 });
-    const sailing = form.locator('[name="c.sailing"]');
-    await sailing.first().waitFor();
-    if ((await sailing.first().evaluate((el) => el.tagName)) === "SELECT") await sailing.selectOption({ label: await sailing.locator("option", { hasText: inDays(sailDay) }).first().innerText() });
-    else await form.getByRole("radio", { name: new RegExp(inDays(sailDay)) }).first().check();
-    await form.getByRole("radio", { name: /درجة أولى بسرير/ }).check();
-    await fill({ "t0.fullName": "أحمد محمد علي حسن", "t0.passportNo": `SYNF${next().slice(-4)}`, "t0.birthDate": "1988-02-02", "t0.nationality": "سوداني" });
-    await contact();
+    await fillApplication(app, { ...person, file: undefined, travelers: ["أحمد محمد علي حسن"], choice: async () => {
+      await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check({ timeout: 30_000 });
+      const sailing = form.locator('[name="c.sailing"]');
+      await sailing.first().waitFor();
+      if ((await sailing.first().evaluate((el) => el.tagName)) === "SELECT") await sailing.selectOption({ label: await sailing.locator("option", { hasText: inDays(sailDay) }).first().innerText() });
+      else await form.getByRole("radio", { name: new RegExp(inDays(sailDay)) }).first().check();
+      await form.getByRole("radio", { name: /درجة أولى بسرير/ }).check();
+    } });
     await sendApplication("ferry");
   });
   if (!only || only.split(",").includes("flight")) await test.step("flight", async () => {
@@ -598,22 +623,13 @@ test("app · all eight services, each from the form to the file the customer ope
     await app.locator("#flightSearchBtn").click();
     await app.locator("#requestWithoutSelection").click({ timeout: 30_000 });
     await app.locator("#applicationForm").waitFor({ timeout: 30_000 });
-    await fill({ "t0.fullName": "TEST PASSENGER", "t0.passportNo": `SYNT${next().slice(-5)}`, "t0.birthDate": "1990-01-01", "t0.nationality": "سوداني" });
-    await contact();
-    await files();
+    await fillApplication(app, { ...person, travelers: ["TEST PASSENGER"] });
     await sendApplication("flight");
   });
 
   const intake = async (name: string) => {
-    await app.locator('[name="t_name_0"]').waitFor({ timeout: 30_000 });
-    await fill({ "t_name_0": "TEST مسافر", name: "TEST عميل التطبيق", phone: APP_PHONE });
-    if (await app.locator('[name="t_passport_0"]').count()) await fill({ t_passport_0: `SYNE${next().slice(-5)}`, t_birth_0: "1990-01-01" });
-    if (await app.locator('[name="guarantorPhone"]').count()) await fill({ guarantorPhone: "+966501234567", g_name_0: "TEST ضامن", g_iqama_0: `2${next()}1`, g_expiry_0: inDays(365) });
-    if (await app.locator('[name="entryPort"]').count()) await fill({ entryPort: "أرقين" });
-    const keys = [...new Set(await app.locator("[data-slot-input]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.slotInput || "")))];
-    for (const [index, key] of keys.entries()) { await app.locator(`[data-slot-input="${key}"]`).last().setInputFiles(image); await expect(app.locator(".slot.slot-ok")).toHaveCount(index + 1, { timeout: 30_000 }); }
+    await fillIntake(app, { ...person, travelers: ["TEST مسافر"], values: { g_name_0: "TEST ضامن", g_iqama_0: `2${next()}1`, g_expiry_0: inDays(365) } });
     const go = async () => { const b = app.locator("#nextStepBtn:not([disabled])"); await b.waitFor(); await b.dispatchEvent("click"); };
-    if (await app.locator("#umrahStepLabel").count()) { await go(); await expect(app.locator("#umrahStepLabel")).toHaveAttribute("data-umrah-step", "3"); }
     if (await app.locator("#confirmTotal").count()) await app.locator("#confirmTotal").check();
     await submissionSlot();
     await go();
@@ -622,6 +638,7 @@ test("app · all eight services, each from the form to the file the customer ope
   if (!only || only.split(",").includes("umrah")) await test.step("umrah", async () => {
     await home();
     await app.locator("#homeUmrahBtn").click();
+    await app.locator("#startRequestBtn").click();
     const card = app.locator(".package-card", { hasText: "تأشيرة عمرة فقط" }).first();
     // With one bookable package the app picks it and moves on by itself.
     await card.waitFor({ state: "attached", timeout: 30_000 });
@@ -630,8 +647,9 @@ test("app · all eight services, each from the form to the file the customer ope
   });
   if (!only || only.split(",").includes("egypt")) await test.step("egypt", async () => {
     await home();
-    const variant = app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-BORDER"]');
-    await variant.click({ timeout: 30_000 });
+    await app.locator('#homeServices [data-service="egypt"]').click();
+    await app.locator("#startRequestBtn").click();
+    await app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-BORDER"]').click({ timeout: 30_000 });
     await intake("egypt");
   });
   await context.close();

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { loginAsSeededAdmin } from "./helpers";
+import { assertNoHorizontalOverflow, loginAsSeededAdmin } from "./helpers";
 import { a11yProblems } from "./support/a11y";
 
 // The staff desk (owner's UX brief 2026-12-23): the list keeps its filters and
@@ -50,15 +50,33 @@ test("cases: «/» searches, a filter is saved and applied, and «رجوع» ret
     await expect(tabs.getByRole("button", { name: tab })).toHaveAttribute("aria-pressed", "true");
   }
   expect(await a11yProblems(page)).toEqual([]);
+  // A refresh, or a link to a section, opens that section.
+  await tabs.getByRole("button", { name: "السعر والدفع" }).click();
+  await expect(page).toHaveURL(/tab=money/);
+  await page.reload();
+  await expect(tabs.getByRole("button", { name: "السعر والدفع" })).toHaveAttribute("aria-pressed", "true", { timeout: 15_000 });
   await page.getByTestId("case-back").click();
   await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible();
   await expect(page).not.toHaveURL(/requestId=/);
 });
 
-for (const path of ["/admin/operations", "/admin/my-work", "/admin/cases", "/admin/egypt", "/admin/payment-review"]) {
+for (const path of ["/admin/operations", "/admin/workboard", "/admin/cases", "/admin/egypt", "/admin/payment-review"]) {
   test(`${path}: every control has a name and readable text`, async ({ page }) => {
     await loginAsSeededAdmin(page);
     await page.goto(path, { waitUntil: "networkidle" });
     expect(await a11yProblems(page)).toEqual([]);
   });
 }
+
+test("staff pages fit a phone", async ({ browser, page }) => {
+  test.setTimeout(120_000);
+  await loginAsSeededAdmin(page);
+  const phone = await browser.newContext({ viewport: { width: 393, height: 727 }, isMobile: true, hasTouch: true, locale: "ar", baseURL: "http://localhost:3000", storageState: await page.context().storageState() });
+  const small = await phone.newPage();
+  for (const path of ["", "/workboard", "/cases", "/payment-review", "/invoices", "/support", "/umrah", "/umrah/groups", "/egypt", "/ferries", "/services", "/visas", "/service-prices", "/users"]) {
+    await small.goto(`/admin${path}`, { waitUntil: "networkidle" });
+    await expect(small.locator("h1, h2").first()).toBeVisible({ timeout: 15_000 });
+    expect.soft(await assertNoHorizontalOverflow(small), path || "/admin").toBeLessThanOrEqual(1);
+  }
+  await phone.close();
+});

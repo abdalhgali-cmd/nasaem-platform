@@ -309,51 +309,7 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
         </div>
       </header>
 
-      <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">رقم الطلب</dt><dd className="break-all font-mono text-xs font-bold" data-testid="umrah-reference">{journey.reference}</dd></div>
-        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">الباقة</dt><dd className="font-bold">{journey.packageLabel}</dd></div>
-        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">عدد المعتمرين</dt><dd className="font-bold">{journey.pilgrimCount}</dd></div>
-        {journey.lifecycle ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">مرحلة الطلب</dt><dd className="font-bold" data-testid="umrah-lifecycle" data-stage={journey.lifecycle.key}>{journey.lifecycle.label}</dd></div> : null}
-        {journey.refund && journey.refund.refunded > 0 ? <div className="col-span-2 rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30"><dt className="text-xs text-muted-foreground">الاسترداد</dt><dd className="font-bold" data-testid="umrah-refund">استُرد {journey.refund.refunded.toLocaleString("en-US")} من {journey.refund.paid.toLocaleString("en-US")}</dd></div> : null}
-        {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
-      </dl>
-
-      {journey.travelPlan !== undefined ? (
-        <section aria-label="تفاصيل الرحلة" className="space-y-2" data-testid="umrah-travel-plan">
-          <h3 className="text-sm font-bold">تفاصيل الرحلة</h3>
-          <TripDetails plan={journey.travelPlan ?? null} />
-        </section>
-      ) : null}
-
-      {journey.group ? <GroupProgram group={journey.group} /> : null}
-
-      <ol className="grid" aria-label="مراحل رحلتك" data-testid="umrah-stages">
-        {journey.stages.map((stage, index) => (
-          <li
-            key={stage.key}
-            className={`relative flex items-start gap-3 pb-3 ${stage.state === "not_included" ? "opacity-60" : ""}`}
-            aria-current={stage.state === "current" ? "step" : undefined}
-            data-state={stage.state}
-          >
-            {index < journey.stages.length - 1 ? (
-              <span aria-hidden className={`absolute top-6 bottom-0.5 w-0.5 start-[10px] ${stage.state === "done" ? "bg-[#d6aa4b]" : "bg-border"}`} />
-            ) : null}
-            <span
-              aria-hidden
-              className={`grid size-[22px] shrink-0 place-items-center rounded-full border-2 ${stage.state === "done" ? "border-[#d6aa4b] bg-[#d6aa4b] text-white" : stage.state === "current" ? "border-primary bg-background ring-4 ring-primary/10" : "border-border bg-background"}`}
-            >
-              {stage.state === "done" ? <Check className="size-3" /> : null}
-            </span>
-            <span className="grid gap-0.5">
-              <b className={`text-sm ${stage.state === "current" ? "text-primary" : "text-foreground"}`}>{stage.label}</b>
-              {stage.state === "current" && stage.status ? <small className="text-xs text-muted-foreground">{stage.status}</small> : null}
-              {stage.state === "not_included" ? <small className="text-xs text-muted-foreground">غير مشمولة في باقتك</small> : null}
-              <span className="sr-only"> — {STAGE_STATE[stage.state]}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-
+      {/* What to do now, then the files; the offer of tickets never comes before them. */}
       <div className={`grid gap-2 rounded-xl border p-3 ${now.actionRequired ? "border-amber-300 bg-amber-50" : "border-border bg-card"}`} data-testid="umrah-now">
         <h4 className="text-sm font-bold text-primary">ماذا يحدث الآن؟</h4>
         {now.stepLabel ? <p className="text-sm"><span className="text-xs text-muted-foreground">المرحلة الحالية: </span><b>{now.stepLabel}</b></p> : null}
@@ -425,6 +381,52 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
         </ul>
         {anyFiles ? null : <p className="mt-2 text-xs text-muted-foreground">تظهر هنا التأشيرات ومستندات الخدمات فور نشرها.</p>}
       </div>
+
+      {journey.travelPlan !== undefined ? (
+        <section aria-label="تفاصيل الرحلة" className="space-y-2" data-testid="umrah-travel-plan">
+          <h3 className="text-sm font-bold">تفاصيل الرحلة</h3>
+          <TripDetails plan={journey.travelPlan ?? null} />
+        </section>
+      ) : null}
+
+      {journey.group ? <GroupProgram group={journey.group} /> : null}
+
+      <ol className="grid" aria-label="مراحل رحلتك" data-testid="umrah-stages">
+        {journey.stages.map((stage, index) => (
+          <li
+            key={stage.key}
+            className={`relative flex items-start gap-3 pb-3 ${stage.state === "not_included" ? "opacity-60" : ""}`}
+            aria-current={stage.state === "current" ? "step" : undefined}
+            data-state={stage.state}
+          >
+            {index < journey.stages.length - 1 ? (
+              <span aria-hidden className={`absolute top-6 bottom-0.5 w-0.5 start-[10px] ${stage.state === "done" ? "bg-[#d6aa4b]" : "bg-border"}`} />
+            ) : null}
+            <span
+              aria-hidden
+              className={`grid size-[22px] shrink-0 place-items-center rounded-full border-2 ${stage.state === "done" ? "border-[#d6aa4b] bg-[#d6aa4b] text-white" : stage.state === "current" ? "border-primary bg-background ring-4 ring-primary/10" : "border-border bg-background"}`}
+            >
+              {stage.state === "done" ? <Check className="size-3" /> : null}
+            </span>
+            <span className="grid gap-0.5">
+              <b className={`text-sm ${stage.state === "current" ? "text-primary" : "text-foreground"}`}>{stage.label}</b>
+              {stage.state === "current" && stage.status ? <small className="text-xs text-muted-foreground">{stage.status}</small> : null}
+              {stage.state === "not_included" ? <small className="text-xs text-muted-foreground">غير مشمولة في باقتك</small> : null}
+              <span className="sr-only"> — {STAGE_STATE[stage.state]}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <dl className="grid grid-cols-2 gap-2 text-sm">
+        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">رقم الطلب</dt><dd className="break-all font-mono text-xs font-bold" data-testid="umrah-reference">{journey.reference}</dd></div>
+        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">الباقة</dt><dd className="font-bold">{journey.packageLabel}</dd></div>
+        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">عدد المعتمرين</dt><dd className="font-bold">{journey.pilgrimCount}</dd></div>
+        {journey.lifecycle ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">مرحلة الطلب</dt><dd className="font-bold" data-testid="umrah-lifecycle" data-stage={journey.lifecycle.key}>{journey.lifecycle.label}</dd></div> : null}
+        {journey.refund && journey.refund.refunded > 0 ? <div className="col-span-2 rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30"><dt className="text-xs text-muted-foreground">الاسترداد</dt><dd className="font-bold" data-testid="umrah-refund">استُرد {journey.refund.refunded.toLocaleString("en-US")} من {journey.refund.paid.toLocaleString("en-US")}</dd></div> : null}
+        {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
+      </dl>
+
       {journey.ticketBooking?.available || journey.ticketBooking?.inquiryId || inquiryId ? (
         <div className="mt-4 rounded-lg border border-border p-3" data-testid="umrah-ticket-booking">
           <h4 className="font-bold">حجز التذاكر بعد صدور التأشيرات</h4>
