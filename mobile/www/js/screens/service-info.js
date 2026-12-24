@@ -88,7 +88,7 @@ export async function renderServiceInfoScreen({ bodyEl, setTitle, params }) {
       </header>
       <dl class="nx-facts">
         <div><dt>الناتج</dt><dd>${esc(outcome)}</dd></div>
-        <div><dt>المطلوب منك</dt><dd id="needsMount" role="status">جارٍ التحميل…</dd></div>
+        <div><dt>المطلوب منك</dt><dd><div id="needsMount" role="status">جارٍ التحميل…</div></dd></div>
         <div><dt>الرسوم</dt><dd id="feesMount">${feesText(item)}</dd></div>
         <div><dt>المدة المتوقعة</dt><dd id="durationMount">${esc(duration || "يحددها الموظف بعد مراجعة طلبك.")}</dd></div>
         <div><dt>طريقة الاستلام</dt><dd>${esc(delivery)}</dd></div>

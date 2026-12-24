@@ -347,7 +347,7 @@ button, input, select, textarea { font-family: inherit; font-size: 16px; }
 .unread-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--gold); flex: 0 0 9px; margin-top: 6px; }
 
 .segmented { display: flex; gap: 8px; padding: 12px 16px; }
-.segmented-btn { flex: 1; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.segmented-btn { flex: 1; min-height: 48px; border: 1px solid var(--border); background: var(--surface); border-radius: 12px; padding: 10px; font-size: 13px; font-weight: 700; color: var(--text-muted); }
 .segmented-btn.active { background: var(--navy-light); color: #fff; border-color: var(--navy-light); }
 
 /* Empty / error states */

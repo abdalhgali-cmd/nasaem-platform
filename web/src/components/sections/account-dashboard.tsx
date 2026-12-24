@@ -2,6 +2,8 @@
 
 /* eslint-disable react-hooks/set-state-in-effect -- these effects synchronize remote customer data into local UI state. */
 import * as React from "react";
+import { NO_ACTION_NOW, REQUEST_GROUPS, groupRequests, requestTurn } from "@/lib/request-list-view";
+import { arabicNumber } from "@/lib/step-rail";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -152,7 +154,7 @@ type PublicService = { id: string; code: string; name: string; category: string;
 
 // Never a raw state name on the customer's screen.
 const PAYMENT_LABELS: Record<string, string> = {
-  NOT_REQUIRED: "لم يُفتح الدفع بعد", AWAITING_TRANSFER: "بانتظار التحويل", UNDER_REVIEW: "قيد المراجعة", CONFIRMED: "تأكد السداد",
+  NOT_REQUIRED: "لم يُفتح الدفع بعد", AWAITING_TRANSFER: "بانتظار التحويل", UNDER_REVIEW: "وصلنا إشعار التحويل، وهو قيد المراجعة", CONFIRMED: "تم اعتماد الدفع",
   UNPAID: "غير مدفوع", PARTIAL: "مدفوع جزئيًا", PAID: "مدفوع", REFUNDED: "مسترد", PENDING: "بانتظار المراجعة", FAILED: "لم يُقبل",
 };
 const INVOICE_LABELS: Record<string, string> = { PENDING: "بانتظار موافقتك", APPROVED: "وافقت عليها", REJECTED: "رفضتها" };
@@ -174,7 +176,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 const TABS = [
   { key: "overview", label: "نظرة عامة", icon: ClipboardList },
   { key: "orders", label: "طلباتي", icon: Package },
-  { key: "requests", label: "طلباتي العامة", icon: FileText },
+  { key: "requests", label: "طلبات الخدمات", icon: FileText },
   { key: "support", label: "المحادثات", icon: MessageCircle },
   { key: "notifications", label: "الإشعارات", icon: Bell },
   { key: "payments", label: "المدفوعات", icon: BadgePercent },
@@ -889,16 +891,30 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
 
   if (error) return <p className="text-sm text-red-600 dark:text-red-400">{error}</p>;
   if (!requests) return <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div>;
-  if (requests.length === 0) return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">لا توجد طلبات عامة مرتبطة بحسابك بعد. الطلبات التي بدأت من نموذج الخدمة العام ستظهر هنا بعد تسجيل الدخول.</div>;
+  if (requests.length === 0) return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">لا توجد طلبات خدمات في حسابك بعد. كل طلب ترسله يظهر هنا.</div>;
+
+  const grouped = groupRequests(requests);
+  // One line that says whose turn it is, from the server's own action list.
+  const turnLine = (request: CustomerRequest) => {
+    const turn = requestTurn(request);
+    if (turn.kind === "action") return <><strong>مطلوب منك:</strong> {turn.title}</>;
+    if (turn.kind === "waiting") return <><strong>{NO_ACTION_NOW}.</strong> {request.nextAction}</>;
+    return <strong>{turn.title}</strong>;
+  };
 
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <h3 className="text-sm font-bold text-foreground">طلباتي العامة</h3>
-        <p className="mt-1 text-xs text-muted-foreground">هذه الطلبات منفصلة عن طلبات الحساب، ويمكنك متابعة تفاصيلها من هنا أو عبر التتبع العام.</p>
+        <h3 className="text-sm font-bold text-foreground">طلبات الخدمات</h3>
+        <p className="mt-1 text-xs text-muted-foreground">العمرة والتأشيرات والعبّارات والطيران. ما ينتظر إجراءً منك يظهر أولًا.</p>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {requests.map((request) => (
+      {REQUEST_GROUPS.map(({ key, title }) => {
+        const rows = (grouped as Record<string, CustomerRequest[]>)[key];
+        return rows.length ? (
+          <section key={key} data-group={key} aria-label={title}>
+            <h3 className="mb-3 text-lg font-extrabold text-navy">{title} <span className="font-semibold text-muted-foreground">({arabicNumber(rows.length)})</span></h3>
+            <div className="grid gap-3 lg:grid-cols-2">
+        {rows.map((request) => (
           <button key={request.id} type="button" onClick={() => openRequest(request.id)} className="rounded-2xl border border-border bg-card p-5 text-start shadow-sm outline-none transition hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-bold text-primary" dir="ltr">{request.requestNumber}</span>
@@ -906,10 +922,13 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
             </div>
             <p className="mt-3 text-sm font-bold text-foreground">{request.service?.name || "طلب خدمة"}</p>
             <p className="mt-1 text-xs text-muted-foreground">آخر تحديث: {formatDate(request.latestUpdateAt)}</p>
-            <div className="mt-3 rounded-xl border border-accent/30 bg-accent/5 p-3 text-xs text-foreground"><strong>الخطوة التالية:</strong> {request.nextAction}</div>
+            <div className={`mt-3 rounded-xl border p-3 text-sm text-foreground ${key === "action" ? "border-accent bg-accent/10" : "border-border bg-background"}`}>{turnLine(request)}</div>
           </button>
         ))}
-      </div>
+            </div>
+          </section>
+        ) : null;
+      })}
       {selectedId && detail ? (
         <div className="rounded-2xl border border-primary/30 bg-card p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">

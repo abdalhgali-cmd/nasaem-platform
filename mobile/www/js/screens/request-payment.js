@@ -122,8 +122,8 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
       ${sdgText ? `<p class="field-hint">ما يعادل <bdi>${esc(sdgText)}</bdi> بسعر الصرف المعتمد لهذه الفاتورة</p>`
         : !rateOpen && summary.currency && summary.currency !== "SDG" ? `<p class="field-hint" id="paymentSdgUnavailable">المقابل بالجنيه السوداني غير متاح لهذه الفاتورة.</p>` : ""}
       ${summary.rejectionReason ? `<p class="field-error" role="alert">لم يُقبل الإشعار السابق: ${esc(summary.rejectionReason)}</p>` : ""}
-      ${underReview ? `<p class="status-note" id="paymentUnderReview" role="status"><b>بانتظار مراجعة الدفع</b> — وصل إشعار التحويل، ويؤكد موظف الوكالة استلام المبلغ بعد مطابقته مع البنك.</p>` : ""}
-      ${confirmed ? `<p class="status-note status-success" id="paymentConfirmed" role="status"><b>تم تأكيد الدفع</b> — لا تحتاج إلى إجراء آخر الآن. طلبك في انتظار بدء التنفيذ من فريق الوكالة.</p>` : ""}
+      ${underReview ? `<p class="status-note" id="paymentUnderReview" role="status"><b>بانتظار مراجعة الدفع</b> — وصلنا إشعار التحويل، وهو بانتظار مراجعة المحاسب ومطابقته مع البنك. لا تحوّل مرة أخرى.</p>` : ""}
+      ${confirmed ? `<p class="status-note status-success" id="paymentConfirmed" role="status"><b>تم اعتماد الدفع</b> — لا تحتاج إلى إجراء آخر الآن. طلبك في انتظار بدء التنفيذ من فريق الوكالة.</p>` : ""}
       ${canTransfer ? rateNoticeHtml(summary.paymentRate, esc) : ""}
       ${canTransfer
         ? options.length

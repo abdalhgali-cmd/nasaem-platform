@@ -220,7 +220,7 @@ export async function chooseEgypt(app: Page, code: string) {
 }
 
 // ---- the website's step-by-step forms (one [data-flow-step] at a time)
-const webFlow = (page: Page) => page.locator("[data-flow-step]").first();
+export const webFlow = (page: Page) => page.locator("[data-flow-step]").first();
 /** «التالي» on the website, and the next page is really there. */
 export async function webNext(page: Page) {
   const at = async () => `${await webFlow(page).getAttribute("data-flow-step")}:${await page.locator("[data-traveler]").first().getAttribute("data-traveler", { timeout: 500 }).catch(() => "")}`;

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 const LOGO_CLASS =
-  "h-16 w-auto shrink-0 sm:h-[4.5rem]";
+  "h-16 max-h-[72px] w-auto shrink-0 sm:h-[4.5rem]";
 
 const LOGO_ALT = "نسائم الحرمين للسفر والسياحة";
 

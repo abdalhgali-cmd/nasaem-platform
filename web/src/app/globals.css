@@ -263,7 +263,19 @@
    fieldsets a fixed minimum width that text at reading size exceeds. */
 .nx-site fieldset { min-inline-size: 0; }
 .nx-site :is(input, select, textarea) { max-width: 100%; }
-.nx-site :is(form, fieldset) :is(.grid, .flex-col) > *, .nx-site .grid > :has(> form) { min-width: 0; }
+.nx-site :is(form, fieldset) .flex-col > * { min-width: 0; }
+/* With enlarged text a long button wraps instead of leaving the screen. */
+.nx-site a[data-slot="button"], .nx-site button[data-slot="button"] { height: auto; max-width: 100%; white-space: normal; text-align: center; }
+.nx-site .grid > * { min-width: 0; }
+@container (max-width: 9rem) { .nx-services { grid-template-columns: minmax(0, 1fr); } }
+/* On a touch screen everything that is pressed is at least 48px tall; with a
+   mouse the page keeps its density. */
+@media (pointer: coarse) {
+  .nx-site :is(button, select, input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]), a[data-slot="button"]) { min-height: 48px; }
+  .nx-site :is(button, a[data-slot="button"]) { min-width: 48px; }
+  .nx-site :is(footer, nav) a, .nx-site :is(section) a:is([href^="tel:"], [href^="mailto:"]) { display: inline-flex; align-items: center; min-height: 48px; min-width: 48px; }
+  .nx-site footer li + li { margin-top: 0; }
+}
 .nx-site a[href^="mailto:"] { overflow-wrap: anywhere; }
 
 .nx-flow { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }

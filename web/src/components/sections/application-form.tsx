@@ -549,7 +549,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
 
 /** Two large buttons around the number. */
 export function Counter({ label, value, min = 1, max, onChange, hint }: { label: string; value: number; min?: number; max: number; onChange: (value: number) => void; hint?: string }) {
-  const button = "grid size-14 shrink-0 place-items-center rounded-xl border-[1.5px] border-primary text-2xl font-bold text-primary transition hover:bg-primary/5 disabled:border-border disabled:text-muted-foreground dark:text-secondary";
+  const button = "grid size-[56px] shrink-0 place-items-center rounded-xl border-[1.5px] border-primary text-2xl font-bold text-primary transition hover:bg-primary/5 disabled:border-border disabled:text-muted-foreground dark:text-secondary";
   return (
     <div role="group" aria-label={label} className="grid gap-2">
       <span className="text-base font-bold">{label}</span>

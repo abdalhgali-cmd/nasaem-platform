@@ -46,7 +46,7 @@ export function SiteHeader({
           : "border-b border-transparent bg-background"
       )}
     >
-      <div className="mx-auto flex h-20 w-full max-w-[100rem] items-center justify-between gap-2 px-4 sm:px-8 lg:px-10">
+      <div className="mx-auto flex min-h-20 w-full max-w-[100rem] items-center justify-between gap-2 px-[16px] sm:px-8 lg:px-10">
         <Logo urls={logoUrls} />
 
         <nav
@@ -91,13 +91,13 @@ export function SiteHeader({
           </Button>
         </div>
 
-        <div className="flex items-center gap-1 xl:hidden">
+        <div className="flex min-w-0 items-center gap-1 xl:hidden">
           <span className="hidden min-[400px]:block"><ThemeToggle /></span>
           <AccountEntry />
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="فتح القائمة">
-                <Menu className="size-6" />
+              <Button variant="ghost" size="icon" className="size-[48px] shrink-0" aria-label="فتح القائمة">
+                <Menu className="size-[24px]" />
               </Button>
             </SheetTrigger>
             <SheetContent>

@@ -88,6 +88,7 @@ function ProgramForm({ group, busy, send }: { group: Detail; busy: boolean; send
   const [departure, setDeparture] = React.useState(toInput(group.departureAt));
   const [back, setBack] = React.useState(toInput(group.returnAt));
   const [events, setEvents] = React.useState<GroupEvent[]>(() => group.events.map((e) => ({ ...e, startsAt: toInput(e.startsAt), endsAt: toInput(e.endsAt) })));
+  const [asking, setAsking] = React.useState(false);
   const change = (index: number, patch: Partial<GroupEvent>) => setEvents((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   async function save() {
     const program = events.filter((e) => e.startsAt).map((e) => ({ kind: e.kind, title: e.title.trim() || KINDS[e.kind], startsAt: toIso(e.startsAt), endsAt: toIso(e.endsAt || ""), place: e.place || null, mapUrl: e.mapUrl || null, notes: e.notes || null }));
@@ -116,8 +117,21 @@ function ProgramForm({ group, busy, send }: { group: Detail; busy: boolean; send
       <div className="flex flex-wrap gap-2">
         <button type="button" className={cx(btn.base, btn.secondary, btn.md)} onClick={() => setEvents((rows) => [...rows, { kind: rows.length ? "VISIT" : "GATHERING", title: "", startsAt: rows.at(-1)?.startsAt || departure }])}><Plus aria-hidden="true" />إضافة موعد</button>
         <button type="button" disabled={busy} className={cx(btn.base, btn.primary, btn.md)} onClick={() => void save()}>حفظ البرنامج</button>
-        <button type="button" disabled={busy || !group.events.length} className={cx(btn.base, btn.secondary, btn.md)} onClick={() => void send("/publish", "POST", null, (p) => `نُشر البرنامج، وسُجّل الإشعار لـ ${p.notified ?? 0} طلب.`)}>نشر للعملاء (للمدير)</button>
+        <button type="button" disabled={busy || !group.events.length} aria-expanded={asking} className={cx(btn.base, btn.secondary, btn.md)} onClick={() => setAsking(true)}>نشر للعملاء (للمدير)</button>
       </div>
+      {asking ? (
+        <div role="group" aria-label="مراجعة النشر" data-testid="group-publish-preview" className="rounded-xl border-2 border-accent bg-accent/5 p-4 text-sm">
+          <p className="font-black">سيرى العملاء هذا البرنامج ويصلهم إشعار</p>
+          <p className="mt-1">{group.requests.length ? `الطلبات المتأثرة الآن: ${group.requests.length} — ${group.requests.map((r) => r.name).join("، ")}` : "لا طلبات في الفوج الآن. يظهر البرنامج لكل طلب يُضاف إليه لاحقًا."}</p>
+          <p className="mt-1">المغادرة: <b>{show(group.departureAt)}</b> · العودة: <b>{show(group.returnAt)}</b></p>
+          <ol className="mt-2 space-y-1">{group.events.map((e) => <li key={e.id}>{show(e.startsAt)} — <b>{e.title}</b>{e.place ? ` · ${e.place}` : ""}</li>)}</ol>
+          <p className="mt-2 text-muted-foreground">يُنشر آخر برنامج محفوظ. أي تعديل لم تحفظه لا يدخل فيه.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" disabled={busy} className={cx(btn.base, btn.primary, btn.md)} onClick={() => void send("/publish", "POST", null, (p) => `نُشر البرنامج، وسُجّل الإشعار لـ ${p.notified ?? 0} طلب.`)}>تأكيد النشر</button>
+            <button type="button" disabled={busy} className={cx(btn.base, btn.ghost, btn.md)} onClick={() => setAsking(false)}>إلغاء</button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

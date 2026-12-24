@@ -149,7 +149,10 @@ test.describe.serial("USD invoice settled in SDG into an agency-approved account
     const uploaded = app.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
     await app.locator("#sendReceiptBtn").click();
     expect((await uploaded).status()).toBe(201);
-    await expect(app.locator("#submittedPaymentStatus")).toHaveText("بانتظار مراجعة الدفع", { timeout: 15_000 });
+    // The same screen stays and says it is under review, never paid.
+    await expect(app.locator("#paymentUnderReview")).toContainText("بانتظار مراجعة الدفع", { timeout: 15_000 });
+    await expect(app.locator("#paymentConfirmed")).toHaveCount(0);
+    await expect(app.locator("#sendReceiptBtn")).toHaveCount(0);
     if (SHOTS) await app.screenshot({ path: path.join(SHOTS, "receipt-under-review-390.png"), fullPage: true });
 
     // Reopening the link shows the review state, no second upload form.
@@ -168,7 +171,7 @@ test.describe.serial("USD invoice settled in SDG into an agency-approved account
     await row.click();
     const receipts = office.locator("[data-cr-transfer-receipts]");
     await expect(receipts).toBeVisible({ timeout: 15_000 });
-    await expect(receipts).toContainText("782,000");
+    await expect(receipts).toContainText(/782,000|٧٨٢٬٠٠٠/); // the back office writes amounts in Arabic digits
     await expect(receipts).toContainText("SDG");
     await expect(receipts).toContainText("بنك الجنيه للاختبار");
     await expect(receipts).toContainText(accountNumber);

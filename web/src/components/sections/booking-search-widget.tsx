@@ -144,7 +144,7 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
         <p className="mt-1 text-sm text-muted-foreground">اختر الخدمة لترى سعرها المنشور وما تحتاج إلى تجهيزه.</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="اختيار مسار الخدمة">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-2 sm:grid-cols-4" role="tablist" aria-label="اختيار مسار الخدمة">
         {availablePaths.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
@@ -193,12 +193,12 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
                 </label>
               ) : null}
 
-              <div className={cn("flex items-start justify-between gap-4", choices.length > 1 && "mt-5")}>
+              <div className={cn("flex flex-wrap items-start justify-between gap-4", choices.length > 1 && "mt-5")}>
                 <div>
                   <h3 className="text-xl font-extrabold text-foreground">{selected.name}</h3>
                   {selected.description ? <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted-foreground">{selected.description}</p> : null}
                 </div>
-                <div className="shrink-0 rounded-2xl bg-primary/5 px-3 py-2 text-left">
+                <div className="max-w-full rounded-2xl bg-primary/5 px-3 py-2 text-left">
                   <span className="block text-xs font-bold text-muted-foreground">السعر</span>
                   <strong className={cn("mt-0.5 block text-sm", fixedPriceUnavailable ? "text-destructive" : "text-primary dark:text-secondary")} dir="ltr">
                     {selected.pricingMode === "FIXED"

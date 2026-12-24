@@ -951,6 +951,7 @@ function OverviewTab({
           {caseRow.assignedUser?.fullName ?? "لم تُسند هذه الحالة لأي موظف بعد."}
         </p>
         <select
+          aria-label="الموظف المسؤول"
           value={caseRow.assignedUser?.id ?? ""}
           disabled={busy}
           onChange={(e) => {

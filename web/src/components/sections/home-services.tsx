@@ -26,7 +26,7 @@ function otherServices({ services, visaTypes, packages }: PublicCatalog) {
 }
 
 const row = "flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-start text-navy transition hover:border-primary";
-const tile = "flex h-full min-h-28 flex-col items-center justify-start gap-2 rounded-2xl border border-border bg-card px-1 py-3 text-center text-sm font-bold leading-snug text-navy sm:min-h-40 sm:justify-center sm:gap-3 sm:px-3 sm:text-lg";
+const tile = "flex h-full min-h-28 flex-col items-center justify-start gap-2 rounded-2xl border border-border bg-card px-1 py-3 text-center text-sm font-bold leading-snug wrap-anywhere text-navy sm:min-h-40 sm:justify-center sm:gap-3 sm:px-3 sm:text-lg";
 
 export function HomeServices({ catalog: initial }: { catalog: PublicCatalog }) {
   const [catalog, setCatalog] = React.useState(initial);

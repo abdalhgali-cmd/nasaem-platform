@@ -717,7 +717,7 @@ function RequestPaymentStep({
       <div className="mt-4 rounded-xl border border-sky-500/30 bg-sky-500/5 p-4 text-sm" role="status" data-testid="payment-under-review">
         <span className="font-bold text-foreground">بانتظار مراجعة الدفع</span>
         <p className="mt-1 text-xs text-muted-foreground">
-          وصلنا إثبات التحويل وهو قيد المراجعة لدى المحاسب. لا يُعتبر الطلب مدفوعًا حتى يؤكد فريقنا استلام المبلغ.
+          وصلنا إشعار التحويل، وهو بانتظار مراجعة المحاسب. لا تحوّل مرة أخرى. لا يُعتبر الطلب مدفوعًا حتى يؤكد فريقنا استلام المبلغ.
         </p>
       </div>
     );

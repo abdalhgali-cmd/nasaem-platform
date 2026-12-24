@@ -153,6 +153,6 @@ test("signed in without the API's cookie: a country visa request is filed under 
   const id = (await reference.innerText()).trim();
   const listed = page.waitForResponse((r) => r.url().endsWith("/api/customer/requests"));
   await page.goto("/account");
-  await page.getByRole("tab", { name: "طلباتي العامة" }).click();
+  await page.getByRole("tab", { name: "طلبات الخدمات" }).click();
   expect(((await (await listed).json()).data as { id: string }[]).map((r) => r.id)).toContain(id);
 });

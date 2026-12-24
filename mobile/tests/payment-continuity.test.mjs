@@ -15,7 +15,7 @@ test("payment stays one continuous journey from receipt review to execution wait
 
 test("receipt upload refreshes the same payment screen instead of finishing outside it", async () => {
   const source = await readFile(new URL("../www/js/screens/request-payment.js", import.meta.url), "utf8");
-  assert.match(source, /تم تأكيد الدفع/);
+  assert.match(source, /تم اعتماد الدفع/);
   assert.match(source, /طلبك في انتظار بدء التنفيذ/);
   assert.match(source, /renderRequestPaymentScreen\(\{ bodyEl, params: paymentParams \}\)/);
   assert.doesNotMatch(source, /finish\(paymentParams, request \|\| summary\)/);

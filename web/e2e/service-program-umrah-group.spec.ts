@@ -40,7 +40,12 @@ test("publish a program, add a request, postpone the group: the customer sees th
   await program.getByTestId("program-event").getByLabel("المكان").fill("TEST صالة المطار");
   await program.getByRole("button", { name: "حفظ البرنامج" }).click();
   await expect(program.getByRole("status")).toContainText("لا يراه العملاء قبل النشر");
+  // Publishing is previewed first: who is affected and what they will see.
   await program.getByRole("button", { name: /نشر للعملاء/ }).click();
+  const preview = program.getByTestId("group-publish-preview");
+  await expect(preview).toContainText("TEST صالة المطار");
+  await expect(program.getByRole("status")).not.toContainText("نُشر البرنامج");
+  await preview.getByRole("button", { name: "تأكيد النشر" }).click();
   await expect(program.getByRole("status")).toContainText("نُشر البرنامج");
 
   await page.goto(`/admin/cases?requestId=${requestId}&tab=umrah`);

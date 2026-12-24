@@ -71,7 +71,7 @@ export default defineConfig({
       // (no real backend state needed), so it's safe alongside this
       // project's real-backend specs — it never touches the shared dev
       // database or its rate limiters.
-      testMatch: [/all-services-directory\.spec\.ts/, /platform3\.spec\.ts/, /account-registration\.spec\.ts/, /egypt-passport-upload\.spec\.ts/, /home-service-entry\.spec\.ts/, /header-entry\.spec\.ts/, /p0-request-ux\.spec\.ts/, /website-fixed-price\.spec\.ts/, /website-fixed-price-real\.spec\.ts/, /website-payment-step\.spec\.ts/, /website-payment-settlement\.spec\.ts/, /admin-workflow\.spec\.ts/, /umrah-payment-journey\.spec\.ts/, /payment-recovery\.spec\.ts/, /admin-cases-filters\.spec\.ts/, /admin-shell\.spec\.ts/, /admin-unified\.spec\.ts/, /admin-operations-center\.spec\.ts/, /admin-egypt-workspace\.spec\.ts/, /admin-umrah-workspace\.spec\.ts/, /admin-umrah-visa-state\.spec\.ts/, /admin-departments\.spec\.ts/, /service-program-[a-z-]+\.spec\.ts/, /admin-umrah-travel-plan\.spec\.ts/, /umrah-acceptance\.spec\.ts/, /account-correction\.spec\.ts/, /umrah-recovery-journey\.spec\.ts/, /umrah-guarantors\.spec\.ts/, /customer-ux-umrah-egypt\.spec\.ts/, /security-umrah-egypt\.spec\.ts/, /ops-model\.spec\.ts/, /passport-scan-review\.spec\.ts/, /hotel-ferry-forms\.spec\.ts/],
+      testMatch: [/all-services-directory\.spec\.ts/, /platform3\.spec\.ts/, /account-registration\.spec\.ts/, /egypt-passport-upload\.spec\.ts/, /home-service-entry\.spec\.ts/, /header-entry\.spec\.ts/, /p0-request-ux\.spec\.ts/, /website-fixed-price\.spec\.ts/, /website-fixed-price-real\.spec\.ts/, /website-payment-step\.spec\.ts/, /website-payment-settlement\.spec\.ts/, /admin-workflow\.spec\.ts/, /umrah-payment-journey\.spec\.ts/, /payment-recovery\.spec\.ts/, /admin-cases-filters\.spec\.ts/, /admin-shell\.spec\.ts/, /admin-unified\.spec\.ts/, /admin-operations-center\.spec\.ts/, /admin-egypt-workspace\.spec\.ts/, /admin-umrah-workspace\.spec\.ts/, /admin-umrah-visa-state\.spec\.ts/, /admin-departments\.spec\.ts/, /service-program-[a-z-]+\.spec\.ts/, /admin-umrah-travel-plan\.spec\.ts/, /umrah-acceptance\.spec\.ts/, /account-correction\.spec\.ts/, /umrah-recovery-journey\.spec\.ts/, /umrah-guarantors\.spec\.ts/, /customer-ux-umrah-egypt\.spec\.ts/, /security-umrah-egypt\.spec\.ts/, /ops-model\.spec\.ts/, /passport-scan-review\.spec\.ts/, /hotel-ferry-forms\.spec\.ts/, /ux-site\.spec\.ts/, /ux-desk\.spec\.ts/],
       use: { ...devices["Desktop Chrome"], baseURL: "http://localhost:3000" },
     },
     {
@@ -79,7 +79,7 @@ export default defineConfig({
       // back-office: requests with several travelers, per-traveler documents,
       // staff review, price, payment accounts and receipt review.
       name: "mobile-app",
-      testMatch: [/mobile-app\.spec\.ts/, /service-journeys\.spec\.ts/, /pricing-progress\.spec\.ts/, /egypt-approval\.spec\.ts/, /egypt-pricing\.spec\.ts/],
+      testMatch: [/mobile-app\.spec\.ts/, /service-journeys\.spec\.ts/, /pricing-progress\.spec\.ts/, /egypt-approval\.spec\.ts/, /egypt-pricing\.spec\.ts/, /ux-app\.spec\.ts/, /e2e\/payment-settlement\.spec\.ts/],
       timeout: 90_000,
       use: { ...devices["Pixel 5"], baseURL: "http://localhost:8081" },
     },

@@ -268,7 +268,7 @@ export function EgyptQueue() {
           </label>
         </div>
         {data ? (
-          <div className="flex flex-wrap gap-2 border-t border-border px-5 py-3" aria-label="عدد الطلبات حسب المرحلة">
+          <div className="flex flex-wrap gap-2 border-t border-border px-5 py-3" role="group" aria-label="عدد الطلبات حسب المرحلة">
             {Object.entries(data.counts).filter(([, count]) => count > 0).map(([key, count]) => (
               <button key={key} type="button" data-egypt-stage-count={key} aria-pressed={filters.stage === key} onClick={() => setFilters({ ...filters, stage: filters.stage === key ? "" : key })} className={cx("inline-flex h-8 items-center gap-2 rounded-full border px-3 text-xs font-bold", filters.stage === key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted")}>
                 {stageLabels[key] || key}<span className="tabular-nums">{count}</span>

@@ -228,7 +228,7 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
 
     // ---- customer: one of two issued, the visa beside pilgrim 1, the next step said
     await page.goto("/account");
-    await page.getByRole("tab", { name: "طلباتي العامة" }).click();
+    await page.getByRole("tab", { name: "طلبات الخدمات" }).click();
     await page.getByRole("button").filter({ hasText: requestId }).first().click();
     const journey = page.getByTestId("umrah-journey");
     await expect(journey).toBeVisible({ timeout: 15_000 });

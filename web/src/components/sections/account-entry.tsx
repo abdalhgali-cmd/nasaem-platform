@@ -17,8 +17,8 @@ function useSignedIn(watch: string | null) {
 export function AccountEntry() {
   const signedIn = useSignedIn(usePathname());
   return (
-    <Link href={signedIn ? "/account" : "/account/login"} className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-xl border-[1.5px] border-primary px-3 text-sm font-bold text-primary transition hover:bg-primary/5 dark:text-secondary" data-testid="header-account">
-      <UserRound className="size-5" aria-hidden="true" />{signedIn ? "حسابي" : "تسجيل الدخول"}
+    <Link href={signedIn ? "/account" : "/account/login"} className="inline-flex min-h-[48px] min-w-0 items-center gap-2 rounded-xl border-[1.5px] border-primary px-[12px] text-sm font-bold leading-snug text-primary transition hover:bg-primary/5 dark:text-secondary" data-testid="header-account">
+      <UserRound className="size-[20px] shrink-0" aria-hidden="true" />{signedIn ? "حسابي" : "تسجيل الدخول"}
     </Link>
   );
 }
