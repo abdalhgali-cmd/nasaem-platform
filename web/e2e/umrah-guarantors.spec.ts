@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { webCount, webNext, webNextUntil } from "./app-steps";
+import { webCount, webNext } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // Umrah on the website with two guarantors (owner brief 2026-12-13): each

@@ -2,7 +2,7 @@ import { api, apiUpload, ApiError, getToken } from "../api.js";
 import { CONFIG } from "../config.js";
 import { esc, money, toast, skeletonList, emptyState, errorState, setLoading, confirmDialog } from "../ui.js";
 import { icon } from "../icons.js";
-import { go } from "../router.js";
+import { go, goToTab } from "../router.js";
 import { openFile } from "../open-file.js";
 import * as tracking from "../tracking.js";
 import { showOtpSupport } from "../otp-support.js";
@@ -17,7 +17,12 @@ import { applicationHtml, biometricFormHtml, flightAlternativesHtml, flightReser
 import { expediteHtml } from "../support-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
-import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
+import { REQUEST_GROUPS, formatRequestUpdatedAt, groupRequests, requestTurn } from "../request-list-view.js";
+import { listDrafts } from "../drafts.js";
+import { arabicNumber } from "../step-rail.js";
+import { serviceArt } from "../service-art.js";
+import { EIGHT_SERVICES } from "../service-finder.js";
+import { resumeDraft } from "./home.js";
 
 // ContactRequest.status (the case lifecycle a staff member works) only has
 // these three values — everything a customer actually cares about day to
@@ -86,20 +91,47 @@ export async function renderRequestsTabScreen(ctx) {
   return renderGuestTrackingScreen(ctx);
 }
 
+const nameOf = (request) => request.serviceRef?.name || request.service?.name || request.visaType?.name || (typeof request.service === "string" ? request.service : "") || "طلب خدمة";
+const artFor = (code, size = 40) => serviceArt(EIGHT_SERVICES.find((service) => service.codes.some((candidate) => String(code || "").toUpperCase().startsWith(candidate)))?.key, size);
+
+// Unsent drafts of this phone, then the requests by whose turn it is. The two
+// never look alike: a draft is dashed and says it was not sent.
+function requestGroupsHtml(requests) {
+  const drafts = listDrafts();
+  const groups = groupRequests(requests);
+  const row = (request) => {
+    const turn = requestTurn(request);
+    const updated = formatRequestUpdatedAt(request.latestUpdateAt || request.updatedAt || request.createdAt);
+    return `
+      <li><button class="nx-task request-row" data-id="${esc(request.id)}" data-kind="${turn.kind === "action" ? "action" : "waiting"}">
+        <span class="nx-task-art">${artFor(request.visaType?.code || request.serviceRef?.code || request.service?.code)}</span>
+        <span class="nx-task-copy"><small>${esc(nameOf(request))}</small><b>${esc(turn.title)}</b>
+          ${turn.detail || turn.reason ? `<span>${esc(turn.reason || turn.detail)}</span>` : ""}
+          ${turn.more ? `<span>و${arabicNumber(turn.more)} بنود أخرى</span>` : ""}
+          ${updated ? `<span class="request-updated-at">آخر تحديث: ${esc(updated)}</span>` : ""}</span>
+        ${icon("chevron-start", { size: 20 })}
+      </button></li>`;
+  };
+  const section = (key, title, rows) => (rows.length ? `<section class="nx-stack" data-group="${key}" aria-label="${esc(title)}"><h2>${esc(title)} <span>(${arabicNumber(rows.length)})</span></h2><ul class="nx-task-list">${rows.join("")}</ul></section>` : "");
+  return [
+    section("drafts", "مسودات لم تُرسل", drafts.map((draft, index) => `<li><button class="nx-task" data-kind="draft" data-draft="${index}"><span class="nx-task-art">${artFor(draft.item.code)}</span><span class="nx-task-copy"><small>لم يُرسل بعد</small><b>أكمل طلب ${esc(draft.item.name)}</b>${draft.stepTitle ? `<span>بقيت: ${esc(draft.stepTitle)}</span>` : ""}</span>${icon("chevron-start", { size: 20 })}</button></li>`)),
+    ...REQUEST_GROUPS.map(({ key, title }) => section(key, title, groups[key].map(row))),
+  ].join("");
+}
+function bindRequestGroups(root, screen) {
+  const drafts = listDrafts();
+  root.querySelectorAll("[data-draft]").forEach((button) => button.addEventListener("click", () => resumeDraft(drafts[Number(button.dataset.draft)])));
+  root.querySelectorAll(".request-row").forEach((button) => button.addEventListener("click", () => go(screen, { requestId: button.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" })));
+}
+
 export async function renderMyRequestsScreen({ bodyEl }) {
   bodyEl.innerHTML = `
-    <p class="mode-banner">${icon("user", { size: 16 })}<span>طلباتي — الحالة المباشرة من الوكالة</span></p>
-    <div class="requests-live-bar"><span><i aria-hidden="true"></i> متصل بلوحة الإدارة</span><button type="button" class="link-btn" id="refreshRequestsBtn">تحديث الآن</button></div>
-    <div class="segmented" id="requestsFilter">
-      <button class="segmented-btn active" data-filter="current">الحالية</button>
-      <button class="segmented-btn" data-filter="past">السابقة</button>
-    </div>
-    <div id="requestsList" class="list">${skeletonList(4)}</div>
+    <div id="requestsList" class="nx-requests">${skeletonList(4)}</div>
+    <button class="link-btn" id="refreshRequestsBtn">${icon("refresh", { size: 18 })} تحديث الآن</button>
     <button class="link-btn track-other-btn" id="trackOtherBtn">تتبع طلب أُرسل برقم هاتف آخر</button>
   `;
   bodyEl.querySelector("#trackOtherBtn").addEventListener("click", () => go("guestTracking", {}, { title: "تتبع برقم الهاتف", tab: "requests" }));
 
-  let all = [];
   const listEl = bodyEl.querySelector("#requestsList");
   let loading = false;
 
@@ -108,54 +140,26 @@ export async function renderMyRequestsScreen({ bodyEl }) {
     loading = true;
     try {
       const res = await api("/customer/requests?limit=100");
-      all = res.data || [];
-      renderFilter(bodyEl.querySelector(".segmented-btn.active").dataset.filter);
+      const html = requestGroupsHtml(res.data || []);
+      if (html) {
+        listEl.innerHTML = html;
+        bindRequestGroups(listEl, "requestDetail");
+      } else {
+        listEl.innerHTML = emptyState({
+          icon: "requests", title: "لا توجد طلبات بعد", hint: "اختر خدمتك من الرئيسية، وسيظهر كل تحديث هنا.",
+          action: '<button type="button" class="primary" id="emptyStartRequestBtn">ابدأ طلبًا جديدًا</button>',
+        });
+        listEl.querySelector("#emptyStartRequestBtn").addEventListener("click", () => goToTab("home", "home", { title: "" }));
+      }
       if (!quiet) toast("تم تحديث طلباتك");
     } catch (error) {
-      if (!quiet) listEl.innerHTML = errorState(error.message, { onRetry: load, title: "تعذر تحديث طلباتك", hint: "طلباتك المحفوظة لم تتغير. تحقق من الاتصال ثم أعد المحاولة." });
+      // What is already on screen stays; only a first load shows the failure.
+      if (!quiet || !listEl.querySelector(".request-row")) listEl.innerHTML = errorState(error.message, { onRetry: load, title: "تعذر تحديث طلباتك", hint: "طلباتك المحفوظة لم تتغير. تحقق من الاتصال ثم أعد المحاولة." });
     } finally {
       loading = false;
     }
   }
 
-  function renderFilter(filter) {
-    const items = all.filter((request) => (filter === "current" ? request.status !== "CLOSED" : request.status === "CLOSED"));
-    if (!items.length) {
-      listEl.innerHTML = emptyState({
-        icon: "requests",
-        title: filter === "current" ? "لا توجد طلبات حالية" : "لا توجد طلبات سابقة",
-        hint: filter === "current" ? "اختر خدمتك من خدمات الوكالة، وسيظهر كل تحديث هنا." : "ستظهر هنا الطلبات المكتملة أو المغلقة.",
-        action: filter === "current" ? '<button type="button" class="primary" id="emptyStartRequestBtn">ابدأ طلبًا جديدًا</button>' : "",
-      });
-      listEl.querySelector("#emptyStartRequestBtn")?.addEventListener("click", () => goToTab("home", "home", { title: "" }));
-      return;
-    }
-    listEl.innerHTML = items.map((request) => {
-      const live = requestListState(request);
-      const updated = formatRequestUpdatedAt(live.updatedAt);
-      return `
-      <button class="list-item request-row" data-id="${esc(request.id)}">
-        <div class="list-item-icon">${icon("requests", { size: 20 })}</div>
-        <div class="list-item-body">
-          <strong>${esc(request.service?.name || request.visaType?.name || "طلب خدمة")}</strong>
-          <p class="request-live-status">${esc(live.status)}</p>
-          <small class="request-next-copy">التالي: ${esc(live.nextAction)}</small>
-          ${updated ? `<small class="request-updated-at">آخر تحديث: ${esc(updated)}</small>` : ""}
-        </div>
-        <span class="status-pill">${esc(requestStatusLabel(request))}</span>
-      </button>`;
-    }).join("");
-    listEl.querySelectorAll(".request-row").forEach((row) => {
-      row.addEventListener("click", () => go("requestDetail", { requestId: row.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" }));
-    });
-  }
-
-  bodyEl.querySelector("#requestsFilter").addEventListener("click", (event) => {
-    const btn = event.target.closest(".segmented-btn");
-    if (!btn) return;
-    bodyEl.querySelectorAll(".segmented-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    renderFilter(btn.dataset.filter);
-  });
   bodyEl.querySelector("#refreshRequestsBtn").addEventListener("click", () => load());
 
   await load({ quiet: true });
@@ -191,22 +195,9 @@ export async function renderGuestTrackingScreen({ bodyEl }) {
           <span>الرقم: <b dir="ltr">${esc(phone || "")}</b></span>
           <span><button class="link-btn" id="refreshTrackedBtn">تحديث</button><button class="link-btn" id="changePhoneBtn">تغيير الرقم</button></span>
         </div>
-        <div class="list" id="trackedList">
-          ${requests.length ? requests.map((request) => {
-            const live = requestListState(request);
-            const updated = formatRequestUpdatedAt(live.updatedAt);
-            return `
-            <button class="list-item request-row" data-id="${esc(request.id)}">
-              <div class="list-item-icon">${icon("requests", { size: 20 })}</div>
-              <div class="list-item-body">
-                <strong>${esc(request.serviceRef?.name || request.visaType?.name || request.service || "طلب خدمة")}</strong>
-                <p class="request-live-status">${esc(live.status)}</p>
-                <small class="request-next-copy">التالي: ${esc(live.nextAction)}</small>
-                ${updated ? `<small class="request-updated-at">آخر تحديث: ${esc(updated)}</small>` : ""}
-                <small dir="ltr">${esc(request.id)}</small>
-              </div>
-            </button>`;
-          }).join("") : emptyState({ icon: "requests", title: "لا توجد طلبات بهذا الرقم", hint: "تأكد أن الرقم هو نفسه المستخدم في الطلب." })}
+        <div class="nx-requests" id="trackedList">
+          ${requestGroupsHtml(requests)}
+          ${requests.length ? "" : emptyState({ icon: "requests", title: "لا توجد طلبات بهذا الرقم", hint: "تأكد أن الرقم هو نفسه المستخدم في الطلب." })}
         </div>`;
       container.querySelector("#changePhoneBtn").addEventListener("click", async () => {
         clearTimeout(trackingRefreshTimer);
@@ -214,9 +205,7 @@ export async function renderGuestTrackingScreen({ bodyEl }) {
         showPhoneStep();
       });
       container.querySelector("#refreshTrackedBtn").addEventListener("click", showList);
-      container.querySelectorAll(".request-row").forEach((row) => {
-        row.addEventListener("click", () => go("trackedRequestDetail", { requestId: row.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" }));
-      });
+      bindRequestGroups(container, "trackedRequestDetail");
       clearTimeout(trackingRefreshTimer);
       trackingRefreshTimer = setTimeout(() => {
         if (bodyEl.isConnected) showList();
@@ -243,7 +232,9 @@ export async function renderGuestTrackingScreen({ bodyEl }) {
           <button type="submit" class="primary" id="sendCodeBtn">إرسال رمز التحقق</button>
         </form>
         <div id="otpSupportSlot"></div>
-      </section>`;
+      </section>
+      <div class="nx-requests">${requestGroupsHtml([])}</div>`;
+    bindRequestGroups(container, "trackedRequestDetail");
     const form = container.querySelector("#trackPhoneForm");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -476,10 +467,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       <div class="request-summary">
         <span class="status-pill">${esc(requestStatusLabel(request))}</span>
         <h2>${esc(request.service?.name || request.visaType?.name || "طلب خدمة")}</h2>
-        ${umrah ? "" : `<div class="request-next-action" role="status">
-          <small>المطلوب منك الآن</small>
-          <strong>${esc(request.nextAction || (request.status === "CLOSED" ? "الطلب مغلق ولا يلزمك إجراء." : "لا يلزمك إجراء الآن — فريق الوكالة يتابع الطلب."))}</strong>
-        </div>`}
+        ${umrah ? "" : turnHtml(request)}
       </div>
 
       ${umrah ? umrahJourneyHtml(umrah, esc, icon, { detailsHtml: progressBlockHtml(request.progress, esc, request) }) : journeyBlockHtml(request.progress, esc, request)}
@@ -656,6 +644,19 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
   // with its reason, once (not on every refresh).
   if (params.focus === "rejectedDocument") focusRejectedDocument(bodyEl, params.focusRow);
   startStatusRefresh(bodyEl, (stillIdle) => load({ quiet: true, applyIf: stillIdle }));
+}
+
+function turnHtml(request) {
+  const turn = requestTurn(request);
+  const updated = formatRequestUpdatedAt(request.latestUpdateAt || request.updatedAt);
+  return `<div class="nx-turn" data-kind="${turn.kind}" role="status">
+      <small>${turn.kind === "action" ? "المطلوب منك الآن" : turn.kind === "done" ? "انتهى الطلب" : "حالة الطلب"}</small>
+      <strong>${esc(turn.title)}</strong>
+      ${turn.reason ? `<span class="field-error">${esc(turn.reason)}</span>` : ""}
+      ${turn.actions.length > 1 ? `<ul>${turn.actions.slice(1).map((action) => `<li>${esc(action.label)}</li>`).join("")}</ul>` : ""}
+      ${turn.kind !== "action" && (turn.detail || request.nextAction) ? `<span>${esc(turn.detail || request.nextAction)}</span>` : ""}
+      ${updated ? `<span class="request-updated-at">آخر تحديث: ${esc(updated)}</span>` : ""}
+    </div>`;
 }
 
 export function focusRejectedDocument(root, targetRow = null) {

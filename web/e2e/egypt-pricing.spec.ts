@@ -85,6 +85,23 @@ test.describe.serial("Egypt service settings drive the customer app", () => {
     expect([401, 403]).toContain(denied.status());
   });
 
+  test("prices cannot be typed before the saved ones arrive, so a late answer replaces nothing", async () => {
+    const page = await office.context().newPage();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/api/visa-types/egypt/config", async (route) => { await held; await route.continue(); });
+    await page.goto(`${BACKEND}/admin-dashboard.html#/egypt`);
+    await page.locator("[data-egypt-pricing-admin] summary").click();
+    await expect(page.locator("#egypt-pricing-message")).toContainText("جارٍ تحميل");
+    await expect(page.locator("#egypt-pricing-form")).toBeHidden();
+    release();
+    await expect(page.locator("#egypt-pricing-form")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#egypt-price-air")).toHaveValue("85");
+    await page.fill("#egypt-price-air", "86");
+    await expect(page.locator("#egypt-price-air-sdg")).toContainText("791,200");
+    await page.close();
+  });
+
   test("the app shows both entry methods with the real prices, selectable, and reaches the passport step (360px)", async () => {
     await openEgypt();
     const card = (code: string) => app.locator(`.variant-card[data-code="VISA-EGYPT-CLEARANCE-${code}"]`);

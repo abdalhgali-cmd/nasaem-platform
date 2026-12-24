@@ -486,6 +486,12 @@ tbody tr:hover {
   cursor: not-allowed;
 }
 
+/* `hidden` must win over any display class (.stack, .grid…): a form that is
+   still loading its saved prices must not be typed into. */
+[hidden] {
+  display: none !important;
+}
+
 .hidden {
   display: none !important;
 }

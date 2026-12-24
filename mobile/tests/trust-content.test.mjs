@@ -25,6 +25,8 @@ test("service, documents and tracking put trust guidance beside the customer's d
   assert.match(intake, /يقتصر الوصول عليها على الموظفين المخولين/);
   assert.match(form, /يقتصر الوصول عليها على الموظفين المخولين/);
   assert.match(requests, /المطلوب منك الآن/);
-  assert.match(requests, /لا يلزمك إجراء الآن/);
+  // The sentence itself lives with the «whose turn» rule the screen draws from.
+  assert.match(requests, /requestTurn\(request\)/);
+  assert.match(await read("../www/js/request-list-view.js"), /لا يلزمك إجراء الآن/);
   assert.match(about, /بيانات التواصل الرسمية/);
 });

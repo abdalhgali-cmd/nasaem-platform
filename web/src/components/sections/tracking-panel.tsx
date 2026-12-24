@@ -4,6 +4,8 @@ import * as React from "react";
 import { Check, CheckCircle2, Circle, CircleDot, Copy, Download, Loader2, LogOut, MessageCircle, PhoneCall, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { NO_ACTION_NOW, REQUEST_GROUPS, formatRequestUpdatedAt, groupRequests, requestTurn } from "@/lib/request-list-view";
+import { arabicNumber } from "@/lib/step-rail";
 import { siteConfig } from "@/lib/site-config";
 import { LegalDisclosure } from "@/components/legal-disclosure";
 import { customerErrorMessage } from "@/lib/network-error";
@@ -162,6 +164,7 @@ type TrackedRequest = {
     // «رحلتي إلى الحرمين» (Umrah only; backend umrah-journey.js).
     umrah?: UmrahJourney | null;
   };
+  updatedAt?: string;
   createdAt: string;
   invoice: TrackedInvoice | null;
   offers: TrackedOffer[];
@@ -230,27 +233,28 @@ function formatMoney(amount: string, currency: string) {
   return `${Number(amount).toLocaleString("en-US")} ${currency}`;
 }
 
-function getRequestNextAction(req: TrackedRequest) {
+// [is it the customer's turn, what to say]: requests without the server's own list of actions.
+function getRequestNextAction(req: TrackedRequest): [boolean, string] {
   if (req.status === "CLOSED") {
-    return req.outcome === "COMPLETED"
+    return [false, req.outcome === "COMPLETED"
       ? "لا يوجد إجراء مطلوب منك حاليًا. طلبك مكتمل."
-      : "لا يوجد إجراء مطلوب منك حاليًا. يمكنك التواصل معنا إذا احتجت إلى مساعدة.";
+      : "لا يوجد إجراء مطلوب منك حاليًا. يمكنك التواصل معنا إذا احتجت إلى مساعدة."];
   }
-  if (req.deliverables.length > 0) return "ملفاتك النهائية جاهزة للتحميل.";
+  if (req.deliverables.length > 0) return [true, "ملفاتك النهائية جاهزة للتحميل."];
   if (req.documents.some((doc) => doc.status === "REJECTED")) {
-    return "أعد رفع المستند المرفوض بعد مراجعة الملاحظة الموضحة أدناه.";
+    return [true, "أعد رفع المستند المرفوض بعد مراجعة الملاحظة الموضحة أدناه."];
   }
-  if (req.paymentStatus === "UNDER_REVIEW") return "انتظر مراجعة إثبات التحويل من فريقنا.";
+  if (req.paymentStatus === "UNDER_REVIEW") return [false, "انتظر مراجعة إثبات التحويل من فريقنا."];
   if (req.paymentStatus === "CONFIRMED" && req.deliverables.length === 0) {
-    return req.progress?.stage === "IN_EXECUTION"
+    return [false, req.progress?.stage === "IN_EXECUTION"
       ? `${req.progress.label}. لا يلزمك أي إجراء الآن؛ سنشعرك عند رفع الملف النهائي.`
-      : "تم قبول الدفع، وطلبك بانتظار بدء التنفيذ. لا يلزمك أي إجراء الآن.";
+      : "تم قبول الدفع، وطلبك بانتظار بدء التنفيذ. لا يلزمك أي إجراء الآن."];
   }
-  if (req.paymentStatus === "AWAITING_TRANSFER") return "حوّل المبلغ ثم اضغط «تم تحويل المبلغ».";
-  if (req.invoice?.status === "PENDING") return "راجع السعر المقترح ثم اختر الموافقة أو الرفض.";
-  if (req.offers.length > 0 && !req.selectedOfferId) return "راجع العروض واختر العرض المناسب لك.";
-  if (req.documents.some((doc) => doc.status === "PENDING")) return "انتظر مراجعة المستندات المرفوعة.";
-  return "لا يوجد إجراء مطلوب منك حاليًا. سنخبرك عند الحاجة.";
+  if (req.paymentStatus === "AWAITING_TRANSFER") return [true, "حوّل المبلغ ثم اضغط «تم تحويل المبلغ»."];
+  if (req.invoice?.status === "PENDING") return [true, "راجع السعر المقترح ثم اختر الموافقة أو الرفض."];
+  if (req.offers.length > 0 && !req.selectedOfferId) return [true, "راجع العروض واختر العرض المناسب لك."];
+  if (req.documents.some((doc) => doc.status === "PENDING")) return [false, "انتظر مراجعة المستندات المرفوعة."];
+  return [false, "لا يوجد إجراء مطلوب منك حاليًا. سنخبرك عند الحاجة."];
 }
 
 type TimelineStepState = "done" | "current" | "upcoming";
@@ -815,37 +819,31 @@ const CHECKLIST_STATE_LABEL: Record<ChecklistState, string> = {
 // never asked to do work that isn't theirs.
 function RequestActionPanel({ req }: { req: TrackedRequest }) {
   const actions = req.nextActions ?? [];
-
-  // Requests that predate the checklist (and plain contact-form
-  // submissions) carry no actions at all — they keep the original
-  // single-line hint rather than rendering an empty box.
-  if (actions.length === 0) {
-    return (
-      <div className="mt-1 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm text-foreground">
-        <span className="font-bold">الخطوة التالية</span>
-        <p className="mt-1 text-muted-foreground">{getRequestNextAction(req)}</p>
-      </div>
-    );
-  }
-
+  // Whose turn it is comes first, in words: nothing here is guessed.
+  const [mine, text] = getRequestNextAction(req);
+  const turn = requestTurn(req);
+  const waiting = actions.length ? turn.kind !== "action" : !mine;
+  const updated = formatRequestUpdatedAt(req.updatedAt);
+  const target = turn.kind === "action" ? req.progress?.steps?.find((step) => step.state === "current")?.key : undefined;
+  const go = target ? progressStepAction(target, req) : null;
   return (
-    <div className="mt-1 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm text-foreground">
-      <span className="font-bold">
-        {actions.length === 1 ? "الخطوة التالية" : `الخطوات المطلوبة منك (${actions.length})`}
-      </span>
-      <ul className="mt-2 flex flex-col gap-2">
-        {actions.map((action, index) => (
-          <li key={`${action.code}-${action.requirementId ?? index}`} className="flex items-start gap-2">
-            <CircleDot className="mt-0.5 size-4 shrink-0 text-accent" />
-            <div>
-              <p className="font-semibold text-foreground">{action.label}</p>
-              {action.reason ? (
-                <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">{action.reason}</p>
-              ) : null}
-            </div>
-          </li>
-        ))}
-      </ul>
+    <div className={`mt-3 grid gap-2 rounded-2xl p-4 text-foreground ${waiting ? "border border-border bg-section" : "border-2 border-accent bg-accent/5"}`} data-testid="request-turn" data-turn={waiting ? "waiting" : "action"}>
+      <span className="text-sm font-bold text-muted-foreground">{actions.length > 1 ? `الخطوات المطلوبة منك (${actions.length})` : "الخطوة التالية"}</span>
+      {actions.length ? (
+        <ul className="flex flex-col gap-2">
+          {actions.map((action, index) => (
+            <li key={`${action.code}-${action.requirementId ?? index}`} className="flex items-start gap-2">
+              <CircleDot className="mt-1.5 size-4 shrink-0 text-accent" />
+              <div>
+                <p className="font-bold text-foreground">{action.label}</p>
+                {action.reason ? <p className="mt-0.5 text-sm text-red-700 dark:text-red-400">{action.reason}</p> : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : waiting ? <><b className="text-lg text-navy">{NO_ACTION_NOW}</b><p className="text-sm text-muted-foreground">{text}</p></> : <b className="text-lg text-navy">{text}</b>}
+      {updated ? <p className="text-xs text-muted-foreground">آخر تحديث: {updated}</p> : null}
+      {go ? <Button asChild size="lg" className="w-full rounded-xl sm:w-fit"><a href={`#${go.section}-${req.id}`}>{go.label}</a></Button> : null}
     </div>
   );
 }
@@ -1390,6 +1388,7 @@ export function TrackingPanel() {
   }
 
   if (stage === "requests") {
+    const grouped = groupRequests(requests);
     return (
       <div className="mx-auto max-w-2xl">
         <div className="mb-6 flex items-center justify-between">
@@ -1407,7 +1406,9 @@ export function TrackingPanel() {
           </p>
         ) : (
           <ul className="flex flex-col gap-4">
-            {requests.map((req) => (
+            {REQUEST_GROUPS.flatMap(({ key, title }) => {
+              const rows = (grouped as Record<string, TrackedRequest[]>)[key];
+              return rows.length ? [<li key={key} className="pt-2" data-group={key}><h3 className="text-lg font-extrabold text-navy">{title} <span className="font-semibold text-muted-foreground">({arabicNumber(rows.length)})</span></h3></li>, ...rows.map((req) => (
               <li
                 key={req.id}
                 className="rounded-2xl border border-border bg-card p-5 shadow-sm"
@@ -1427,8 +1428,8 @@ export function TrackingPanel() {
                   <UmrahJourneySection requestId={req.id} journey={req.progress.umrah} onActionComplete={refreshRequests} />
                 ) : (
                   <>
-                    <RequestProgress req={req} />
                     <RequestActionPanel req={req} />
+                    <RequestProgress req={req} />
                   </>
                 )}
                 <ExpediteRequest requestId={req.id} expedite={req.expedite} channel="tracking" onActionComplete={refreshRequests} />
@@ -1480,7 +1481,8 @@ export function TrackingPanel() {
                   </a>
                 </div>
               </li>
-            ))}
+              ))] : [];
+            })}
           </ul>
         )}
       </div>

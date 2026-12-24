@@ -259,3 +259,22 @@ body[data-flow="1"] :is(.intake, .info-page) { padding: 0; }
 .nx-trust { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 .nx-trust li { display: flex; gap: 10px; align-items: flex-start; font-size: 1rem; line-height: 1.6; }
 .nx-trust .icon { flex: none; margin-top: 3px; color: var(--navy-light); }
+
+/* ---- Requests ---- */
+.nx-requests { display: grid; gap: 24px; }
+.nx-requests:empty { display: none; }
+.nx-requests h2 { margin: 0; font-size: 1.25rem; color: var(--navy); }
+.nx-requests h2 span { font-weight: 400; color: var(--text-muted); }
+.nx-task-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.request-updated-at { font-size: .875rem !important; }
+.nx-turn { margin-top: 12px; display: grid; gap: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--bg); }
+.nx-turn[data-kind="action"] { border: 2px solid var(--gold); background: #fffaf0; }
+.nx-turn[data-kind="ready"], .nx-turn[data-kind="done"] { border-color: #6fb08d; background: #f3faf6; }
+.nx-turn small { font-size: .875rem; font-weight: 700; color: var(--text-muted); }
+.nx-turn strong { font-size: 1.1875rem; line-height: 1.5; color: var(--navy); }
+.nx-turn span, .nx-turn ul { margin: 0; font-size: .9375rem; line-height: 1.6; color: var(--text-muted); }
+.nx-turn ul { padding-inline-start: 18px; }
+.request-summary h2 { font-size: 1.375rem; }
+.detail-block h4 { font-size: 1.125rem; }
+.pay-state b { font-size: 1.0625rem; }
+.pay-state span, .check-row span, .doc-row span { font-size: 1rem; }
