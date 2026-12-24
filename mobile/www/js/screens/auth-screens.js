@@ -52,7 +52,7 @@ export function renderWelcomeScreen({ bodyEl, params = {} }) {
   bodyEl.querySelector("#trackPrevious").addEventListener("click", () => (params.onTrackRequest || params.onContinueAsGuest)?.());
 }
 
-async function wireGoogle(form, selector) {
+async function wireGoogle(form, selector, returnTo) {
   const submit = form.querySelector(selector);
   try {
     if (!(await auth.googleLoginAvailable()) || !form.isConnected) return;
@@ -70,7 +70,7 @@ async function wireGoogle(form, selector) {
     setLoading(button, true, "جارٍ الدخول…");
     try {
       await auth.loginWithGoogle();
-      onAuthenticated();
+      onAuthenticated(returnTo);
     } catch (error) {
       toast(error.message, { tone: "error" });
     } finally {
@@ -106,10 +106,10 @@ export function renderLoginScreen({ bodyEl, params = {} }) {
   wirePasswordToggle(bodyEl);
 
   bodyEl.querySelector("#forgotPasswordLink").addEventListener("click", () => go("forgotPassword", {}, { title: "استعادة كلمة المرور" }));
-  bodyEl.querySelector("#toRegister").addEventListener("click", () => go("register", {}, { title: "إنشاء حساب" }));
+  bodyEl.querySelector("#toRegister").addEventListener("click", () => go("register", { returnTo: params.returnTo }, { title: "إنشاء حساب" }));
 
   const form = bodyEl.querySelector("#loginForm");
-  wireGoogle(form, "#loginSubmit");
+  wireGoogle(form, "#loginSubmit", params.returnTo);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     form.querySelectorAll(".field-error").forEach((el) => el.remove());
@@ -120,7 +120,7 @@ export function renderLoginScreen({ bodyEl, params = {} }) {
     try {
       await auth.login(data);
       toast("تم تسجيل الدخول بنجاح");
-      onAuthenticated();
+      onAuthenticated(params.returnTo);
     } catch (error) {
       setLoading(submitBtn, false);
       if (error instanceof ApiError && error.errors) applyFieldErrors(form, error.errors);
@@ -129,7 +129,7 @@ export function renderLoginScreen({ bodyEl, params = {} }) {
   });
 }
 
-export function renderRegisterScreen({ bodyEl }) {
+export function renderRegisterScreen({ bodyEl, params = {} }) {
   bodyEl.innerHTML = `
     <form id="registerForm" class="form auth-form" novalidate>
       <p class="auth-intro">إنشاء حساب يتيح لك إرسال الطلبات ومتابعتها بأمان.</p>
@@ -162,10 +162,10 @@ export function renderRegisterScreen({ bodyEl }) {
   bodyEl.querySelectorAll("[data-legal]").forEach((btn) =>
     btn.addEventListener("click", () => go("legal", { doc: btn.dataset.legal }, { title: btn.textContent }))
   );
-  bodyEl.querySelector("#toLogin").addEventListener("click", () => go("login", {}, { title: "تسجيل الدخول" }));
+  bodyEl.querySelector("#toLogin").addEventListener("click", () => go("login", { returnTo: params.returnTo }, { title: "تسجيل الدخول" }));
 
   const form = bodyEl.querySelector("#registerForm");
-  wireGoogle(form, "#registerSubmit");
+  wireGoogle(form, "#registerSubmit", params.returnTo);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     form.querySelectorAll(".field-error").forEach((el) => el.remove());
@@ -176,7 +176,7 @@ export function renderRegisterScreen({ bodyEl }) {
     try {
       await auth.register(data);
       toast("تم إنشاء الحساب بنجاح");
-      onAuthenticated();
+      onAuthenticated(params.returnTo);
     } catch (error) {
       setLoading(submitBtn, false);
       // The phone already has an account (also when a lost response hid a

@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { esc, money, toast, setLoading, emptyState, errorState } from "../ui.js";
 import { icon } from "../icons.js";
+import { setBackInterceptor } from "../router.js";
 import { renderApplicationForm } from "./application-form.js";
 import { attachAirportPicker } from "../airports.js";
 
@@ -16,11 +17,7 @@ export async function renderFlightsScreen({ bodyEl, params }) {
   const today = new Date().toISOString().slice(0, 10);
   let tripType = "ONE_WAY";
   bodyEl.innerHTML = `
-    <div class="service-hero">
-      <div class="service-hero-icon">${icon("flight", { size: 36 })}</div>
-      <h2>تذاكر الطيران</h2>
-      <p>ابحث عن رحلتك، ثم أرسل طلب الحجز. يؤكد فريقنا التوفر والسعر قبل أي دفع، ولا يُصدر الطلب تذكرة تلقائيًا.</p>
-    </div>
+    <p class="nx-step-hint" id="flightIntro">الأسعار الظاهرة مبدئية. يؤكد الموظف التوفر والسعر قبل الدفع، ولا تصدر تذكرة تلقائيًا.</p>
     <form id="flightSearchForm" class="form" novalidate>
       <div class="segmented" id="tripTypeSwitch" role="group" aria-label="اتجاه الرحلة">
         ${Object.entries(TRIP_TYPES).map(([key, label]) => `<button type="button" class="segmented-btn ${key === tripType ? "active" : ""}" data-trip="${key}">${label}</button>`).join("")}
@@ -147,12 +144,17 @@ export async function renderFlightsScreen({ bodyEl, params }) {
   }
 }
 
+// "2027-01-08T08:00:00.000Z" → the day and the local time; other text stays as given.
+function whenText(value) {
+  const at = /^\d{4}-\d{2}-\d{2}T/.test(String(value)) ? new Date(value) : null;
+  return at && !Number.isNaN(at.getTime()) ? new Intl.DateTimeFormat("ar-SD", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "Africa/Khartoum" }).format(at) : String(value);
+}
 function flightCard(flight, legIndex, index, search, fallbackCurrency) {
   return `
     <div class="travel-card">
       <strong>${esc(flight.airline || flight.carrier || "رحلة")}</strong>
       <span>${esc(flight.originCode || flight.from || search.from)} ← ${esc(flight.destinationCode || flight.to || search.to)}</span>
-      <small>${esc(flight.departureAt || flight.departureTime || search.date)}</small>
+      <small>${esc(whenText(flight.departureAt || flight.departureTime || search.date))}</small>
       ${flight.price ? `<b>${money(flight.price, flight.currency || fallbackCurrency)}</b>` : ""}
       <button type="button" class="secondary pick-flight-btn" data-leg="${legIndex}" data-index="${index}">اختيار</button>
     </div>`;
@@ -161,14 +163,17 @@ function flightCard(flight, legIndex, index, search, fallbackCurrency) {
 // The trip goes to the server's own form (application-forms/): it checks the
 // passengers, and the agency reserves before any payment.
 function openIntake(bodyEl, item, { search, chosen }) {
-  // One form at a time: picking again replaces it.
+  // The passengers' steps take the screen; «رجوع» from the first one brings
+  // the search and its results back as they were.
   bodyEl.querySelector("#flightIntakeMount")?.remove();
   const mount = document.createElement("div");
   mount.id = "flightIntakeMount";
+  const searchParts = [...bodyEl.children];
+  searchParts.forEach((part) => { part.hidden = true; });
   bodyEl.appendChild(mount);
-  mount.scrollIntoView({ behavior: "smooth" });
+  const onExit = () => { setBackInterceptor(null); mount.remove(); searchParts.forEach((part) => { part.hidden = false; }); };
   const leg = (index, from, to, date) => { const flight = chosen.get(index); return { from, to, date, offerId: flight ? flight.offerId || `inv:${flight.id}` : null }; };
   const legs = [leg(0, search.from, search.to, search.date), ...(search.tripType === "ROUND_TRIP" ? [leg(1, search.to, search.from, search.returnDate)] : [])];
   // The traveller count was given in the search: the form starts with it.
-  renderApplicationForm({ bodyEl: mount, item, service: true, initialCase: { legs: JSON.stringify(legs) }, travelers: search.travelers });
+  renderApplicationForm({ bodyEl: mount, item, service: true, initialCase: { legs: JSON.stringify(legs) }, travelers: search.travelers, onExit });
 }

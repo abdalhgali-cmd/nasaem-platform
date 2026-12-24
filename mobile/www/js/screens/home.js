@@ -1,403 +1,202 @@
 import { api } from "../api.js";
-import { esc, skeletonGrid } from "../ui.js";
-import { icon, iconForService } from "../icons.js";
+import { esc } from "../ui.js";
+import { icon } from "../icons.js";
+import { serviceArt } from "../service-art.js";
+import { EIGHT_SERVICES, searchServices, withPublished } from "../service-finder.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
-import { loadCatalog, loadPackages } from "../catalog.js";
+import { loadCatalog } from "../catalog.js";
 import { catalogDisplayMode } from "../catalog-display-policy.js";
 import { go, goToTab } from "../router.js";
-import { openServiceById, openServiceItem, VISAS_HUB_CODE } from "./services.js";
-import { homeBentoTiles, serviceCountText } from "../service-view.js";
-import { firstName, greeting, readPendingPayment } from "../experience-core.js";
-import { stagger, tapFeedback } from "../motion.js";
-import { loadAgency, whatsappLink } from "../agency.js";
-import { umrahKindOffers, UMRAH_UNAVAILABLE } from "../umrah-view.js";
-import { egyptVariantOptions } from "../egypt-view.js";
+import { openServiceItem } from "./services.js";
+import { firstName, readPendingPayment } from "../experience-core.js";
+import { listDrafts } from "../drafts.js";
+import { tapFeedback } from "../motion.js";
+import { formatRequestUpdatedAt, requestTurn } from "../request-list-view.js";
+import * as tracking from "../tracking.js";
 
-// Order.status (richer enum) vs ContactRequest.status (NEW/CONTACTED/CLOSED
-// only — see requests.js's REQUEST_STATUS_AR/REQUEST_OUTCOME_AR for why).
-// This widget can show either resource, so it needs both maps.
-const ORDER_STATUS_AR = {
-  NEW: "جديد",
-  UNDER_REVIEW: "قيد المراجعة",
-  WAITING_DOCUMENTS: "بانتظار المستندات",
-  PAYMENT_PENDING: "بانتظار الدفع",
-  PROCESSING: "قيد التنفيذ",
-  APPROVED: "معتمد",
-  COMPLETED: "مكتمل",
-  REJECTED: "مرفوض",
-  CANCELLED: "ملغي",
-};
-const REQUEST_STATUS_AR = { NEW: "جديد", CONTACTED: "تم التواصل", CLOSED: "مغلق" };
-const REQUEST_OUTCOME_AR = { COMPLETED: "مكتمل", REJECTED: "مرفوض", CANCELLED: "ملغي" };
-
-const MAIN_SERVICE_ORDER = ["SVC-UMRAH", "SVC-FLIGHT", "SVC-HOTEL", "SVC-FERRY"];
-
-
-function pickMainServices(catalog) {
-  const byCode = new Map();
-  for (const service of catalog.services) byCode.set(service.code, service);
-  for (const visaType of catalog.visaTypes) if (!byCode.has(visaType.code)) byCode.set(visaType.code, { ...visaType, isVisaType: true });
-
-  const ordered = MAIN_SERVICE_ORDER.map((code) => byCode.get(code)).filter(Boolean);
-  return [{ id: VISAS_HUB_CODE, code: VISAS_HUB_CODE, name: "التأشيرات", category: "visa" }, ...ordered];
-}
-
-function serviceCard(item) {
-  const name = esc(item.name);
-  const iconName = iconForService(item);
-  return `
-    <button class="service-card" data-service-id="${esc(item.id)}" data-service-code="${esc(item.code)}" aria-label="${name}">
-      <span class="service-card-icon">${icon(iconName, { size: 26 })}</span>
-      <strong>${name}</strong>
-    </button>`;
-}
-
-// Public home for everyone. Personal parts (name, bell, coupons, account
-// activity) appear only for a verified, unlocked account; a guest gets the
-// public content and a clear "track your request" action instead.
+// The first screen: find a service or an existing request at once. A returning
+// customer sees what waits for them before anything else, and only when it is
+// true (a payment left open, an unfinished request on this phone, a request
+// the server says needs something). Prices and documents stay on each
+// service's own page, from the agency's catalog.
 export async function renderHomeScreen({ bodyEl }) {
   const signedIn = isAccountUnlocked();
-  const customer = signedIn ? getCustomer() : null;
-  const name = firstName(customer?.fullName);
+  const name = signedIn ? firstName(getCustomer()?.fullName) : "";
   bodyEl.innerHTML = `
-    <header class="hc-top">
-      <img class="hc-mark" src="assets/brand/logo-mark.png" alt="شعار نسائم الحرمين" width="44" height="44">
-      <div class="hc-greeting">
-        <small>${signedIn ? `${esc(greeting())}${name ? `، ${esc(name)}` : ""}` : "نسائم الحرمين"}</small>
-        <h1>${signedIn ? "نسائم الحرمين" : "أهلاً بك"}</h1>
-      </div>
-      ${signedIn ? `<button class="hc-icon-btn home-bell" id="homeBell" aria-label="الإشعارات">
-        ${icon("bell", { size: 22 })}<span class="home-bell-dot" id="homeBellDot" hidden></span>
-      </button>` : ""}
+    <header class="hc-top nx-top">
+      <h1 class="nx-brand">
+        <img src="assets/brand/logo-mark.png" alt="" width="48" height="48">
+        <span><b>نسائم الحرمين</b><small>${signedIn && name ? `أهلًا ${esc(name)}` : "للسفر والسياحة"}</small></span>
+      </h1>
+      ${signedIn
+        ? `<button class="icon-btn home-bell" id="homeBell" aria-label="الإشعارات">${icon("bell", { size: 22 })}<span class="home-bell-dot" id="homeBellDot" hidden></span></button>
+           <button class="nx-enter" id="homeAccountBtn">${icon("user", { size: 18 })}<span>حسابي</span></button>`
+        : `<button class="nx-enter" id="homeLoginBtn">تسجيل الدخول</button>`}
     </header>
-    <div id="pendingPaymentMount"></div>
-    <section class="section smart-guide-home" aria-label="دليل الخدمات الذكي">
-      <button class="track-card" id="homeSmartGuideBtn" type="button">
-        <span class="track-card-icon">${icon("chat", { size: 22 })}</span>
-        <span class="track-card-body"><b>مساعد نسائم</b><small>اختار خدمتك بخطوات سهلة، من الخيارات المتاحة فعلياً</small></span>
+    <div class="nx-home">
+      <div class="nx-stack" id="homeTasks" aria-label="طلباتك"></div>
+
+      <section class="nx-banner" aria-labelledby="homeBannerTitle">
+        <img src="assets/art/makkah.svg" alt="" width="720" height="360">
+        <div class="nx-banner-copy">
+          <h2 id="homeBannerTitle">عمرتك من التأشيرة إلى العودة</h2>
+          <p>تأشيرة فقط، أو برنامج كامل يتابعه موظف مخصص.</p>
+          <button type="button" class="nx-cta" id="homeUmrahBtn">ابدأ طلب العمرة</button>
+        </div>
+      </section>
+
+      <button class="nx-track" id="homeTrackBtn">
+        ${icon("requests", { size: 24 })}
+        <span><b>تتبّع طلبك</b><small>${signedIn ? "كل طلباتك في مكان واحد" : "برقم هاتفك، دون حساب"}</small></span>
         ${icon("chevron-start", { size: 18 })}
       </button>
-    </section>
 
-    <section class="section home-current-request" id="activitySection" hidden>
-      <div class="section-head"><h2 id="activityTitle">طلبك الحالي</h2></div>
-      <div class="activity-list" id="activityList"></div>
-    </section>
+      <section class="nx-stack" aria-labelledby="homeServicesTitle">
+        <h2 id="homeServicesTitle">خدماتنا</h2>
+        <label class="nx-search">${icon("search", { size: 22 })}<span class="sr-only">ابحث عن خدمة</span>
+          <input id="homeSearch" type="search" enterkeyhint="search" autocomplete="off" placeholder="مثلًا: باخرة، مصر، زيارة"></label>
+        <div class="nx-results" id="homeResults" role="status" hidden></div>
+        <p class="field-hint stale-note" id="catalogStale" hidden>${icon("wifi-off", { size: 16 })} تعذّر تحديث الخدمات. افتح الخدمة لتحديث سعرها.</p>
+        <div class="nx-services-wrap"><ul class="nx-services" id="homeServices">${EIGHT_SERVICES.map((service) => tile(service)).join("")}</ul></div>
+        <button type="button" class="nx-quiet" id="homeSmartGuideBtn"><span>محتاج مساعدة في الاختيار؟</span>${icon("chevron-start", { size: 18 })}</button>
+        <button type="button" class="nx-quiet" id="homeAllServicesBtn"><span>خدمات الوكالة الأخرى</span>${icon("chevron-start", { size: 18 })}</button>
+      </section>
+    </div>`;
 
-    <section class="hc-bento-wrap" aria-label="خدمات الوكالة">
-      <div class="hc-section-intro">
-        <h2>اختر خدمتك</h2>
-        <p>خدمات السفر والتأشيرات والإقامة، مع متابعة طلبك دون إنشاء حساب.</p>
-      </div>
-      <p class="field-hint stale-note" id="catalogStale" hidden>${icon("wifi-off", { size: 14 })} تعذر تحديث الخدمات الآن؛ المعروض آخر نسخة محفوظة وقد لا تكون محدثة.</p>
-      <div class="hc-bento" id="homeBento">${skeletonGrid(4)}</div>
-    </section>
-
-    <section class="section">
-      <button class="track-card" id="homeTrackBtn">
-        <span class="track-card-icon">${icon("requests", { size: 22 })}</span>
-        <span class="track-card-body"><b>تتبع الطلب</b><small>${signedIn ? "تابع حالة طلباتك وسعرها ودفعها" : "برقم هاتفك ورمز تحقق عبر واتساب، دون حساب"}</small></span>
-        ${icon("chevron-start", { size: 18 })}
-      </button>
-    </section>
-
-    <details class="section home-journey">
-      <summary>كيف أقدّم طلب؟</summary>
-      <ol class="home-journey-grid">
-        <li><span>١</span><strong>اختر الخدمة</strong></li>
-        <li><span>٢</span><strong>أرسل المتطلبات</strong></li>
-        <li><span>٣</span><strong>ادفع للحساب المعتمد</strong></li>
-        <li><span>٤</span><strong>تابع حتى التسليم</strong></li>
-      </ol>
-    </details>
-
-    <section class="section">
-      <a class="help-strip" id="helpStrip" href="#">
-        <span class="help-strip-icon">${icon("chat", { size: 22 })}</span>
-        <span class="help-strip-body"><b>تحتاج مساعدة في طلبك؟</b><small>تواصل مع فريق نسائم الحرمين عبر واتساب</small></span>
-        ${icon("chevron-start", { size: 18 })}
-      </a>
-    </section>
-  `;
-  showPendingPayment(bodyEl.querySelector("#pendingPaymentMount"));
-
-  bodyEl.querySelector("#homeBell")?.addEventListener("click", () => {
+  let services = EIGHT_SERVICES.map((service) => ({ ...service, item: null }));
+  let catalogReady = false;
+  const open = async (key) => {
     tapFeedback();
-    go("notifications", {}, { title: "الإشعارات", tab: "home" });
-  });
-  bodyEl.querySelector("#homeSmartGuideBtn")?.addEventListener("click", () => go("smartGuide", {}, { title: "مساعد نسائم", tab: "home" }));
-  bodyEl.querySelector("#homeTrackBtn")?.addEventListener("click", () => goToTab("requests", "requests", { title: "طلباتي" }));
+    // A tap before the catalog arrived waits for it instead of doing nothing.
+    if (!catalogReady) await catalogLoad;
+    const service = services.find((candidate) => candidate.key === key);
+    if (service?.item) openServiceItem(service.item);
+    else showUnavailable(service);
+  };
+  const results = bodyEl.querySelector("#homeResults");
+  const showUnavailable = (service) => {
+    results.hidden = false;
+    results.innerHTML = `<p class="info-note">«${esc(service?.label || "الخدمة")}» غير متاحة للطلب الآن. اسأل موظفنا من «المساعدة».</p>`;
+  };
 
-  loadCatalogSection(bodyEl);
-  if (signedIn) loadActivitySection(bodyEl);
-  loadAgency().then((agency) => {
-    const strip = bodyEl.querySelector("#helpStrip");
-    if (strip) strip.href = whatsappLink(agency.whatsapp, "السلام عليكم، أحتاج مساعدة في طلبي");
+  bodyEl.querySelector("#homeServices").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-service]");
+    if (button) open(button.dataset.service);
+  });
+  bodyEl.querySelector("#homeUmrahBtn").addEventListener("click", () => open("umrah"));
+  bodyEl.querySelector("#homeTrackBtn").addEventListener("click", () => goToTab("requests", "requests", { title: "طلباتي" }));
+  bodyEl.querySelector("#homeSmartGuideBtn").addEventListener("click", () => go("smartGuide", {}, { title: "اختيار الخدمة", tab: "home" }));
+  bodyEl.querySelector("#homeAllServicesBtn").addEventListener("click", () => go("services", {}, { title: "كل الخدمات", tab: "home" }));
+  bodyEl.querySelector("#homeLoginBtn")?.addEventListener("click", () => go("login", {}, { title: "تسجيل الدخول", tab: "account" }));
+  bodyEl.querySelector("#homeAccountBtn")?.addEventListener("click", () => goToTab("account", "account", { title: "حسابي" }));
+  bodyEl.querySelector("#homeBell")?.addEventListener("click", () => { tapFeedback(); go("notifications", {}, { title: "الإشعارات", tab: "home" }); });
+
+  const search = bodyEl.querySelector("#homeSearch");
+  const grid = bodyEl.querySelector(".nx-services-wrap");
+  search.addEventListener("input", () => {
+    const query = search.value;
+    const found = searchServices(query).slice(0, 4);
+    const typing = query.trim().length >= 2;
+    results.hidden = !typing;
+    grid.hidden = typing && found.length > 0;
+    results.innerHTML = !typing ? "" : found.length
+      ? found.map(({ service }) => `<button type="button" class="nx-result" data-service="${esc(service.key)}">${serviceArt(service.key, 40)}<span><b>${esc(service.label)}</b><small>${esc(service.start)}</small></span>${icon("chevron-start", { size: 18 })}</button>`).join("")
+      : `<p class="info-note">لا توجد خدمة بهذا الاسم. جرّب اسم البلد أو نوع الرحلة، أو اضغط «محتاج مساعدة في الاختيار؟».</p>`;
+  });
+  results.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-service]");
+    if (button) open(button.dataset.service);
   });
 
+  const catalogLoad = loadCatalog().then((catalog) => {
+    services = withPublished(catalog);
+    catalogReady = true;
+    if (!bodyEl.isConnected) return;
+    // An old copy still finds the service; its own page refuses an old price.
+    bodyEl.querySelector("#catalogStale").hidden = catalogDisplayMode(catalog) !== "REFRESH_REQUIRED";
+    bodyEl.querySelector("#homeServices").innerHTML = services.map((service) => tile(service, !service.item)).join("");
+  }).catch(() => {
+    if (!bodyEl.isConnected) return;
+    results.hidden = false;
+    results.innerHTML = `<div class="info-note" role="alert" id="homeCatalogError">تعذّر تحميل الخدمات. تحقق من الاتصال. <button type="button" class="link-btn" id="homeCatalogRetry">إعادة المحاولة</button></div>`;
+    results.querySelector("#homeCatalogRetry").addEventListener("click", () => renderHomeScreen({ bodyEl }));
+  });
+
+  showTasks(bodyEl, signedIn);
   return { cleanup: () => {} };
 }
 
-// One bento tile per published service; the label is the catalog's own name.
-function bentoTile(shortcut) {
-  const label = shortcut.item?.name || shortcut.label;
-  return `
-    <button type="button" class="hc-tile" data-key="${esc(shortcut.key)}">
-      <span class="hc-tile-icon">${icon(shortcut.icon, { size: 22 })}</span>
-      <span class="hc-tile-label">${esc(label)}</span>
-    </button>`;
+function tile(service, unavailable = false) {
+  return `<li><button type="button" class="nx-service" data-service="${esc(service.key)}" ${unavailable ? "disabled" : ""}>${serviceArt(service.key, 48)}<span>${esc(service.short || service.label)}</span>${unavailable ? "<small>غير متاحة الآن</small>" : ""}</button></li>`;
 }
 
-// The Umrah feature tile is derived from the published catalog, never a
-// simulated package or price. The normal service dispatcher keeps each
-// package's actual price, document requirements and payment flow intact.
-function publishedUmrah(catalog) {
-  const services = [...(catalog.services || []), ...(catalog.visaTypes || [])];
-  return services.find((item) => item.code === "SVC-UMRAH") || services.find((item) => item.code === "VISA-UMRAH") || null;
-}
+const task = ({ id, kind, small, title, text = "", art = "", data = "" }) => `
+  <button type="button" class="nx-task" id="${id}" data-kind="${kind}" ${data}>
+    ${art ? `<span class="nx-task-art">${art}</span>` : ""}
+    <span class="nx-task-copy"><small>${esc(small)}</small><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ""}</span>
+    ${icon("chevron-start", { size: 20 })}
+  </button>`;
+const artOf = (code) => serviceArt(EIGHT_SERVICES.find((service) => service.codes.some((candidate) => String(code || "").toUpperCase().startsWith(candidate)))?.key, 40);
 
-function umrahTile() {
-  return `
-    <article class="hc-tile hc-tile-feature home-umrah-hero">
-      <span class="home-umrah-orbit" aria-hidden="true"></span>
-      <div class="home-umrah-heading">
-        <span class="hc-tile-icon">${icon("umrah", { size: 24 })}</span>
-        <span class="home-umrah-kicker">رحلتك إلى بيت الله</span>
-      </div>
-      <span class="hc-feature-copy"><strong>عمرة بخطوات واضحة</strong><small>اختر تأشيرة فقط أو باقة مع خدمات الطيران أو البحر، واعرف السعر قبل إرسال الطلب.</small></span>
-      <div class="home-umrah-assurances" aria-label="مزايا الطلب">
-        <span>${icon("check-circle", { size: 14 })} سعر منشور</span>
-        <span>${icon("requests", { size: 14 })} متابعة مباشرة</span>
-      </div>
-      <ul class="hc-umrah-kinds" id="homeUmrahKinds" aria-label="أنواع العمرة وأسعارها" hidden></ul>
-      <button type="button" class="hc-feature-cta" id="homeUmrahBtn">اختر باقة العمرة ${icon("chevron-start", { size: 18 })}</button>
-    </article>`;
-}
-
-// The published Umrah kinds with their real prices (/services/public/packages).
-// A bookable kind opens its package directly; one without a fixed price says
-// it is unavailable. Without packages, or if they fail to load, the card
-// keeps its description and the main button.
-async function fillUmrahKinds(bento, umrah) {
-  const list = bento.querySelector("#homeUmrahKinds");
-  if (!list) return;
-  try {
-    const offers = umrahKindOffers(await loadPackages());
-    if (!offers.length) return;
-    list.innerHTML = offers.map((offer) => `
-      <li>
-        ${offer.packageId
-          ? `<button type="button" class="hc-umrah-kind" data-package-id="${esc(offer.packageId)}">
-              <span class="hc-umrah-kind-label">${esc(offer.label)}</span>
-              <span class="hc-umrah-kind-price"><bdi>${esc(offer.priceText)}</bdi>${offer.sdgText ? `<small><bdi>${esc(offer.sdgText)}</bdi></small>` : ""}</span>
-            </button>`
-          : `<div class="hc-umrah-kind is-unavailable">
-              <span class="hc-umrah-kind-label">${esc(offer.label)}</span>
-              <span class="hc-umrah-kind-price is-pending">${esc(UMRAH_UNAVAILABLE)}</span>
-            </div>`}
-      </li>`).join("");
-    list.querySelectorAll("[data-package-id]").forEach((button) => {
-      button.addEventListener("click", () => { tapFeedback(); openServiceItem(umrah, { packageId: button.dataset.packageId }); });
-    });
-    list.hidden = false;
-  } catch {
-    list.hidden = true;
-  }
-}
-
-function egyptTile(options) {
-  return `
-    <div class="hc-tile hc-tile-egypt">
-      <span class="hc-egypt-head"><span class="hc-tile-icon">${icon("shield-check", { size: 22 })}</span><strong>الموافقة الأمنية لمصر</strong></span>
-      <div class="hc-egypt-options">
-        ${options.map((option) => option.bookable
-          ? `<button type="button" class="hc-egypt-option" data-egypt-variant="${esc(option.code)}">
-              <span>${esc(option.name)}</span>
-              <b><bdi>${esc(option.priceText)}</bdi></b>
-              ${option.sdgText ? `<small><bdi>${esc(option.sdgText)}</bdi></small>` : ""}
-            </button>`
-          : `<div class="hc-egypt-option is-unavailable"><span>${esc(option.name)}</span><small>${esc(option.priceText)}</small></div>`).join("")}
-      </div>
-    </div>`;
-}
-
-async function loadCatalogSection(bodyEl) {
-  const bento = bodyEl.querySelector("#homeBento");
-  try {
-    const catalog = await loadCatalog();
-    if (!bodyEl.isConnected) return;
-    const needsRefresh = catalogDisplayMode(catalog) === "REFRESH_REQUIRED";
-    bodyEl.querySelector("#catalogStale").hidden = !needsRefresh;
-    if (needsRefresh) {
-      // A cached card can contain a once-valid price; do not show it or
-      // leave an enabled booking shortcut next to the stale-data notice.
-      bento.innerHTML = `
-        <div class="empty-state" id="homeCatalogOffline" role="status">
-          ${icon("wifi-off", { size: 25 })}
-          <h3>الأسعار تحتاج تحديث</h3>
-          <p>تعذر الاتصال بالوكالة للتحقق من الأسعار والخدمات المتاحة. لن نعرض سعراً قديماً.</p>
-          <button type="button" class="primary" id="homeCatalogRetry">إعادة المحاولة لتحديث الأسعار</button>
-        </div>`;
-      bento.querySelector("#homeCatalogRetry")?.addEventListener("click", () => {
-        bento.innerHTML = skeletonGrid(4);
-        loadCatalogSection(bodyEl);
-      });
-      return;
-    }
-
-    // Each tile opens a published service or a hub of its published options.
-    // Counts, prices and availability come from the agency catalog.
-    const umrah = publishedUmrah(catalog);
-    const shortcuts = homeBentoTiles(catalog);
-    // Egypt approval: its own card with both entry methods' fixed prices
-    // (USD + the server's SDG) when the agency published them.
-    const egyptOptions = egyptVariantOptions(catalog);
-    const egyptCard = egyptOptions.some((option) => option.bookable) ? egyptTile(egyptOptions) : "";
-    bento.innerHTML = [
-      umrah ? umrahTile() : "",
-      egyptCard,
-      ...shortcuts.filter((shortcut) => !(egyptCard && shortcut.key === "egypt")).map((shortcut) => shortcut.hub
-        ? `<button type="button" class="hc-tile hc-tile-wide" data-key="${esc(shortcut.key)}">
-            <span class="hc-tile-icon">${icon(shortcut.icon, { size: 22 })}</span>
-            <span class="hc-tile-label">${esc(shortcut.label)}<small>${esc(serviceCountText(shortcut.count))}</small></span>
-            ${icon("chevron-start", { size: 18 })}
-          </button>`
-        : bentoTile(shortcut)),
-    ].join("");
-    stagger(bento);
-    if (umrah) fillUmrahKinds(bento, umrah);
-    bento.querySelectorAll("[data-egypt-variant]").forEach((button) => {
-      button.addEventListener("click", () => {
-        tapFeedback();
-        const option = egyptOptions.find((candidate) => candidate.code === button.dataset.egyptVariant);
-        if (option?.item) openServiceItem(option.item, { variantCode: option.code });
-      });
-    });
-    bento.querySelector("#homeUmrahBtn")?.addEventListener("click", () => { tapFeedback(); openServiceItem(umrah); });
-    bento.querySelectorAll(".hc-tile[data-key]").forEach((button) => {
-      button.addEventListener("click", () => {
-        tapFeedback();
-        const shortcut = shortcuts.find((candidate) => candidate.key === button.dataset.key);
-        if (shortcut?.hub) openServiceById(shortcut.hubId, catalog);
-        else if (shortcut?.item) openServiceItem(shortcut.item);
-      });
-    });
-
-  } catch (error) {
-    if (!bodyEl.isConnected) return;
-    bento.innerHTML = `<div class="empty-state" id="homeCatalogError" role="alert">
-      ${icon("wifi-off", { size: 25 })}
-      <h3>تعذر تحديث الخدمات والأسعار</h3>
-      <p>تحقق من اتصالك بالإنترنت، ثم أعد المحاولة لعرض الأسعار الحالية.</p>
-      <button type="button" class="primary" id="homeCatalogRetry">إعادة المحاولة</button>
-    </div>`;
-    bento.querySelector("#homeCatalogRetry")?.addEventListener("click", () => {
-      bento.innerHTML = skeletonGrid(4);
-      loadCatalogSection(bodyEl);
-    });
-  }
-}
-
-// Two different resources can be "the last thing a customer did": most
-// service flows in this app submit a ContactRequest (the rich,
-// requirement-driven case the backend's staff workflow runs on), while
-// GET /customer/overview only ever reports the simpler self-checkout Order
-// resource. Comparing both and picking the newer one is what makes this
-// widget actually reflect "your last order" rather than silently staying
-// empty for every customer who only ever used the request flows.
-async function loadActivitySection(bodyEl) {
-  const section = bodyEl.querySelector("#activitySection");
-  const list = bodyEl.querySelector("#activityList");
-  try {
-    const [overviewRes, requestsRes, notificationsRes] = await Promise.all([
-      api("/customer/overview").catch(() => ({ data: {} })),
-      api("/customer/requests?limit=20").catch(() => ({ data: [] })),
-      api("/customer/notifications?limit=10").catch(() => ({ data: [] })),
-    ]);
-    if (!list.isConnected) return;
-    const cards = [];
-    let hasCurrentRequest = false;
-
-    const latestOrder = overviewRes.data?.recentOrders?.find((order) => !["COMPLETED", "REJECTED", "CANCELLED"].includes(order.status)) || null;
-    const latestRequest = requestsRes.data?.find((request) => request.status !== "CLOSED") || null;
-    const orderTime = latestOrder ? new Date(latestOrder.updatedAt || latestOrder.createdAt).getTime() : -1;
-    const requestTime = latestRequest ? new Date(latestRequest.updatedAt || latestRequest.createdAt).getTime() : -1;
-    let openLatest = null;
-
-    if (orderTime >= 0 || requestTime >= 0) {
-      hasCurrentRequest = true;
-      const useRequest = requestTime >= orderTime;
-      const title = useRequest
-        ? (latestRequest.service?.name || latestRequest.visaType?.name || "طلب خدمة")
-        : (latestOrder.items?.[0]?.service?.name || latestOrder.orderNumber);
-      const statusText = useRequest
-        ? (latestRequest.status === "CLOSED" && latestRequest.outcome ? REQUEST_OUTCOME_AR[latestRequest.outcome] : REQUEST_STATUS_AR[latestRequest.status]) || latestRequest.status
-        : ORDER_STATUS_AR[latestOrder.status] || latestOrder.status;
-      const updatedAt = useRequest
-        ? (latestRequest.updatedAt || latestRequest.createdAt)
-        : (latestOrder.updatedAt || latestOrder.createdAt);
-      let updatedText = "";
-      try {
-        if (updatedAt) updatedText = new Intl.DateTimeFormat("ar", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(updatedAt));
-      } catch {
-        // A malformed legacy timestamp should not hide the current request.
-      }
-      openLatest = () => {
-        if (useRequest) go("requestDetail", { requestId: latestRequest.id }, { title: "تفاصيل الطلب", tab: "requests" });
-        else go("orderDetail", { orderId: latestOrder.id }, { title: "تفاصيل الطلب", tab: "requests" });
-      };
-      cards.push(`
-        <button class="last-order-card" id="lastOrderBtn">
-          <div class="last-order-icon">${icon("requests", { size: 22 })}</div>
-          <div class="last-order-body">
-            <small>متابعة الطلب</small>
-            <strong>${esc(title)}</strong>
-            ${useRequest && latestRequest.nextAction ? `<p>${esc(latestRequest.nextAction)}</p>` : ""}
-            <span class="last-order-meta"><span class="status-pill">${esc(statusText)}</span>${updatedText ? `<time datetime="${esc(updatedAt)}">آخر تحديث ${esc(updatedText)}</time>` : ""}</span>
-          </div>
-          <span class="chevron">${icon("chevron-start", { size: 18 })}</span>
-        </button>`);
-    }
-
-    const unread = (notificationsRes.data || []).filter((n) => !n.readAt);
-    if (unread.length) {
-      bodyEl.querySelector("#homeBellDot").hidden = false;
-      cards.push(`
-        <button class="last-order-card activity-notification" id="latestNotificationBtn">
-          <div class="last-order-icon activity-bell">${icon("bell", { size: 22 })}<span class="unread-dot"></span></div>
-          <div class="last-order-body">
-            <small>${unread.length === 1 ? "إشعار جديد" : `${unread.length} إشعارات جديدة`}</small>
-            <strong>${esc(unread[0].title)}</strong>
-            <p>${esc(unread[0].message)}</p>
-          </div>
-          <span class="chevron">${icon("chevron-start", { size: 18 })}</span>
-        </button>`);
-    }
-
-    if (!cards.length) return;
-    const title = bodyEl.querySelector("#activityTitle");
-    if (title) title.textContent = hasCurrentRequest ? "طلبك الحالي" : "تنبيهاتك";
-    list.innerHTML = cards.join("");
-    stagger(list);
-    section.hidden = false;
-    bodyEl.querySelector("#lastOrderBtn")?.addEventListener("click", () => openLatest?.());
-    bodyEl.querySelector("#latestNotificationBtn")?.addEventListener("click", () => go("notifications", {}, { title: "الإشعارات", tab: "home" }));
-  } catch {
-    // Activity is a convenience: never block the rest of Home on it.
-  }
-}
-
-// A fixed-price request whose payment step was left unfinished (app closed or
-// restarted): one tap goes back to it. The request already exists.
-function showPendingPayment(mount) {
+// A submitted request (solid card) and an unfinished one on this phone (dashed
+// card) never look alike.
+async function showTasks(bodyEl, signedIn) {
+  const mount = bodyEl.querySelector("#homeTasks");
   const pending = readPendingPayment(localStorage);
-  if (!mount || !pending) return;
-  mount.innerHTML = `
-    <button type="button" class="pending-payment-card detail-block" id="resumePaymentBtn">
-      ${icon("wallet", { size: 20 })}
-      <span><b>طلب بانتظار الدفع</b><small>${esc(pending.serviceName || "")} · أكمل الدفع ورفع إشعار التحويل</small></span>
-    </button>`;
-  mount.querySelector("#resumePaymentBtn").addEventListener("click", () => {
-    go("requestPayment", { ...pending, resumed: true }, { title: "الدفع" });
-  });
+  const drafts = listDrafts().slice(0, 2);
+  const local = [
+    pending ? task({ id: "resumePaymentBtn", kind: "action", small: "مطلوب منك", title: "أكمل الدفع وارفع إشعار التحويل", text: pending.serviceName || "", art: icon("wallet", { size: 28 }) }) : "",
+    ...drafts.map((draft, index) => task({ id: `resumeDraft${index}`, kind: "draft", small: "لم يُرسل بعد", title: `أكمل طلب ${draft.item.name}`, text: draft.stepTitle ? `بقيت: ${draft.stepTitle}` : "", art: artOf(draft.item.code) })),
+  ];
+  mount.innerHTML = local.join("");
+  const bind = () => {
+    mount.querySelector("#resumePaymentBtn")?.addEventListener("click", () => go("requestPayment", { ...pending, resumed: true }, { title: "الدفع" }));
+    drafts.forEach((draft, index) => mount.querySelector(`#resumeDraft${index}`)?.addEventListener("click", () => resumeDraft(draft)));
+  };
+  bind();
+
+  // Requests the server knows: the account's, or the phone verified here.
+  let rows = [];
+  let unread = 0;
+  try {
+    if (signedIn) {
+      const [requests, notifications] = await Promise.all([
+        api("/customer/requests?limit=20").catch(() => ({ data: [] })),
+        api("/customer/notifications?limit=10").catch(() => ({ data: [] })),
+      ]);
+      rows = requests.data || [];
+      unread = (notifications.data || []).filter((notification) => !notification.readAt).length;
+    } else if (await tracking.hasTrackingSession()) rows = await tracking.listTrackedRequests().catch(() => []);
+  } catch {
+    return; // a convenience: Home works without it
+  }
+  if (!mount.isConnected) return;
+  const dot = bodyEl.querySelector("#homeBellDot");
+  if (dot) dot.hidden = !unread;
+  const order = { action: 0, ready: 1, waiting: 2 };
+  const open = rows.map((request) => ({ request, turn: requestTurn(request) })).filter(({ turn }) => turn.kind !== "done")
+    .sort((a, b) => order[a.turn.kind] - order[b.turn.kind]).slice(0, 2);
+  if (!open.length) return;
+  mount.innerHTML = open.map(({ request, turn }, index) => {
+    const name = request.visaType?.name || request.serviceRef?.name || request.service?.name || "طلبك";
+    const updated = formatRequestUpdatedAt(request.latestUpdateAt || request.updatedAt || request.createdAt);
+    return task({
+      id: `homeRequest${index}`, kind: turn.kind === "action" ? "action" : "waiting",
+      small: turn.kind === "action" ? `مطلوب منك — ${name}` : name,
+      title: turn.title,
+      text: turn.kind === "waiting" ? `${turn.detail}${updated ? ` · آخر تحديث ${updated}` : ""}` : turn.reason || "",
+      art: artOf(request.visaType?.code || request.serviceRef?.code || request.service?.code),
+    });
+  }).join("") + local.join("");
+  bind();
+  open.forEach(({ request }, index) => mount.querySelector(`#homeRequest${index}`)?.addEventListener("click", () =>
+    go(signedIn ? "requestDetail" : "trackedRequestDetail", { requestId: request.id }, { title: "تفاصيل الطلب", tab: "requests" })));
+}
+
+export async function resumeDraft(draft) {
+  const catalog = await loadCatalog();
+  const items = [...(catalog.services || []), ...(catalog.visaTypes || [])];
+  const item = items.find((candidate) => candidate.id === draft.item.id);
+  // An Umrah package or an Egypt entry method opens inside its own chooser.
+  openServiceItem(item || draft.item, { resume: true });
 }

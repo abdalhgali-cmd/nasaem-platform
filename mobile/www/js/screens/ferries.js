@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { esc, toast, setLoading } from "../ui.js";
 import { icon } from "../icons.js";
+import { back, setBackInterceptor, setFlowMode } from "../router.js";
 import { renderApplicationForm } from "./application-form.js";
 import { renderIntakeScreen } from "./intake.js";
 
@@ -32,22 +33,21 @@ export async function renderFerriesScreen({ bodyEl, params }) {
   }
 
   if (sailings.length && !params.special) {
-    bodyEl.innerHTML = `
-      <div class="service-hero"><div class="service-hero-icon">${icon("ferry", { size: 36 })}</div><h2>حجوزات البواخر</h2><p>اختر رحلتك ودرجتك واعرف الإجمالي قبل الدفع.</p></div>
-      <div id="ferryBooking"></div>
-      <button type="button" class="link-btn" id="ferrySpecialBtn">لا تجد رحلتك أو تريد ذهابًا وعودة؟ أرسل طلبًا خاصًا</button>`;
+    const mount = document.createElement("div");
+    const special = document.createElement("button");
+    special.type = "button";
+    special.id = "ferrySpecialBtn";
+    special.className = "nx-quiet";
+    special.innerHTML = `<span>لا تجد رحلتك، أو تريد ذهابًا وعودة؟ أرسل طلبًا خاصًا</span>${icon("chevron-start", { size: 18 })}`;
     // A fresh element: the plain form must not inherit this form's listeners.
-    bodyEl.querySelector("#ferrySpecialBtn").addEventListener("click", () => renderFerriesScreen({ bodyEl, params: { ...params, special: true } }));
-    return renderApplicationForm({ bodyEl: bodyEl.querySelector("#ferryBooking"), item, service: true });
+    special.addEventListener("click", () => { setFlowMode(false); setBackInterceptor(null); renderFerriesScreen({ bodyEl, params: { ...params, special: true } }); });
+    bodyEl.replaceChildren(mount, special);
+    return renderApplicationForm({ bodyEl: mount, item, service: true, onExit: () => back() });
   }
 
   const today = new Date().toISOString().slice(0, 10);
   bodyEl.innerHTML = `
-    <div class="service-hero">
-      <div class="service-hero-icon">${icon("ferry", { size: 36 })}</div>
-      <h2>حجوزات البواخر</h2>
-      <p>أرسل تفاصيل رحلتك البحرية، وسيتحقق فريق نسائم الحرمين من التوفر والسعر قبل أي دفع.</p>
-    </div>
+    <p class="nx-step-hint">أرسل تفاصيل رحلتك. نتحقق من التوفر والسعر قبل أي دفع.</p>
     <form id="ferryForm" class="form" novalidate>
       <div class="segmented" id="ferryTripSwitch" role="group" aria-label="اتجاه الرحلة">
         ${Object.entries(TRIP_TYPES).map(([key, label]) => `<button type="button" class="segmented-btn ${key === tripType ? "active" : ""}" data-trip="${key}">${label}</button>`).join("")}

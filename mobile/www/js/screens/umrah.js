@@ -2,6 +2,8 @@ import { esc, toast, skeletonList, confirmDialog } from "../ui.js";
 import { startingPrice, sdgText, sdgUnavailable, SDG_UNAVAILABLE_NOTICE, shortDescription, durationOf } from "../service-view.js";
 import { umrahTripFacts, isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahPackageSummary, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
 import { icon } from "../icons.js";
+import { railHtml, stepHeadHtml } from "../step-rail.js";
+import { enterStep } from "../flow-view.js";
 import { loadCatalog, loadPackages } from "../catalog.js";
 import { loadAgency, whatsappLink } from "../agency.js";
 import { renderIntakeScreen } from "./intake.js";
@@ -21,26 +23,28 @@ async function umrahBaseItem(item) {
   return items.find((candidate) => candidate.code === "SVC-UMRAH") || items.find((candidate) => candidate.code === "VISA-UMRAH") || null;
 }
 
+// Before a choice only the names of the steps are known; the form counts them.
+const CHOOSER_STEPS = [
+  { key: "package", title: "نوع العمرة" }, { key: "count", title: "كم عدد المعتمرين؟" }, { key: "travelers", title: "جوازات المعتمرين" },
+  { key: "documents", title: "الضامن" }, { key: "contact", title: "السفر والتواصل" }, { key: "review", title: "المراجعة والإرسال" },
+];
+
 export async function renderUmrahScreen({ bodyEl, params }) {
   const { packageId = null } = params;
   bodyEl.innerHTML = `
-    <div class="umrah-chosen" id="umrahChosen" hidden>
-      <p class="umrah-step" data-umrah-step="1">الخطوة 1 من 3 — الباقة</p>
-      <div class="review-head"><b id="umrahChosenName"></b><button type="button" class="link-btn" id="umrahChangePackage">تعديل<span class="sr-only"> الباقة</span></button></div>
-    </div>
-    <section class="section umrah-choose" id="umrahChooseSection">
-      <p class="umrah-step" data-umrah-step="1">الخطوة 1 من 3</p>
-      <h2 class="umrah-title" id="umrahChooseTitle">اختر باقة العمرة</h2>
-      <div class="info-trust info-trust-inline" aria-label="ما نلتزم به قبل بدء الطلب">
-        <span>${icon("wallet", { size: 17 })}<b>السعر الظاهر للباقة هو الإجمالي الذي تؤكده قبل الإرسال</b></span>
-        <span>${icon("requests", { size: 17 })}<b>تحصل على رقم مرجعي وتتابع الطلب دون حساب</b></span>
-        <span>${icon("shield-check", { size: 17 })}<b>لا نعلن اكتمال الخدمة قبل تسليم النتيجة المؤكدة</b></span>
+    <section id="umrahChooseSection">
+      <div class="nx-flow">
+        ${railHtml(CHOOSER_STEPS, "package", new Set(), esc)}
+        <div class="nx-flow-main">
+          ${stepHeadHtml(CHOOSER_STEPS, "package", esc, { title: "تأشيرة فقط أم برنامج عمرة؟", hint: "برنامج العمرة يشمل خدمات أكثر من التأشيرة. كل خيار يوضح ما يشمله وما لا يشمله." })}
+          <div id="packagesList" class="package-list nx-step-body" role="radiogroup" aria-labelledby="stepTitle">${skeletonList(3)}</div>
+        </div>
       </div>
-      <div id="packagesList" class="package-list" role="radiogroup" aria-labelledby="umrahChooseTitle">${skeletonList(3)}</div>
+      <div class="nx-actions" id="umrahChooseActions" hidden><button type="button" class="primary" id="umrahContinueBtn">متابعة بنفس الاختيار</button></div>
     </section>
-
     <div id="umrahIntakeMount"></div>
   `;
+  enterStep(bodyEl);
 
   const packagesList = bodyEl.querySelector("#packagesList");
   let packages = [];
@@ -85,28 +89,22 @@ export async function renderUmrahScreen({ bodyEl, params }) {
   // so «السابق», «تعديل» and the phone's back button keep what was typed and
   // every picked file.
   const chooseSection = bodyEl.querySelector("#umrahChooseSection");
-  const chosenBar = bodyEl.querySelector("#umrahChosen");
   const intakeMount = bodyEl.querySelector("#umrahIntakeMount");
   let intake = null;
   const showPackageStep = () => {
     if (intake?.isBusy()) return;
     chooseSection.hidden = false;
-    chosenBar.hidden = true;
     intakeMount.hidden = true;
-    chooseSection.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    bodyEl.querySelector("#umrahChooseActions").hidden = false;
+    enterStep(chooseSection);
   };
-  const showFormStep = (pkg) => {
-    bodyEl.querySelector("#umrahChosenName").textContent = `${pkg.name} — ${umrahPriceText(pkg) || ""}`;
+  const showFormStep = () => {
     chooseSection.hidden = true;
-    chosenBar.hidden = false;
     intakeMount.hidden = false;
   };
-  bodyEl.querySelector("#umrahChangePackage").addEventListener("click", showPackageStep);
-  setBackInterceptor(() => {
-    if (intake?.back()) return true; // review → form
-    if (currentId && intakeMount.hidden === false) { showPackageStep(); return true; } // form → package
-    return false;
-  });
+  bodyEl.querySelector("#umrahContinueBtn").addEventListener("click", () => { if (currentId) choose(bookable.find((pkg) => pkg.id === currentId)); });
+  // One step back inside the form; its first step answers with the chooser.
+  setBackInterceptor(() => (intakeMount.hidden === false && currentId ? Boolean(intake?.back()) : false));
 
   let currentId = null;
   const choose = (pkg) => {
@@ -130,7 +128,6 @@ export async function renderUmrahScreen({ bodyEl, params }) {
       onEditPackage: showPackageStep,
       onController: (controller) => { intake = controller; },
       onBusyChange: (busy) => {
-        bodyEl.querySelector("#umrahChangePackage").disabled = busy;
         chooseSection.toggleAttribute("inert", busy);
         const backButton = bodyEl.parentElement?.querySelector(".back-btn");
         if (backButton) backButton.disabled = busy;
@@ -192,10 +189,9 @@ function mountIntake(bodyEl, item, baseItem = null, { onEditPackage = null, onCo
     summary: `الباقة المختارة: ${item.name} — ${fixed}`,
     details: { type: "UMRAH_PACKAGE", packageId: item.id, name: item.name, basePrice: startingPrice(item)?.amount ?? null, currency: startingPrice(item)?.currency ?? null },
   };
-  renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item, selection, fallbackRequirementsItem: baseItem, showSelection: false, requireChecklist: true, umrahSteps: true, onEditPackage,
+  renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item, selection, fallbackRequirementsItem: baseItem, showSelection: false, requireChecklist: true, onEditPackage,
     onController: (controller) => { if (mount.isConnected) onController?.(controller); },
     onBusyChange: (busy) => { if (mount.isConnected) onBusyChange?.(busy); },
   })
-    .then(() => mount.scrollIntoView({ behavior: "smooth", block: "start" }))
     .catch((error) => toast(error.message, { tone: "error" }));
 }

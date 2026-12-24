@@ -1,138 +1,64 @@
-import { loadCatalog, loadPackages } from "../catalog.js";
-import { egyptVariantOptions } from "../egypt-view.js";
-import { umrahKindOffers, UMRAH_UNAVAILABLE } from "../umrah-view.js";
+import { loadCatalog } from "../catalog.js";
 import { loadAgency, whatsappLink } from "../agency.js";
 import { esc } from "../ui.js";
 import { icon } from "../icons.js";
-import { goToTab, replace } from "../router.js";
+import { goToTab } from "../router.js";
 import { openServiceItem } from "./services.js";
-import { GUIDE_CHOICES, guideOutcome } from "../smart-guide-core.js";
+import { serviceArt } from "../service-art.js";
+import { FINDER_PLACES, FINDER_PURPOSES, finderResult, withPublished } from "../service-finder.js";
 
-// Deliberately not a generative chatbot: routes to published services only.
-// No passport, credentials, payment or conversation text is transmitted.
+// «محتاج مساعدة في الاختيار؟»: where to, then only when needed why. It names a
+// service, says why and lets the customer change it. Not a chat: nothing typed,
+// nothing sent; prices and documents stay on the service's own page.
 export async function renderSmartGuideScreen({ bodyEl }) {
-  bodyEl.innerHTML = `
-    <section class="section" aria-label="مساعد خدمات نسائم الحرمين">
-      <div class="about-card">
-        <h2>كيف نقدر نساعدك؟</h2>
-        <p>دليل تفاعلي يساعدك تختار الخدمة الصحيحة من خدمات الوكالة المنشورة. الأسعار والمتطلبات تظهر في صفحة الخدمة، ولا يتم إنشاء أي طلب دون تأكيدك.</p>
-      </div>
-      <div class="package-list" id="smartGuideChoices">
-        ${GUIDE_CHOICES.map((choice) => `
-          <button type="button" class="package-card" data-guide="${esc(choice.key)}">
-            <span class="service-card-icon">${icon(choice.icon, { size: 22 })}</span>
-            <span><b>${esc(choice.label)}</b><small>${esc(choice.help)}</small></span>
-            <span class="chevron">${icon("chevron-start", { size: 16 })}</span>
-          </button>`).join("")}
-      </div>
-      <p class="field-hint" id="smartGuideMessage" role="status" aria-live="polite"></p>
-      <a class="help-strip" id="smartGuideHelp" href="#" hidden><span class="help-strip-icon">${icon("chat", { size: 20 })}</span><span class="help-strip-body"><b>تواصل مع موظف الوكالة</b><small>استفسر عن خدمة غير منشورة</small></span></a>
-    </section>`;
-  const status = bodyEl.querySelector("#smartGuideMessage");
-  const choicesMount = bodyEl.querySelector("#smartGuideChoices");
-  let selectionGeneration = 0;
-  const help = bodyEl.querySelector("#smartGuideHelp");
-  let active = true;
-  loadAgency().then((agency) => {
-    if (active && help) {
-      help.href = whatsappLink(agency.whatsapp, "السلام عليكم، أحتاج مساعدة في خدمات الوكالة");
-      help.hidden = false;
-    }
-  }).catch(() => { if (active) status.textContent = "التواصل المباشر غير متاح الآن."; });
-  // Render only fresh, published options. The original service screens are the
-  // authority for payment, required documents, eligibility and final totals.
-  function showOptions(options, onSelect) {
-    if (!active) return;
-    choicesMount.innerHTML = options.map((option, index) => `
-      <button type="button" class="package-card" data-guide-option="${index}" ${option.enabled ? "" : 'disabled aria-disabled="true"'}>
-        <span class="service-card-icon">${icon("check-circle", { size: 21 })}</span>
-        <span><b>${esc(option.label)}</b><small>${esc(option.description)}</small></span>
-        <span class="chevron">${icon("chevron-start", { size: 16 })}</span>
-      </button>`).join("") + `<button type="button" class="secondary" id="smartGuideBack">اختيار خدمة أخرى</button>`;
-    choicesMount.querySelectorAll("[data-guide-option]").forEach((element) => {
-      element.addEventListener("click", () => {
-        const option = options[Number(element.dataset.guideOption)];
-        if (option?.enabled && active) onSelect(option);
-      });
-    });
-    choicesMount.querySelector("#smartGuideBack")?.addEventListener("click", () => {
-      // Back to the original choices without preserving any personal data.
-      replace("smartGuide", {}, { title: "مساعد نسائم" });
-    });
+  let place = "";
+  let purpose = "";
+  let published = null;
+  let failed = false;
+  const catalogLoad = loadCatalog().then((catalog) => { published = withPublished(catalog); }).catch(() => { failed = true; });
+
+  const row = (attribute, key, label, selected) => `<button type="button" class="nx-choice" ${attribute}="${esc(key)}" aria-pressed="${selected}"><span>${esc(label)}</span></button>`;
+  const other = (service) => `<button type="button" class="nx-result" data-open="${esc(service.key)}">${serviceArt(service.key, 40)}<span><b>${esc(service.label)}</b></span>${icon("chevron-start", { size: 18 })}</button>`;
+
+  function draw(focus = "") {
+    const result = place ? finderResult(place, purpose) : null;
+    const item = result && published?.find((service) => service.key === result.service.key)?.item;
+    bodyEl.innerHTML = `
+      <div class="nx-help">
+        <section class="nx-stack" aria-labelledby="guidePlace"><h2 class="nx-step-title" id="guidePlace" tabindex="-1">إلى أين تسافر؟</h2>
+          <div class="nx-choices nx-two" id="smartGuideChoices">${FINDER_PLACES.map((option) => row("data-guide", option.key, option.label, option.key === place)).join("")}</div></section>
+        ${FINDER_PURPOSES[place] ? `
+          <section class="nx-stack" aria-labelledby="guideWhy"><h2 class="nx-step-title" id="guideWhy" tabindex="-1">ما الذي تحتاجه؟</h2>
+            <div class="nx-choices">${FINDER_PURPOSES[place].map((option) => row("data-purpose", option.key, option.label, option.key === purpose)).join("")}</div></section>` : ""}
+        ${result ? `
+          <section class="nx-stack" id="guideResult" aria-labelledby="guideTitle">
+            <div class="nx-review nx-total">
+              ${serviceArt(result.service.key, 56)}
+              <h2 class="nx-step-title" id="guideTitle" tabindex="-1">${esc(result.service.label)}</h2>
+              <p class="nx-step-hint">${esc(result.why)}</p>
+              ${item || !published ? `<button type="button" class="primary" data-open="${esc(result.service.key)}">اعرف المطلوب والرسوم</button>` : '<p class="info-note" id="smartGuideMessage">هذه الخدمة غير متاحة للطلب الآن. اسأل موظفنا.</p>'}
+            </div>
+            ${result.others.length ? `<h3>أو ربما تقصد</h3>${result.others.map(other).join("")}` : ""}
+          </section>` : ""}
+        <button type="button" class="nx-quiet" id="guideTrack"><span>أرسلت طلبًا من قبل؟ تتبّعه</span>${icon("chevron-start", { size: 18 })}</button>
+        <a class="nx-quiet" id="smartGuideHelp" target="_blank" rel="noopener" href="#"><span>اسأل موظفًا على واتساب</span>${icon("chevron-start", { size: 18 })}</a>
+      </div>`;
+    loadAgency().then((agency) => { const link = bodyEl.querySelector("#smartGuideHelp"); if (link) link.href = whatsappLink(agency.whatsapp, "السلام عليكم، أحتاج مساعدة في اختيار الخدمة"); });
+    if (focus) { const title = bodyEl.querySelector(focus); title?.focus({ preventScroll: true }); title?.scrollIntoView({ block: "start", behavior: "smooth" }); }
   }
 
-  bodyEl.querySelectorAll("[data-guide]").forEach((button) => button.addEventListener("click", async () => {
-    if (!active) return;
-    if (button.dataset.guide === "tracking") {
-      goToTab("requests", "requests", { title: "متابعة الطلبات" });
-      return;
-    }
-    const generation = ++selectionGeneration;
-    status.textContent = "جاري التحقق من الخدمات والأسعار المنشورة...";
-    choicesMount.querySelectorAll("[data-guide]").forEach((element) => { element.disabled = true; });
-    try {
-      const catalog = await loadCatalog({ fresh: true });
-      if (!active || generation !== selectionGeneration) return;
-      if (catalog.stale) throw new Error("stale catalog");
-      if (button.dataset.guide === "egypt") {
-        const options = egyptVariantOptions(catalog).map((item) => ({
-          label: item.name,
-          description: item.bookable ? item.priceText + (item.sdgText ? " — " + item.sdgText : "") : item.priceText,
-          enabled: item.bookable,
-          item,
-        }));
-        status.textContent = options.some((option) => option.enabled)
-          ? "اختر طريقة الدخول. سيتم تأكيد التفاصيل والمبلغ النهائي قبل إرسال الطلب."
-          : "لا توجد طرق دخول متاحة للحجز الآن. يمكن التواصل مع موظف الوكالة.";
-        showOptions(options, (option) => openServiceItem(option.item.item, { variantCode: option.item.code }));
-        return;
-      }
-      const key = button.dataset.guide;
-      const outcome = guideOutcome(key, catalog);
-      if (outcome.action === "choose") {
-        status.textContent = "اختر الخدمة للاطلاع على تفاصيلها ومتطلباتها قبل بدء الطلب.";
-        showOptions(outcome.services.map((item) => ({
-          label: item.name,
-          description: item.country || (key === "packages" ? "حدد الوجهة والتواريخ والمسافرين في الطلب" : "اطّلع على المستندات المطلوبة قبل التقديم"),
-          enabled: true,
-          item,
-        })), (option) => openServiceItem(option.item));
-        return;
-      }
-      if (outcome.action !== "service") {
-        status.textContent = "هذه الخدمة غير منشورة حالياً. تواصل مع موظف الوكالة للتأكد من التوفر.";
-        return;
-      }
-      if (key !== "umrah") {
-        openServiceItem(outcome.service);
-        return;
-      }
-      const packages = await loadPackages();
-      if (!active || generation !== selectionGeneration) return;
-      const offers = umrahKindOffers(packages);
-      if (!offers.length) {
-        status.textContent = "لا توجد باقات عمرة منشورة يمكن عرضها الآن.";
-        return;
-      }
-      const options = offers.map((offer) => ({
-        label: offer.label,
-        description: offer.packageId ? offer.priceText + (offer.sdgText ? " — " + offer.sdgText : "") : UMRAH_UNAVAILABLE,
-        enabled: Boolean(offer.packageId),
-        packageId: offer.packageId,
-      }));
-      status.textContent = options.some((option) => option.enabled)
-        ? "هذه الأسعار منشورة من الوكالة. اختر الباقة لمعرفة تفاصيلها ومتطلباتها."
-        : "الباقات المنشورة لا تتوفر للحجز حالياً.";
-      showOptions(options, (option) => openServiceItem(outcome.service, { packageId: option.packageId }));
-    } catch {
-      if (active && generation === selectionGeneration) {
-        status.textContent = "تعذر التحقق من الخدمات والأسعار الآن. تحقق من الاتصال وأعد المحاولة.";
-      }
-    } finally {
-      if (active && generation === selectionGeneration) {
-        choicesMount.querySelectorAll("[data-guide]").forEach((element) => { element.disabled = false; });
-      }
-    }
-  }));
-  return { cleanup: () => { active = false; selectionGeneration += 1; } };
+  const onClick = async (event) => {
+    const hit = (name) => event.target.closest?.(`[data-${name}]`)?.dataset[name];
+    if (event.target.closest?.("#guideTrack")) { goToTab("requests", "requests", { title: "طلباتي" }); return; }
+    if (hit("guide")) { place = hit("guide"); purpose = ""; draw(FINDER_PURPOSES[place] ? "#guideWhy" : "#guideTitle"); return; }
+    if (hit("purpose")) { purpose = hit("purpose"); draw("#guideTitle"); return; }
+    const key = hit("open");
+    if (!key) return;
+    await catalogLoad;
+    const item = published?.find((service) => service.key === key)?.item;
+    if (item) openServiceItem(item);
+    else bodyEl.querySelector("#guideResult")?.insertAdjacentHTML("beforeend", `<p class="info-note" role="alert">${failed ? "تعذّر تحميل الخدمات. تحقق من الاتصال وأعد المحاولة." : "هذه الخدمة غير متاحة للطلب الآن. اسأل موظفنا."}</p>`);
+  };
+  bodyEl.addEventListener("click", onClick);
+  draw();
 }

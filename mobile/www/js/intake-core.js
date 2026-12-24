@@ -177,8 +177,10 @@ export function missingAnswers(requirements, answers) {
 // ---- Draft: what is typed is kept on the device so a dropped connection or a
 // closed app does not lose it. Files are never stored. A request only counts as
 // sent once the server confirmed it (submission.js); the draft is removed then.
+// Identity numbers and birth dates: only the phone's protected storage keeps them.
+export const isSensitiveKey = (key) => /^(passportNo|birthDate|iqamaNumber|iqamaExpiry)$/.test(key);
 const DRAFT_PREFIX = "nasaem.intake.draft.v1:";
-const DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+export const DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function draftKey(item) {
   return `${DRAFT_PREFIX}${item?.isVisaType ? "v" : "s"}:${item?.id || item?.code || "x"}`;

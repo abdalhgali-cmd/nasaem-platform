@@ -1,14 +1,15 @@
-// Service details: what the service is, the announced price (original
-// currency first, Sudanese-pound equivalent when the agency's rate is set),
-// how long it takes, what the customer will need, the steps, and a fixed
-// "start the request" button. The request form itself lives in the dedicated
-// screens (resolveServiceScreen); this page only informs and hands over.
+// Before a request starts: what comes out, what is needed, the fees, how long
+// and how it is delivered, then the steps. Every amount, document and
+// duration is the agency's (catalog, checklist or the server's form).
 import { api } from "../api.js";
-import { esc, errorState } from "../ui.js";
+import { esc } from "../ui.js";
 import { icon, iconForService } from "../icons.js";
-import { go } from "../router.js";
-import { cachedCatalog, resolveServiceScreen } from "../catalog.js";
-import { egyptVariantOptions, isEgyptClearanceItem } from "../egypt-view.js";
+import { go, goToTab, setFlowMode } from "../router.js";
+import { loadCatalog, loadPackages, resolveServiceScreen } from "../catalog.js";
+import { egyptVariantOptions } from "../egypt-view.js";
+import { umrahKindOffers, UMRAH_UNAVAILABLE } from "../umrah-view.js";
+import { serviceArt } from "../service-art.js";
+import { EIGHT_SERVICES } from "../service-finder.js";
 import {
   startingPrice,
   priceText,
@@ -26,18 +27,15 @@ import { fixedPricing } from "../pricing-view.js";
 const START_TITLES = {
   umrah: "العمرة",
   flights: "تذاكر الطيران",
-  ferries: "حجوزات البواخر",
+  ferries: "العبّارات",
   hotels: "حجز الفنادق",
   egyptClearance: "الموافقة الأمنية لمصر",
   saudiFamilyVisit: "الزيارة العائلية",
 };
 
-// Every Egypt variant is booked only at its own fixed price (egypt-view.js).
-const FIXED_PRICE_NOTE_VARIANTS = "سعر ثابت لكل طريقة دخول: لا عرض سعر ولا موافقة لاحقة.";
-
 export function startRequest(item) {
   const screen = resolveServiceScreen(item);
-  go(screen, { item }, { title: START_TITLES[screen] || item.name, tab: "services" });
+  go(screen, { item }, { title: START_TITLES[screen] || item.name, tab: "home" });
 }
 
 async function fetchRequirements(item) {
@@ -46,78 +44,111 @@ async function fetchRequirements(item) {
   return Array.isArray(res.data) ? res.data : [];
 }
 
-function requirementsBlock(groups) {
-  const row = (requirement) =>
-    `<li><span class="need-mark">${icon(requirement.required ? "check" : "plus", { size: 14 })}</span><span>${esc(requirement.name)}${requirement.required ? "" : ' <small>(اختياري)</small>'}</span></li>`;
-  if (!groups.documents.length && !groups.information.length) return "";
-  return `
-    <section class="info-card">
-      <h3>${icon("document", { size: 18 })} ما الذي ستحتاجه</h3>
-      ${groups.documents.length ? `<h4>المستندات</h4><ul class="need-list">${groups.documents.map(row).join("")}</ul>` : ""}
-      ${groups.information.length ? `<h4>بيانات تُطلب منك</h4><ul class="need-list">${groups.information.map(row).join("")}</ul>` : ""}
-    </section>`;
+// What the customer ends up with, and how: said once, for every service.
+const OUTCOMES = {
+  umrah: ["تأشيرة العمرة لكل معتمر، وتذاكر وخدمات البرنامج إذا اخترت برنامجًا.", "ملفات داخل طلبك. ينزل ملف كل معتمر فور صدوره."],
+  egypt: ["الموافقة الأمنية لدخول مصر، للمسافرين في الطلب.", "صورة الموافقة داخل طلبك، ثم التعميم بعد أن تحدد موعد سفرك."],
+  ethiopia: ["تأشيرة إثيوبيا لكل مسافر، مع تذكرة طيران إن طلبتها.", "ملف التأشيرة داخل طلبك فور صدوره."],
+  uganda: ["تأشيرة أوغندا لكل مسافر، مع تذكرة طيران إن طلبتها.", "ملف التأشيرة داخل طلبك فور صدوره."],
+  "south-sudan": ["تأشيرة جنوب السودان لكل مسافر، مع تذكرة طيران إن طلبتها.", "ملف التأشيرة داخل طلبك فور صدوره."],
+  family: ["تأشيرة زيارة عائلية للسعودية لكل زائر، بعد موعد البصمة.", "ملف التأشيرة داخل طلبك. الأصول المطلوبة تُسلَّم في الفرع قبل الموعد."],
+  ferry: ["تذاكر العبّارة للمسافرين، ذهابًا بين سواكن وجدة أو عكسه.", "ملف التذكرة داخل طلبك فور صدوره."],
+  flight: ["تذكرة طيران لكل مسافر بعد تأكيد الحجز والسداد.", "ملف التذكرة داخل طلبك فور إصدارها."],
+};
+const eightOf = (item) => EIGHT_SERVICES.find((service) => service.codes.includes(String(item?.code || "").toUpperCase())) || null;
+
+function needsHtml(groups) {
+  const all = [...groups.documents, ...groups.information];
+  if (!all.length) return "تظهر البيانات المطلوبة في الطلب خطوة خطوة.";
+  const required = all.filter((requirement) => requirement.required);
+  const optional = all.filter((requirement) => !requirement.required);
+  return `<ul class="need-list-plain">${required.map((requirement) => `<li>${esc(requirement.name)}</li>`).join("")}</ul>${optional.length ? `<p class="field-hint">إن وُجد: ${esc(optional.map((requirement) => requirement.name).join("، "))}.</p>` : ""}`;
+}
+
+export function feesText(item) {
+  const price = startingPrice(item);
+  if (!price) return "السعر بعد المراجعة. ترسل لك الوكالة السعر، ولا تدفع قبل موافقتك.";
+  const amount = `<b><bdi>${esc(priceText(price))}</bdi></b>${sdgText(price) ? ` <bdi>(${esc(sdgText(price))})</bdi>` : sdgUnavailable(price) ? `<br><small>${esc(SDG_UNAVAILABLE_NOTICE)}</small>` : ""}`;
+  return fixedPricing(item) ? `${amount}${item.priceUnit === "PER_TRAVELER" ? " لكل مسافر" : ""}. سعر ثابت.` : `يبدأ من ${amount}. ${esc(priceNote(item))}`;
 }
 
 export async function renderServiceInfoScreen({ bodyEl, setTitle, params }) {
   const { item } = params;
-  setTitle?.(item.name);
-  // Egypt clearance with published variants: each variant's own price, never
-  // the original item's single price (it applies to neither variant).
-  const variants = isEgyptClearanceItem(item) ? egyptVariantOptions(cachedCatalog()) : [];
-  const price = variants.length ? null : startingPrice(item);
-  // A fixed price is the exact amount; quoted services wait for agency review.
-  const fixed = !variants.length && Boolean(fixedPricing(item));
+  const eight = eightOf(item);
+  const [outcome, delivery] = OUTCOMES[eight?.key] || [item.description || item.name, "النتيجة داخل طلبك فور جاهزيتها."];
+  setTitle?.(eight?.label || item.name);
   const duration = durationOf(item);
-  const features = Array.isArray(item.features) ? item.features.filter((feature) => typeof feature === "string" && feature.trim()) : [];
-
+  const fixed = Boolean(fixedPricing(item));
   bodyEl.innerHTML = `
-    <div class="info-page">
-      <section class="info-hero">
-        <span class="info-hero-icon">${icon(iconForService(item), { size: 34 })}</span>
-        <h2>${esc(item.name)}</h2>
-        ${item.country ? `<span class="info-country">${esc(item.country)}</span>` : ""}
-        <p>${esc(item.description || "خدمة متاحة عبر نسائم الحرمين، يتابعها فريقنا من تقديم الطلب حتى التسليم.")}</p>
-      </section>
-
-      <section class="info-facts">
-        <div class="info-fact">
-          <small>السعر المعلن</small>
-          ${variants.length ? `<ul class="variant-prices" id="egyptVariantPrices">${variants.map((variant) => `<li><span>${esc(variant.name)}</span> <strong><bdi>${esc(variant.priceText)}</bdi>${variant.sdgText ? `<small><bdi>${esc(variant.sdgText)}</bdi></small>` : ""}</strong></li>`).join("")}</ul>` : price ? `<strong>${fixed ? "" : "من "}<bdi>${esc(priceText(price))}</bdi></strong>${sdgText(price) ? `<span><bdi>${esc(sdgText(price))}</bdi></span>` : sdgUnavailable(price) ? `<span>${esc(SDG_UNAVAILABLE_NOTICE)}</span>` : ""}` : `<strong>${item.pricingMode === "FIXED" ? "السعر غير متاح حالياً" : "يُحدد بعد مراجعة طلبك"}</strong>`}
-        </div>
-        <div class="info-fact">
-          <small>مدة الإنجاز</small>
-          <strong>${duration ? esc(duration) : "تُحدد حسب الحالة"}</strong>
-        </div>
-      </section>
-      <p class="info-note">${icon("info", { size: 15 })} ${esc(variants.length ? FIXED_PRICE_NOTE_VARIANTS : priceNote(item))}</p>
-
-      <section class="info-trust" aria-label="ما نلتزم به قبل بدء الطلب">
-        <span>${icon("wallet", { size: 17 })}<b>لا دفع قبل ظهور المبلغ والحساب المعتمد</b></span>
-        <span>${icon("requests", { size: 17 })}<b>رقم مرجعي ومتابعة لكل طلب</b></span>
-        <span>${icon("shield-check", { size: 17 })}<b>لا نعلن اكتمال الخدمة قبل تأكيد الجهة المنفذة</b></span>
-      </section>
-
-      ${features.length ? `<section class="info-card"><h3>${icon("star", { size: 18 })} ماذا تشمل الخدمة</h3><ul class="need-list">${features.map((feature) => `<li><span class="need-mark">${icon("check", { size: 14 })}</span><span>${esc(feature)}</span></li>`).join("")}</ul></section>` : ""}
-
-      <div id="needsMount"><div class="skeleton-row"></div></div>
-
-      <section class="info-card">
-        <h3>${icon("requests", { size: 18 })} خطوات الطلب</h3>
-        <ol class="flow-steps">
-          ${(variants.length ? FIXED_REQUEST_STEPS : requestSteps(item)).map((step, index) => `<li><span class="flow-dot">${index + 1}</span><div><b>${esc(step.title)}</b><p>${esc(step.text)}</p></div></li>`).join("")}
-        </ol>
-      </section>
+    <div class="nx-brief">
+      <header class="nx-brief-head">
+        ${eight ? serviceArt(eight.key, 72) : `<span class="info-hero-icon">${icon(iconForService(item), { size: 34 })}</span>`}
+        <h2>${esc(eight?.label || item.name)}</h2>
+        ${item.description ? `<p>${esc(item.description)}</p>` : ""}
+      </header>
+      <dl class="nx-facts">
+        <div><dt>الناتج</dt><dd>${esc(outcome)}</dd></div>
+        <div><dt>المطلوب منك</dt><dd id="needsMount" role="status">جارٍ التحميل…</dd></div>
+        <div><dt>الرسوم</dt><dd id="feesMount">${feesText(item)}</dd></div>
+        <div><dt>المدة المتوقعة</dt><dd id="durationMount">${esc(duration || "يحددها الموظف بعد مراجعة طلبك.")}</dd></div>
+        <div><dt>طريقة الاستلام</dt><dd>${esc(delivery)}</dd></div>
+      </dl>
+      <section class="nx-stack"><h3>كيف يسير الطلب؟</h3>
+        <ol class="nx-seq flow-steps">${(fixed ? FIXED_REQUEST_STEPS : requestSteps(item)).map((step) => `<li><span><b>${esc(step.title)}.</b> ${esc(step.text)}</span></li>`).join("")}</ol></section>
+      <div id="noticesMount"></div>
+      <section class="nx-stack" aria-labelledby="briefTrust"><h3 id="briefTrust">نلتزم لك بالآتي</h3>
+        <ul class="nx-trust">
+          <li>${icon("wallet", { size: 20 })}لا دفع قبل ظهور المبلغ والحساب المعتمد.</li>
+          <li>${icon("requests", { size: 20 })}رقم مرجعي ومتابعة لكل طلب، دون حساب.</li>
+          <li>${icon("shield-check", { size: 20 })}لا نعلن اكتمال الخدمة قبل تأكيد الجهة المنفذة.</li>
+        </ul></section>
+      <button type="button" class="nx-quiet" id="briefHelpBtn"><span>لديك سؤال قبل أن تبدأ؟</span>${icon("chevron-start", { size: 18 })}</button>
     </div>
-    <div class="sticky-cta"><button class="primary" id="startRequestBtn">راجع المتطلبات وابدأ الطلب</button></div>`;
-
+    <div class="nx-actions"><button class="primary" id="startRequestBtn">${esc(eight?.start || "ابدأ الطلب")}</button></div>`;
+  setFlowMode(true);
   bodyEl.querySelector("#startRequestBtn").addEventListener("click", () => startRequest(item));
+  bodyEl.querySelector("#briefHelpBtn").addEventListener("click", () => goToTab("help", "help", { title: "المساعدة" }));
 
+  // The server's own form says what it needs now; other services have their checklist.
+  const [form, checklist] = await Promise.all([
+    item.applicationForm || ["SVC-FERRY", "SVC-FLIGHT"].includes(item.code) ? api(`/application-forms/${encodeURIComponent(item.id)}`).then((r) => r.data).catch(() => null) : null,
+    fetchRequirements(item).catch(() => null),
+  ]);
+  showOptionFees(bodyEl, item);
   const mount = bodyEl.querySelector("#needsMount");
+  if (!mount) return;
+  const requirements = form?.requirements?.length ? form.requirements : checklist;
+  const asked = form ? ["fullName", "passportNo", "birthDate", "nationality"].filter((key) => key === "fullName" || form.basics[key]).map((key) => ({ fullName: form.basics.arabicFourNames ? "الاسم الرباعي بالعربية" : "الاسم كما في الجواز", passportNo: "رقم الجواز", birthDate: "تاريخ الميلاد", nationality: "الجنسية" }[key])) : [];
+  mount.innerHTML = requirements
+    ? `${requirements.length || !asked.length ? needsHtml(groupRequirements(requirements)) : ""}${asked.length ? `<p class="field-hint">بيانات كل مسافر: ${esc(asked.join("، "))}.</p>` : ""}`
+    : "تعذر تحميل قائمة المتطلبات الآن. ستظهر كاملة في نموذج الطلب.";
+  if (form && !startingPrice(item)) showFormFees(bodyEl, item, form);
+  if (form?.notices?.length) bodyEl.querySelector("#noticesMount").innerHTML = `<section class="nx-stack"><h3>قبل أن تبدأ</h3>${form.notices.map((notice) => `<p class="info-note">${esc(notice)}</p>`).join("")}</section>`;
+}
+
+// A server-described service: what the server answers for one traveler and the
+// plain option. Fares and family prices depend on answers, so they are said later.
+async function showFormFees(bodyEl, item, form) {
+  const say = (html) => { const mount = bodyEl.querySelector("#feesMount"); if (mount) mount.innerHTML = html; };
+  if (form.kind === "FERRY") return say("تظهر الأجرة مع كل درجة عند اختيار الرحلة، والإجمالي قبل الإرسال.");
+  if (form.kind === "FLIGHT") return say("سعر مبدئي عند البحث. يؤكد الموظف السعر النهائي، ولا تدفع قبل موافقتك.");
+  if (form.kind !== "COUNTRY_VISA") return say("حسب عمر كل زائر. يظهر الإجمالي قبل الإرسال إذا كان محددًا، وإلا يرسله الموظف بعد المراجعة.");
+  const plain = Object.fromEntries(form.fields.filter((field) => field.scope !== "TRAVELER" && field.options?.length).map((field) => [field.key, field.options[0].value]));
   try {
-    mount.innerHTML = requirementsBlock(groupRequirements(await fetchRequirements(item)));
-  } catch (error) {
-    // The page is still useful without the checklist; the form itself lists
-    // every requirement before anything is sent.
-    mount.innerHTML = errorState("تعذر تحميل قائمة المتطلبات الآن. ستظهر كاملة في نموذج الطلب.");
-  }
+    const { data } = await api(`/application-forms/${encodeURIComponent(item.id)}/check`, { method: "POST", body: JSON.stringify({ details: { case: plain, travelers: [{}] }, travelers: [{}] }) });
+    if (data.price) say(`<b><bdi>${esc(`${Number(data.price.total).toLocaleString("en-US")} ${data.price.currency}`)}</bdi></b> لكل مسافر (تأشيرة فقط).`);
+  } catch { /* «بعد المراجعة» stays */ }
+}
+
+// Umrah and Egypt are booked by option: each published option with its own price.
+async function showOptionFees(bodyEl, item) {
+  const mount = bodyEl.querySelector("#feesMount");
+  const key = eightOf(item)?.key;
+  if (!mount || !["umrah", "egypt"].includes(key)) return;
+  try {
+    const rows = key === "umrah"
+      ? umrahKindOffers(await loadPackages()).map((offer) => [offer.label, offer.packageId ? offer.priceText : UMRAH_UNAVAILABLE, offer.sdgText])
+      : egyptVariantOptions(await loadCatalog()).map((option) => [option.name, option.priceText, option.sdgText]);
+    if (rows.length && mount.isConnected) mount.innerHTML = `<ul id="optionFees">${rows.map(([name, price, sdg]) => `<li>${esc(name)}: <b><bdi>${esc(price)}</bdi></b>${sdg ? ` <small><bdi>${esc(sdg)}</bdi></small>` : ""}</li>`).join("")}</ul>`;
+  } catch { /* the options show their prices on the next screen */ }
 }

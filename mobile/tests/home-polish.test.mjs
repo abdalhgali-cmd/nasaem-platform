@@ -3,37 +3,30 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
 const homeSource = await readFile(new URL("../www/js/screens/home.js", import.meta.url), "utf8");
+const helpSource = await readFile(new URL("../www/js/screens/help.js", import.meta.url), "utf8");
 const shellSource = await readFile(new URL("../www/index.html", import.meta.url), "utf8");
 const accountSource = await readFile(new URL("../www/js/screens/account.js", import.meta.url), "utf8");
 
-test("home presents the two release journeys directly without a fake search or generic promotion carousel", () => {
-  assert.match(homeSource, /اختر خدمتك/);
-  assert.match(homeSource, /دون إنشاء حساب/);
-  assert.doesNotMatch(homeSource, /ابحث عن خدمة أو ابدأ طلبك/);
-  assert.doesNotMatch(homeSource, /home-banner/);
-  assert.doesNotMatch(homeSource, /خدمات مختارة/);
+test("home leads with what waits for the customer, then Umrah, tracking and the services", () => {
+  const order = ['id="homeTasks"', 'id="homeUmrahBtn"', 'id="homeTrackBtn"', 'id="homeServices"', 'id="homeSmartGuideBtn"'].map((part) => homeSource.indexOf(part));
+  assert.ok(order.every((at) => at > 0), order.join());
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(homeSource, /برقم هاتفك، دون حساب/);
 });
 
-test("guest-first navigation describes actions instead of implying registration", () => {
-  assert.match(shellSource, />الخدمات</);
-  assert.match(shellSource, />طلباتي</);
-  assert.match(shellSource, />حسابي</);
-  assert.match(shellSource, /data-tab="home"/);
+test("the tabs are home, requests, help and account; every service stays reachable from home", () => {
+  assert.deepEqual([...shellSource.matchAll(/data-tab="([a-z]+)"/g)].map((match) => match[1]), ["home", "requests", "help", "account"]);
+  assert.match(homeSource, /go\("services"/);
   assert.match(accountSource, /<h2>الحساب اختياري<\/h2>/);
   assert.match(accountSource, /دون تسجيل/);
 });
 
-test("home explains the honest request flow and keeps tracking prominent", () => {
-  assert.match(homeSource, /ادفع للحساب المعتمد/);
-  assert.match(homeSource, /تابع حتى التسليم/);
-  assert.match(homeSource, /id="homeTrackBtn"/);
+test("help explains the honest request flow with the agency's own contacts", () => {
+  assert.match(helpSource, /تدفع للحساب الظاهر في طلبك فقط/);
+  assert.match(helpSource, /تستلم ملفاتك داخل الطلب/);
+  assert.match(helpSource, /loadAgency/);
 });
 
-test("home feels alive through a real Umrah hero and current-request data, not promotional claims", () => {
-  assert.match(homeSource, /home-umrah-hero/);
-  assert.match(homeSource, /رحلتك إلى بيت الله/);
-  assert.match(homeSource, /سعر منشور/);
-  assert.match(homeSource, /طلبك الحالي/);
-  assert.match(homeSource, /آخر تحديث/);
-  assert.doesNotMatch(homeSource, /الأكثر طلبًا|الأفضل|عدد العملاء/);
+test("home states no price, rating, count or claim of its own", () => {
+  assert.doesNotMatch(homeSource, /SAR|SDG|USD|ريال|جنيه|الأكثر طلبًا|الأفضل|عدد العملاء|خصم|لفترة محدودة/);
 });

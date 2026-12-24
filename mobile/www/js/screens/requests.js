@@ -127,7 +127,7 @@ export async function renderMyRequestsScreen({ bodyEl }) {
         hint: filter === "current" ? "اختر خدمتك من خدمات الوكالة، وسيظهر كل تحديث هنا." : "ستظهر هنا الطلبات المكتملة أو المغلقة.",
         action: filter === "current" ? '<button type="button" class="primary" id="emptyStartRequestBtn">ابدأ طلبًا جديدًا</button>' : "",
       });
-      listEl.querySelector("#emptyStartRequestBtn")?.addEventListener("click", () => goToTab("services", "services", { title: "ابدأ طلب" }));
+      listEl.querySelector("#emptyStartRequestBtn")?.addEventListener("click", () => goToTab("home", "home", { title: "" }));
       return;
     }
     listEl.innerHTML = items.map((request) => {

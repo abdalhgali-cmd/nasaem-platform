@@ -4,7 +4,9 @@ import { registerScreen, initRouter, go, goToTab, back, stackDepth, currentTab, 
 import * as auth from "./auth.js";
 
 import { renderWelcomeScreen, renderLoginScreen, renderRegisterScreen, renderForgotPasswordScreen, renderResetPasswordScreen, setOnAuthenticated } from "./screens/auth-screens.js";
-import { renderHomeScreen } from "./screens/home.js";
+import { renderHomeScreen, resumeDraft } from "./screens/home.js";
+import { renderHelpScreen } from "./screens/help.js";
+import { adoptGuestDraft, removeOldDrafts, setDraftOwner } from "./drafts.js";
 import { renderSmartGuideScreen } from "./screens/smart-guide.js";
 import { renderServicesScreen, renderVisasHubScreen, renderPackagesHubScreen, renderServiceDetailScreen } from "./screens/services.js";
 import { renderUmrahScreen } from "./screens/umrah.js";
@@ -67,6 +69,7 @@ function registerAllScreens() {
   registerScreen("requestSubmitted", renderRequestSubmittedScreen);
   registerScreen("requestPayment", renderRequestPaymentScreen);
 
+  registerScreen("help", renderHelpScreen);
   registerScreen("requests", renderRequestsTabScreen);
   registerScreen("requestDetail", renderRequestDetailScreen);
   registerScreen("orderDetail", renderOrderDetailScreen);
@@ -87,7 +90,7 @@ function registerAllScreens() {
 // The app is usable without an account: every launch ends on the public
 // shell (Home, Services, Requests, Account). An account session, if one is
 // stored, is checked in the background and only unlocks account content.
-const TAB_TITLES = { home: "", services: "الخدمات", requests: "طلباتي", account: "حسابي" };
+const TAB_TITLES = { home: "", requests: "طلباتي", help: "المساعدة", account: "حسابي" };
 const ACCOUNT_DEPENDENT_TABS = new Set(["home", "requests", "account"]);
 const SESSION_ENDED_NOTICE = "انتهت جلسة حسابك. يمكنك متابعة التصفح، وسجّل الدخول متى شئت لعرض حسابك.";
 
@@ -245,6 +248,9 @@ function wireConnectivity() {
 }
 
 async function boot() {
+  removeOldDrafts();
+  // Drafts belong to whoever is signed in; registered before any screen redraws.
+  auth.onAccountStateChange(() => setDraftOwner(auth.isAccountUnlocked() ? auth.getCustomer()?.id : null));
   registerAllScreens();
   showEnvironmentBadge(CONFIG);
   initRouter({ screenElement: screenEl, navElement: navEl, emptyStackHandler: () => {} });
@@ -257,7 +263,16 @@ async function boot() {
 
   // Signing in / creating an account lands on the account tab; signing out
   // returns to the public home. Neither is ever required to use the app.
-  setOnAuthenticated(() => { markOnboardingDone(); enterShell("account"); });
+  // A request being filled in when the customer chose to sign in goes on where it was.
+  setOnAuthenticated(async (returnTo) => {
+    markOnboardingDone();
+    if (returnTo && (await adoptGuestDraft(returnTo, auth.getCustomer()?.id))) {
+      await enterShell("home");
+      resumeDraft({ item: returnTo });
+      return;
+    }
+    enterShell("account");
+  });
   setOnLoggedOut(() => enterShell("home"));
   setOnReplayOnboarding(() => showOnboarding({ replay: true }));
   auth.setOnSessionEnded(() => toast(SESSION_ENDED_NOTICE));

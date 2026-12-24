@@ -38,9 +38,13 @@ export function interceptBack() {
   }
 }
 
+// A request being filled in: the bottom tabs give way to the step's action.
+export const setFlowMode = (on) => { if (globalThis.document?.body) document.body.dataset.flow = on ? "1" : "0"; };
+
 async function render(entry, { isRoot = false, direction = "fade" } = {}) {
   const generation = ++renderGeneration;
   backInterceptor = null;
+  setFlowMode(false);
   const definition = screens.get(entry.name);
   if (!definition) {
     console.error(`[router] unknown screen: ${entry.name}`);
@@ -85,6 +89,7 @@ async function render(entry, { isRoot = false, direction = "fade" } = {}) {
     result?.cleanup?.();
     return;
   }
+  if (direction === "back" && entry.scrollY) requestAnimationFrame(() => window.scrollTo({ top: entry.scrollY, behavior: "instant" }));
   entry.cleanup = result?.cleanup || null;
   updateNavActive(entry.tab);
   // Screen readers land on the new screen's title, not on a stale control.
@@ -100,7 +105,9 @@ export async function go(name, params = {}, { title = "", tab = null, root = fal
     stack.forEach((entry) => entry.cleanup?.());
     stack.length = 0;
   } else {
-    stack[stack.length - 1]?.cleanup?.();
+    const leaving = stack[stack.length - 1];
+    if (leaving) leaving.scrollY = window.scrollY;
+    leaving?.cleanup?.();
   }
   const entry = { name, params, title, tab: tab || stack[stack.length - 1]?.tab || null };
   stack.push(entry);
