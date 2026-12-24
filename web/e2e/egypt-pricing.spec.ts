@@ -1,5 +1,6 @@
 import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
+import { backTo, expectStep, nextUntil, openAppHome, openHomeService } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // Egypt service settings, end to end against the real backend: an
@@ -58,13 +59,12 @@ test.describe.serial("Egypt service settings drive the customer app", () => {
     await expect(office.locator("#egypt-pricing-message")).toContainText("تم حفظ الأسعار والحالة بنجاح", { timeout: 15_000 });
   }
 
+  // Home → the service's own page, which states both entry methods' prices.
   async function openEgypt() {
-    await app.goto("/index.html");
-    const guest = app.locator("#continueAsGuest");
-    await guest.or(app.locator(".hc-top")).first().waitFor({ timeout: 15_000 });
-    if (await guest.isVisible().catch(() => false)) await guest.click();
-    await expect(app.locator(".hc-top")).toBeVisible();
+    await openAppHome(app);
+    await openHomeService(app, "egypt");
   }
+  const fee = (name: RegExp) => app.locator("#optionFees li").filter({ hasText: name });
 
   test("the administrator sets 85 / 155 USD at 9,200 SDG; the preview shows the SDG amounts", async () => {
     await office.goto(`${BACKEND}/admin-dashboard.html#/egypt`);
@@ -87,20 +87,31 @@ test.describe.serial("Egypt service settings drive the customer app", () => {
 
   test("the app shows both entry methods with the real prices, selectable, and reaches the passport step (360px)", async () => {
     await openEgypt();
-    const air = app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-AIR"]');
-    const border = app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-BORDER"]');
-    await expect(air).toContainText("85");
-    await expect(air).toContainText("782,000");
-    await expect(border).toContainText("155");
-    await expect(border).toContainText("1,426,000");
+    const card = (code: string) => app.locator(`.variant-card[data-code="VISA-EGYPT-CLEARANCE-${code}"]`);
+    await expect(fee(/جوي/)).toContainText("85");
+    await expect(fee(/جوي/)).toContainText("782,000");
+    await expect(fee(/بري/)).toContainText("155");
+    await expect(fee(/بري/)).toContainText("1,426,000");
     if (SHOTS) await app.screenshot({ path: path.join(SHOTS, "egypt-home-prices-360.png") });
-    await border.click();
-    await expect(app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-BORDER"]')).toHaveAttribute("aria-checked", "true");
-    await expect(app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-AIR"]')).toBeEnabled();
-    await expect(app.locator('[name="entryPort"]')).toBeVisible({ timeout: 15_000 });
+    await app.locator("#startRequestBtn").click();
+    await expect(card("AIR")).toContainText("85");
+    await expect(card("AIR")).toContainText("782,000");
+    await expect(card("BORDER")).toContainText("155");
+    await expect(card("BORDER")).toContainText("1,426,000");
+    await card("BORDER").click();
+    await nextUntil(app, "travelers");
+    await expect(app.locator('[name="entryPort"]')).toBeAttached();
     await expect(app.locator(".passport-slot").first()).toBeVisible();
-    await app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-AIR"]').click();
-    await expect(app.locator('[name="departureCity"]')).toBeVisible({ timeout: 15_000 });
+    // Back to the entry method, and the other one.
+    await backTo(app, "count");
+    await app.locator("#prevStepBtn").click();
+    await expect(card("BORDER")).toHaveAttribute("aria-checked", "true");
+    await expect(card("AIR")).toBeEnabled();
+    await card("AIR").click();
+    await expectStep(app, "count");
+    await nextUntil(app, "travelers");
+    await expect(app.locator('[name="departureCity"]')).toBeAttached();
+    await expect(app.locator('[name="entryPort"]')).toHaveCount(0);
     await expect(app.locator(".passport-slot").first()).toBeVisible();
     // No horizontal overflow at 360px, also with 130% text.
     for (const scale of [1, 1.3]) {
@@ -114,15 +125,15 @@ test.describe.serial("Egypt service settings drive the customer app", () => {
   test("a price change in the back-office reaches the app on the next load, without a rebuild", async () => {
     await saveSettings("90", "155", "9200");
     await openEgypt();
-    await expect(app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-AIR"]')).toContainText("90");
-    await expect(app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-AIR"]')).toContainText("828,000");
+    await expect(fee(/جوي/)).toContainText("90");
+    await expect(fee(/جوي/)).toContainText("828,000");
     await saveSettings("85", "155", "9200");
   });
 
   test("a network failure is a connection problem with a retry, never «unavailable»", async () => {
     await openEgypt();
     await app.route("**/api/services/public", (route) => route.abort("internetdisconnected"));
-    await app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-AIR"]').click();
+    await app.locator("#startRequestBtn").click();
     await expect(app.locator("#egyptRetryCatalog")).toBeVisible({ timeout: 15_000 });
     await expect(app.locator("#egyptVariants")).toContainText("تحقق من الاتصال");
     await expect(app.locator("#egyptVariants")).not.toContainText("غير متاحة");

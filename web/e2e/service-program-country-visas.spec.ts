@@ -1,5 +1,6 @@
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
+import { fillApplication } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Uganda from the website with express processing, then Ethiopia from the app
@@ -92,17 +93,21 @@ test("Ethiopia in the app: no price yet, so it is sent for a quote and says so",
     await app.locator("#startRequestBtn").click();
     const form = app.locator("#applicationForm");
     await expect(form).toBeVisible({ timeout: 15_000 });
-    await form.getByRole("radio", { name: "تأشيرة فقط" }).check();
-    await app.fill('[name="t0.fullName"]', "TEST مسافر التطبيق");
-    await app.fill('[name="t0.v.departureCity"]', "بورتسودان");
-    await app.fill('[name="t0.v.arrivalAirport"]', "أديس أبابا (ADD)");
-    await app.fill('[name="t0.v.travelDate"]', inDays(30));
-    await expect(form.locator(".slot")).toHaveCount(4, { timeout: 15_000 });
-    await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(image);
-    await form.getByLabel("الصورة الشخصية").setInputFiles(image);
-    await expect(form.locator(".slot-ok")).toHaveCount(2);
-    await app.fill('[name="name"]', "TEST عميل إثيوبيا");
-    await app.fill('[name="phone"]', `09${String(Date.now()).slice(-8)}`);
+    await fillApplication(app, {
+      name: "TEST عميل إثيوبيا", phone: `09${String(Date.now()).slice(-8)}`, travelers: ["TEST مسافر التطبيق"],
+      choice: () => form.getByRole("radio", { name: "تأشيرة فقط" }).check(),
+      traveler: async () => {
+        await app.fill('[name="t0.v.departureCity"]', "بورتسودان");
+        await app.fill('[name="t0.v.arrivalAirport"]', "أديس أبابا (ADD)");
+        await app.fill('[name="t0.v.travelDate"]', inDays(30));
+      },
+      documents: async () => {
+        await expect(form.locator(".slot")).toHaveCount(4, { timeout: 15_000 });
+        await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(image);
+        await form.getByLabel("الصورة الشخصية", { exact: true }).setInputFiles(image);
+        await expect(form.locator(".slot-ok")).toHaveCount(2);
+      },
+    });
     await expect(app.locator("#applicationQuote")).toContainText("السعر بعد المراجعة");
     await app.locator("#applicationSummary").screenshot({ path: `${shots}/ethiopia-app.png` });
     await app.locator("#sendApplicationBtn").click();

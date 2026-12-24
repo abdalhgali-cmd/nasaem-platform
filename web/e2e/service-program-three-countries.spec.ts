@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { fillApplication } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Ethiopia, Uganda and South Sudan (owner brief 2026-12-22, section 12), each
@@ -46,13 +47,24 @@ async function fromApp(app: Page, country: (typeof COUNTRIES)[number], visaId: s
   await app.evaluate(async (id) => { const { openServiceById } = await import("/js/screens/services.js" as string); await openServiceById(id); }, visaId);
   await app.locator("#startRequestBtn").click();
   const form = app.locator("#applicationForm");
-  await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 15_000 });
-  const normal = form.getByRole("radio", { name: /معتاد/ });
-  if (await normal.count()) await normal.check();
-  for (const [name, value] of [["t0.fullName", "TEST مسافر التطبيق"], ["t0.v.departureCity", "بورتسودان"], ["t0.v.arrivalAirport", country.airport], ["t0.v.travelDate", inDays(30)], ["name", "TEST عميل الدول الثلاث"], ["phone", `09${String(Date.now() + (serial += 1)).slice(-8)}`]]) await app.fill(`[name="${name}"]`, value);
-  await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(image, { timeout: 15_000 });
-  await form.getByLabel("الصورة الشخصية").setInputFiles(image);
-  await expect(form.locator(".slot-ok")).toHaveCount(2);
+  await fillApplication(app, {
+    name: "TEST عميل التطبيق", phone: `09${newPhone().slice(-8)}`, travelers: ["TEST مسافر التطبيق"],
+    choice: async () => {
+      await form.getByRole("radio", { name: "تأشيرة فقط" }).check();
+      const normal = form.getByRole("radio", { name: /معتاد/ });
+      if (await normal.count()) await normal.check();
+    },
+    traveler: async () => {
+      await app.fill('[name="t0.v.departureCity"]', "بورتسودان");
+      await app.fill('[name="t0.v.arrivalAirport"]', country.airport);
+      await app.fill('[name="t0.v.travelDate"]', inDays(30));
+    },
+    documents: async () => {
+      await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(image, { timeout: 15_000 });
+      await form.getByLabel("الصورة الشخصية", { exact: true }).setInputFiles(image);
+      await expect(form.locator(".slot-ok")).toHaveCount(2);
+    },
+  });
   await app.locator("#sendApplicationBtn").click();
   await expect(app.locator("#requestReference")).toBeVisible({ timeout: 20_000 });
   return (await app.locator("#requestReference").innerText()).trim();

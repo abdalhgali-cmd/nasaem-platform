@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { nextUntil } from "./app-steps";
 
 const API = process.env.E2E_API_URL || "http://localhost:5000/api";
 const APP = process.env.E2E_APP_URL || "http://localhost:8081";
@@ -131,14 +132,17 @@ test("the app directory uses the VisaType once and opens its passport checklist 
   const guest = page.locator("#continueAsGuest");
   await guest.or(page.locator(".hc-top")).first().waitFor();
   if (await guest.isVisible()) await guest.click();
-  await page.locator('[data-tab="services"]').click();
+  await page.locator("#homeAllServicesBtn").click();
   await expect(page.locator(`.svc-card[data-id="${work.id}"]`)).toHaveCount(1);
   await expect(page.locator(`.svc-card[data-id="${work.serviceId}"]`)).toHaveCount(0);
   const checklist = page.waitForResponse(response => response.url().includes(`/visa-types/${work.id}/requirements/public`));
   await page.locator(`.svc-card[data-id="${work.id}"]`).click();
   expect((await checklist).ok()).toBeTruthy();
-  await page.getByRole("button", { name: "راجع المتطلبات وابدأ الطلب", exact: true }).click();
+  await expect(page.locator("#needsMount")).toContainText("جواز");
+  await page.getByRole("button", { name: "ابدأ الطلب", exact: true }).click();
+  await nextUntil(page, "travelers");
   await expect(page.locator('[name="t_name_0"]')).toBeVisible();
+  await expect(page.locator(".slot:visible").first()).toContainText("جواز");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
 });
 

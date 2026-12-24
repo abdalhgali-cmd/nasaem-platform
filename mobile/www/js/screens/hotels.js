@@ -2,6 +2,7 @@ import { esc, toast } from "../ui.js";
 import { icon } from "../icons.js";
 import { renderIntakeScreen } from "./intake.js";
 import { hotelSelection } from "../hotel-selection.js";
+import { setBackInterceptor } from "../router.js";
 
 // Hotels: the customer describes the stay (city, dates, rooms); every guest
 // and the documents the back-office requires for this service follow in the
@@ -134,8 +135,10 @@ export async function renderHotelsScreen({ bodyEl, params }) {
       setTitle: () => {},
       item,
       selection,
-      onController: () => {
+      onController: (controller) => {
         if (!current()) return;
+        // «رجوع» goes one step back inside the guests' form before leaving it.
+        setBackInterceptor(() => (live() && locked ? Boolean(controller.back()) : false));
         intakeReady = true;
         updateControls();
       },

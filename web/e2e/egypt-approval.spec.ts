@@ -1,6 +1,7 @@
 import { devices, expect, request as playwrightRequest, test, type BrowserContext, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+import { attachIntakeFiles, chooseEgypt, expectStep, fillIntake, openAppHome, pressNext } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Egypt security approval, end to end in the browser against the real
@@ -61,13 +62,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await office?.context().close();
   });
 
-  async function home() {
-    await app.goto("/index.html");
-    const guest = app.locator("#continueAsGuest");
-    await guest.or(app.locator(".hc-top")).first().waitFor({ timeout: 15_000 });
-    if (await guest.isVisible().catch(() => false)) await guest.click();
-    await expect(app.locator(".hc-top")).toBeVisible();
-  }
+  const home = () => openAppHome(app);
 
   async function openTracked(id: string) {
     await home();
@@ -101,14 +96,15 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     test.setTimeout(180_000);
     await home();
     // Step 1: entry method with its fixed USD price (and SDG when a rate exists).
-    await app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-AIR"]').click();
-    await expect(app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-AIR"]')).toHaveAttribute("aria-checked", "true");
+    await app.locator('#homeServices [data-service="egypt"]').click();
+    await app.locator("#startRequestBtn").click();
     await expect(app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-AIR"] .variant-price')).toContainText("95");
-    await expect(app.locator(".egypt-step-current")).toContainText("البيانات والجوازات");
-    // Step 2: air route defaults (editable), no border crossing field.
-    await expect(app.locator('[name="departureCity"]')).toHaveValue("بورتسودان");
-    await expect(app.locator('[name="arrivalAirport"]')).toHaveValue("القاهرة");
-    await expect(app.locator('[name="entryPort"]')).toHaveCount(0);
+    await home();
+    await chooseEgypt(app, "VISA-EGYPT-CLEARANCE-AIR");
+    // Step 2: how many travelers, then the first one's own details.
+    await expectStep(app, "count");
+    await pressNext(app);
+    await expectStep(app, "travelers");
     await app.fill('[name="t_name_0"]', "مسافر اختبار مصر");
     await app.fill('[name="t_passport_0"]', "SYNTH-E2E-AIR");
     await app.fill('[name="t_birth_0"]', "1990-01-01");
@@ -128,21 +124,30 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await slot.locator('input[data-capture="UPLOAD"]').setInputFiles({ name: "passport.png", mimeType: "image/png", buffer: SAMPLE_PASSPORT });
     await expect(app.locator(".passport-slot.slot-ok")).toHaveCount(1, { timeout: 15_000 });
 
-    for (const key of [...new Set(await app.locator(".slot:not(.passport-slot) [data-slot-input]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.slotInput || "")))]) {
-      await app.locator(`[data-slot-input="${key}"]`).last().setInputFiles({ name: "doc.pdf", mimeType: "application/pdf", buffer: PDF });
-    }
-    await app.fill('[name="name"]', "مسافر اختبار مصر");
-    await app.fill('[name="phone"]', phone);
-    await app.fill('[name="email"]', "not-an-email");
+    await attachIntakeFiles(app, { name: "doc.pdf", mimeType: "application/pdf", buffer: PDF });
+    await pressNext(app);
+    // The air route has defaults (editable), and no border crossing field.
+    await expectStep(app, "route");
+    await expect(app.locator('[name="departureCity"]')).toHaveValue("بورتسودان");
+    await expect(app.locator('[name="arrivalAirport"]')).toHaveValue("القاهرة");
+    await expect(app.locator('[name="entryPort"]')).toHaveCount(0);
     await app.locator('[name="flightChoice"][value="REQUEST"]').check();
     // With a ticket the trip is asked for now (owner brief 2026-12-22, 11.2).
     await app.fill('[name="ticketDate"]', new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
-    await app.locator("#confirmTotal").check();
-    await app.locator("#nextStepBtn").dispatchEvent("click");
+    await pressNext(app);
+    await expectStep(app, "contact");
+    await app.fill('[name="name"]', "مسافر اختبار مصر");
+    await app.fill('[name="phone"]', phone);
+    await app.fill('[name="email"]', "not-an-email");
+    await app.locator("#nextStepBtn").click();
     await expect(app.locator("#stepErrors")).toContainText("البريد الإلكتروني غير صالح");
+    await expectStep(app, "contact");
     await app.fill('[name="email"]', "egypt-e2e@example.test");
     await shot(app, "egypt-03-details-390");
-    await app.locator("#nextStepBtn").dispatchEvent("click");
+    await pressNext(app);
+    await expectStep(app, "review");
+    await app.locator("#confirmTotal").check();
+    await app.locator("#nextStepBtn").click();
 
     // Step 3: exact total, the agency's account with a copy button, receipt.
     await expect(app.getByTestId("direct-payment-step")).toBeVisible({ timeout: 30_000 });
@@ -259,22 +264,19 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
   test("overland: passport → payment → approval → crossing and date → circular, without a flight ticket", async () => {
     test.setTimeout(180_000);
     await home();
-    await app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-BORDER"]').click();
-    await expect(app.locator('[name="entryPort"]')).toBeVisible();
-    await expect(app.locator('[name="departureCity"], [name="flightChoice"]')).toHaveCount(0);
-    await app.fill('[name="t_name_0"]', "مسافر بري");
-    await app.fill('[name="t_passport_0"]', "SYNTH-E2E-LAND");
-    await app.fill('[name="t_birth_0"]', "1990-01-01");
-    await app.fill('[name="entryPort"]', "أرقين");
-    await app.locator(".passport-slot").first().locator('input[data-capture="UPLOAD"]').setInputFiles({ name: "passport.pdf", mimeType: "application/pdf", buffer: PDF });
-    await expect(app.locator(".passport-slot.slot-ok")).toHaveCount(1, { timeout: 15_000 });
-    for (const key of [...new Set(await app.locator(".slot:not(.passport-slot) [data-slot-input]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.slotInput || "")))]) {
-      await app.locator(`[data-slot-input="${key}"]`).last().setInputFiles({ name: "doc.pdf", mimeType: "application/pdf", buffer: PDF });
-    }
-    await app.fill('[name="name"]', "مسافر بري");
-    await app.fill('[name="phone"]', phone);
+    await chooseEgypt(app, "VISA-EGYPT-CLEARANCE-BORDER");
+    await fillIntake(app, {
+      name: "مسافر بري", phone, travelers: ["مسافر بري"], values: { t_passport_0: "SYNTH-E2E-LAND", entryPort: "أرقين" },
+      file: { name: "passport.pdf", mimeType: "application/pdf", buffer: PDF },
+      onPage: async (step) => {
+        if (step !== "route") return;
+        await expect(app.locator('[name="entryPort"]')).toBeVisible();
+        await expect(app.locator('[name="departureCity"], [name="flightChoice"]')).toHaveCount(0);
+      },
+    });
+    await expect(app.locator(".passport-slot.slot-ok")).toHaveCount(1);
     await app.locator("#confirmTotal").check();
-    await app.locator("#nextStepBtn").dispatchEvent("click");
+    await app.locator("#nextStepBtn").click();
     await expect(app.getByTestId("direct-payment-step")).toBeVisible({ timeout: 30_000 });
     await app.locator('[name="settlementAccountId"]').first().check();
     await app.setInputFiles('#directReceiptForm [data-receipt-input="PDF"]', { name: "land-receipt.pdf", mimeType: "application/pdf", buffer: PDF });

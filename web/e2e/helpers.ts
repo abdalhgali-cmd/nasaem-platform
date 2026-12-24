@@ -1,6 +1,7 @@
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { fillApplication, type StepFile } from "./app-steps";
 
 const BACKEND_URL = process.env.E2E_BACKEND_URL || "http://localhost:5000";
 const BACKEND_DIR = path.resolve(__dirname, "../../backend");
@@ -128,53 +129,27 @@ export async function openKeptAppService(app: Page, match: { code?: string; name
   }, { ...match, modules });
 }
 
-/** Fills the app's family-visit application (served by the backend), without its files. */
-export async function fillFamilyVisit(app: Page, { name, phone, travelers }: { name: string; phone: string; travelers: string[] }) {
-  await expect(app.locator("#applicationForm")).toBeVisible({ timeout: 15_000 });
-  for (let index = 1; index < travelers.length; index += 1) await app.locator("#addApplicationTraveler").click();
-  await app.fill('[name="c.inviterName"]', "TEST صاحب الدعوة");
-  // Up to four centers are radios, more become a list.
-  const centers = app.locator('[name="c.center"]');
-  if ((await centers.first().getAttribute("type")) === "radio") await centers.first().check();
-  else await centers.selectOption({ index: 1 });
-  for (const [index, traveler] of travelers.entries()) {
-    await app.fill(`[name="t${index}.fullName"]`, traveler);
-    await app.fill(`[name="t${index}.passportNo"]`, `SYNF${index}${String(Date.now()).slice(-5)}`);
-    await app.fill(`[name="t${index}.birthDate"]`, "1990-01-01");
-    await app.locator(`[name="t${index}.v.relation"]`).selectOption("WIFE");
-    await app.locator(`[data-traveler="${index}"]`).getByRole("radio", { name: "لا" }).check();
-  }
-  await app.fill('[name="name"]', name);
-  await app.fill('[name="phone"]', phone);
-  // The server lists each visitor's files after its check of the answers.
-  for (const index of travelers.keys()) await expect(app.locator(`[data-traveler="${index}"] [data-slot]`).first()).toBeAttached({ timeout: 15_000 });
+/** Walks the app's family-visit application (served by the backend). Without a file it stops at the documents. */
+export async function fillFamilyVisit(app: Page, { name, phone, travelers, file }: { name: string; phone: string; travelers: string[]; file?: StepFile }) {
+  return fillApplication(app, {
+    name, phone, travelers, file, until: file ? "review" : "documents",
+    choice: async () => {
+      await app.fill('[name="c.inviterName"]', "TEST صاحب الدعوة");
+      // Up to four centers are radios, more become a list.
+      const centers = app.locator('[name="c.center"]');
+      if ((await centers.first().getAttribute("type")) === "radio") await centers.first().check();
+      else await centers.selectOption({ index: 1 });
+    },
+    traveler: async (index) => {
+      await app.locator(`[name="t${index}.v.relation"]`).selectOption("WIFE");
+      await app.locator(`[data-traveler="${index}"]`).getByRole("radio", { name: "لا" }).check();
+    },
+  });
 }
 
-/** One file per listed document; returns how many were attached. */
-export async function uploadApplicationSlots(app: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
-  const keys = await app.locator("[data-slot]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.slot || ""));
-  for (const [index, key] of keys.entries()) {
-    await app.locator(`[data-slot="${key}"]`).setInputFiles(file);
-    await expect(app.locator(".slot.slot-ok")).toHaveCount(index + 1, { timeout: 15_000 });
-  }
-  return keys.length;
-}
-
-/** Fills the passengers and contact of a ticket application (flight), without its files. */
-export async function fillPassengers(app: Page, { name, phone, travelers }: { name: string; phone: string; travelers: string[] }) {
-  await expect(app.locator("[data-traveler]").first()).toBeVisible({ timeout: 15_000 });
-  // The document slots follow the server's check for all the passengers.
-  const checked = app.waitForResponse((r) => r.url().endsWith("/check") && r.ok() && r.request().postDataJSON()?.travelers?.length === travelers.length && r.request().postDataJSON().travelers.every((t: { nationality?: string }) => t.nationality), { timeout: 30_000 });
-  for (let index = await app.locator("[data-traveler]").count(); index < travelers.length; index += 1) await app.locator("#addApplicationTraveler").click();
-  for (const [index, traveler] of travelers.entries()) {
-    await app.fill(`[name="t${index}.fullName"]`, traveler);
-    await app.fill(`[name="t${index}.passportNo"]`, `SYNP${index}${String(Date.now()).slice(-5)}`);
-    await app.fill(`[name="t${index}.birthDate"]`, "1990-01-01");
-    await app.fill(`[name="t${index}.nationality"]`, "سوداني");
-  }
-  await app.fill('[name="name"]', name);
-  await app.fill('[name="phone"]', phone);
-  await (await checked).finished();
-  await app.evaluate(() => new Promise((done) => setTimeout(done, 100))); // drawn
+/** Walks a ticket application (flight) after the trip was chosen in the search, up to the review. */
+export async function fillPassengers(app: Page, options: { name: string; phone: string; travelers: string[]; file?: StepFile }) {
+  const attached = await fillApplication(app, options);
   await expect(app.locator("#applicationSummary")).toContainText("الرحلة", { timeout: 15_000 });
+  return attached;
 }

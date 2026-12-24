@@ -1,5 +1,6 @@
 import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { fillFamilyVisit, fillPassengers, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode, uploadApplicationSlots } from "./helpers";
+import { chooseEgypt, chooseUmrahPackage, expectStep, fillIntake, openAppHome, openUmrah } from "./app-steps";
+import { fillFamilyVisit, fillPassengers, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
 
 // Every service, end to end, in a browser: the customer app (mobile/www)
 // and the staff back-office (backend/public) against the real backend.
@@ -56,6 +57,7 @@ const JOURNEYS: Journey[] = [
       await app.fill('#flightSearchForm [name="from"]', "KRT");
       await app.fill('#flightSearchForm [name="to"]', "JED");
       await app.fill('#flightSearchForm [name="date"]', "2030-02-10");
+      await app.fill('#flightSearchForm [name="travelers"]', "2");
       await app.locator("#flightSearchBtn").click();
       await app.locator("#requestWithoutSelection").click();
     },
@@ -86,15 +88,10 @@ const JOURNEYS: Journey[] = [
     // for this run in beforeAll (test fixture price); 2 pilgrims × 450 SAR.
     fixedPrice: { total: "900", currency: "SAR" },
     start: async (app, umrahVisaId) => {
-      // The Umrah card opens the package chooser directly (no details page).
-      await app.locator("#homeUmrahBtn").click();
-      // Step 1: the package. With one bookable package the app picks it and
-      // moves to step 2 by itself; otherwise the customer taps it.
-      const card = app.locator(`.package-card[data-id="${umrahVisaId}"]`);
-      await expect(card).toHaveAttribute("aria-checked", /true|false/);
-      if ((await card.getAttribute("aria-checked")) !== "true") await card.click();
-      await expect(card).toHaveAttribute("aria-checked", "true");
-      await expect(app.locator("#umrahStepLabel")).toHaveAttribute("data-umrah-step", "2");
+      // What it needs and costs first, then the package (step 1).
+      await openUmrah(app);
+      await chooseUmrahPackage(app, umrahVisaId!);
+      await expectStep(app, "count");
     },
   },
   {
@@ -109,9 +106,7 @@ const JOURNEYS: Journey[] = [
     // The air variant, priced for this run in beforeAll (test fixture price).
     fixedPrice: { total: "240", currency: "USD" },
     start: async (app) => {
-      // The home card's air price opens the screen with that entry method chosen.
-      await app.locator('[data-egypt-variant="VISA-EGYPT-CLEARANCE-AIR"]').click();
-      await expect(app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-AIR"]')).toHaveAttribute("aria-checked", "true");
+      await chooseEgypt(app, "VISA-EGYPT-CLEARANCE-AIR");
     },
   },
   {
@@ -204,103 +199,32 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
     await office?.context().close();
   });
 
-  // First launch: the welcome's guest choice (remembered afterwards).
-  async function home() {
-    await app.goto("/index.html");
-    const guest = app.locator("#continueAsGuest");
-    await guest.or(app.locator(".hc-top")).first().waitFor({ timeout: 15_000 });
-    if (await guest.isVisible().catch(() => false)) await guest.click();
-    await expect(app.locator(".hc-top")).toBeVisible();
-  }
+  const home = () => openAppHome(app);
 
-  async function answerAgencyQuestions() {
-    const fields = app.locator("#answersSection [data-req]");
-    for (let i = 0; i < (await fields.count()); i += 1) {
-      const field = fields.nth(i);
-      const select = field.locator("select");
-      if (await select.count()) {
-        const options = await select.locator("option").evaluateAll((els) => els.map((el) => (el as HTMLOptionElement).value).filter(Boolean));
-        if (options.length) await select.selectOption(options[0]);
-        continue;
-      }
-      const input = field.locator("input");
-      const type = (await input.getAttribute("type")) || "text";
-      await input.fill(type === "date" ? "2030-01-15" : type === "number" ? "5" : "E2E-12345");
-    }
-  }
-
-  // The send button may scroll smoothly into view; it is pressed once ready,
-  // without waiting for the scroll to settle.
-  async function send() {
-    const button = app.locator("#nextStepBtn:not([disabled])");
-    await button.waitFor();
-    await button.dispatchEvent("click");
-  }
-
-  // The one requirements screen: travellers (cards, each with its own
-  // documents), contact, guarantor, the agency's questions, then send.
+  // Every step of the request, each traveller with their own documents, then send.
   async function submitIntake(travelers: string[]) {
     const application = app.locator("#applicationForm");
-    await application.or(app.locator('[name="t_name_0"]')).first().waitFor({ timeout: 15_000 });
+    await application.or(app.locator("#stepBody")).first().waitFor({ timeout: 15_000 });
     if (await application.isVisible()) {
-      if (await app.locator('[name="t0.nationality"]').isVisible()) {
-        // Flights: the passengers, after the trip chosen in the search.
-        await fillPassengers(app, { name: travelers[0], phone, travelers });
-        const files = await uploadApplicationSlots(app, png("doc.png"));
-        await app.locator("#sendApplicationBtn").click();
-        await expect(app.locator("#requestReference")).toBeVisible({ timeout: 30_000 });
-        return { id: (await app.locator("#requestReference").innerText()).trim(), documents: files };
-      }
-      await fillFamilyVisit(app, { name: travelers[0], phone, travelers });
-      const documents = await uploadApplicationSlots(app, png("doc.png"));
-      expect(documents).toBeGreaterThan(travelers.length);
+      const flight = (await application.getAttribute("data-step")) === "travelers"; // the trip was chosen in the search
+      const documents = flight
+        ? await fillPassengers(app, { name: travelers[0], phone, travelers, file: png("doc.png") })
+        : await fillFamilyVisit(app, { name: travelers[0], phone, travelers, file: png("doc.png") });
+      if (!flight) expect(documents).toBeGreaterThan(travelers.length);
       await app.locator("#sendApplicationBtn").click();
       await expect(app.locator("#requestReference")).toBeVisible({ timeout: 30_000 });
       return { id: (await app.locator("#requestReference").innerText()).trim(), documents };
     }
-    await app.locator('[name="t_name_0"]').waitFor({ timeout: 15_000 });
-    for (let index = 1; index < travelers.length; index += 1) await app.locator("#addTravelerBtn").click();
-    for (const [index, traveler] of travelers.entries()) {
-      await app.fill(`[name="t_name_${index}"]`, traveler);
-      // Egypt approval asks for each traveler's passport number and birth date.
-      if (await app.locator(`[name="t_passport_${index}"]`).count()) {
-        await app.fill(`[name="t_passport_${index}"]`, `SYNTHJ${index}${unique().slice(-5)}`);
-        await app.fill(`[name="t_birth_${index}"]`, "1990-01-01");
-      }
-    }
-    await app.fill('[name="name"]', travelers[0]);
-    await app.fill('[name="phone"]', phone);
-    // Umrah asks for the guarantor's phone (required).
-    if (await app.locator('[name="guarantorPhone"]').count()) await app.fill('[name="guarantorPhone"]', "+966501234567");
-    // …and the guarantor's name, iqama number and expiry (synthetic).
-    if (await app.locator('[name="g_name_0"]').count()) {
-      await app.fill('[name="g_name_0"]', "ضامن تجريبي");
-      await app.fill('[name="g_iqama_0"]', `2${String(Date.now()).slice(-9)}`);
-      await app.fill('[name="g_expiry_0"]', `${new Date().getFullYear() + 1}-12-31`);
-    }
-    // Umrah with flight/sea services also needs the preferred (provisional) travel date.
-    if (await app.locator('[name="preferredTravelDate"][required]').count()) {
-      await app.fill('[name="preferredTravelDate"]', new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
-    }
-    await answerAgencyQuestions();
-    // An Egypt passport slot has two inputs (camera, gallery): one file each.
-    const keys = [...new Set(await app.locator("[data-slot-input]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.slotInput || "")))];
-    // One file at a time, as a customer picks them: an accepted file re-draws
-    // the form, so the next input is only chosen once the previous one is in.
-    for (const [index, key] of keys.entries()) {
-      await app.locator(`[data-slot-input="${key}"]`).last().setInputFiles(png(`doc-${key.slice(-6)}.png`));
-      await expect(app.locator(".slot.slot-ok")).toHaveCount(index + 1, { timeout: 15_000 });
-    }
-    // Passport photos are checked on the device first; wait until all are in.
+    const keys = await fillIntake(app, {
+      name: travelers[0], phone, travelers, file: png("doc.png"),
+      // Umrah with flight/sea services also needs the preferred (provisional) travel date.
+      values: { preferredTravelDate: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) },
+    });
+    // Passport photos are checked on the device first; every one is in.
     await expect(app.locator(".slot.slot-ok")).toHaveCount(await app.locator(".slot").count(), { timeout: 15_000 });
-    // Umrah: step 2 → the review (step 3) first.
-    if (await app.locator("#umrahStepLabel").count()) {
-      await send();
-      await expect(app.locator("#umrahStepLabel")).toHaveAttribute("data-umrah-step", "3");
-    }
     // A fixed price is confirmed once, here, beside the send button.
     if (await app.locator("#confirmTotal").count()) await app.locator("#confirmTotal").check();
-    await send();
+    await app.locator("#nextStepBtn:not([disabled])").click({ timeout: 15_000 });
     const reference = app.locator("#requestReference");
     // A fixed price with payment open goes straight to the payment screen;
     // this journey pays through tracking, so it continues with «سأحوّل لاحقًا».

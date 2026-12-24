@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { backTo, expectStep, fillApplication, openAppHome, pressNext } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // What was typed survives a reload in the application forms (owner brief
@@ -37,31 +38,53 @@ test("app: closing and opening the app keeps what was typed; «ابدأ من ج�
   const visas = (await (await app.request.get(`${BACKEND}/api/services/public`)).json()).data.visaTypes as { id: string; code: string }[];
   const id = visas.find((v) => v.code === "VISA-UGANDA")!.id;
   const open = async () => {
-    await app.goto("http://localhost:8081/index.html");
-    const guest = app.locator("#continueAsGuest");
-    await guest.or(app.locator(".hc-top")).first().waitFor({ timeout: 15_000 });
-    if (await guest.isVisible()) await guest.click();
+    await openAppHome(app, "http://localhost:8081/index.html");
     await app.evaluate(async (visa) => { const { openServiceById } = await import("/js/screens/services.js" as string); await openServiceById(visa); }, id);
     await app.locator("#startRequestBtn").click();
-    await expect(app.locator('[data-traveler="0"] [data-slot]').first()).toBeAttached({ timeout: 15_000 });
+    await expect(app.locator("#applicationForm")).toBeVisible({ timeout: 15_000 });
   };
   await open();
-  await app.locator("#applicationForm").getByRole("radio", { name: "تأشيرة فقط" }).check();
-  await app.fill('[name="t0.fullName"]', "TEST مسافر المسودة");
-  await app.fill('[name="phone"]', "0912345678");
-  await app.waitForTimeout(600);
+  const radio = app.locator("#applicationForm").getByRole("radio", { name: "تأشيرة فقط" });
+  await fillApplication(app, {
+    name: "TEST عميل المسودة", phone: "0912345678", travelers: ["TEST مسافر المسودة"], file: { name: "doc.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") },
+    choice: async () => {
+      await radio.check();
+      await app.locator("#applicationForm").getByRole("radio", { name: /معتاد/ }).check();
+    },
+    traveler: async () => {
+      for (const field of await app.locator("[data-traveler] input:visible, [data-traveler] select:visible").evaluateAll((els) => els.map((el) => ({ name: (el as HTMLInputElement).name, type: (el as HTMLInputElement).type })))) {
+        if (!field.name.includes(".v.")) continue;
+        if (field.type === "date") await app.fill(`[name="${field.name}"]`, new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+        else if (field.type === "text") await app.fill(`[name="${field.name}"]`, "TEST مدينة");
+      }
+    },
+  });
+  // Closed midway: the same step opens again with what was typed.
   await open();
-  await expect(app.locator("#draftNote")).toBeVisible();
-  await expect(app.locator('[name="t0.fullName"]')).toHaveValue("TEST مسافر المسودة");
-  await expect(app.locator('[name="phone"]')).toHaveValue("0912345678");
-  await expect(app.locator("#applicationForm").getByRole("radio", { name: "تأشيرة فقط" })).toBeChecked();
+  await expectStep(app, "review");
+  await expect(app.locator('[data-review="contact"]')).toContainText("0912345678");
+  // The files are not kept: sending asks for them again, and nothing is sent.
+  await app.locator("#sendApplicationBtn").click();
+  await expect(app.locator("#applicationErrors")).toContainText("ارفع الملف", { timeout: 15_000 });
+  await expect(app.locator("#requestReference")).toHaveCount(0);
   await app.screenshot({ path: `${shots}/draft-app.png` });
+  await backTo(app, "choice");
+  await expect(app.locator("#draftNote")).toBeVisible();
+  await expect(radio).toBeChecked();
+  await pressNext(app);
+  await expect(app.locator('[name="t0.fullName"]')).toHaveValue("TEST مسافر المسودة");
+  // The passport number and birth date are never in the browser's open storage.
+  const passport = await app.locator('[name="t0.passportNo"]').count() ? await app.inputValue('[name="t0.passportNo"]') : "";
+  if (passport) expect(await app.evaluate(() => JSON.stringify(localStorage))).not.toContain(passport);
+  await app.locator("#prevStepBtn").click();
+  app.once("dialog", (dialog) => dialog.accept());
   await app.locator("#discardDraftBtn").click();
-  await expect(app.locator('[name="t0.fullName"]')).toHaveValue("", { timeout: 15_000 });
-  await expect(app.locator("#draftNote")).toHaveCount(0);
+  await expect(app.locator("#draftNote")).toHaveCount(0, { timeout: 15_000 });
+  await expectStep(app, "choice");
+  await expect(radio).not.toBeChecked();
   // The new form works: a second traveler is added once, not twice.
-  await app.locator("#addApplicationTraveler").click();
-  await expect(app.locator("[data-traveler].traveler-card")).toHaveCount(2);
+  await app.locator('[data-count="1"]').click();
+  await expect(app.locator("#countValue")).toHaveText("٢");
   await context.close();
 });
 

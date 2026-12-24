@@ -1,5 +1,6 @@
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
+import { expectStep, nextUntil, pressNext } from "./app-steps";
 
 // «املأ البيانات من صورة الجواز» in the application forms (owner brief
 // 2026-12-22): a synthetic passport picture fills what is empty and becomes the
@@ -46,11 +47,18 @@ test("app: the same picture fills the form", async ({ browser }) => {
   const start = app.locator("#startRequestBtn");
   await start.or(app.locator("#applicationForm")).first().waitFor({ timeout: 15_000 });
   if (await start.isVisible()) await start.click();
-  await expect(app.locator('[data-traveler="0"] [data-slot]').first()).toBeAttached({ timeout: 15_000 });
+  await expect(app.locator("#applicationForm")).toBeVisible({ timeout: 15_000 });
+  await app.locator("#applicationForm").getByRole("radio", { name: "تأشيرة فقط" }).check();
+  await pressNext(app);
+  await expectStep(app, "travelers");
   await app.locator('[data-passport="0"]').setInputFiles(sample);
   await expect(app.locator('[data-passport-note="0"]')).toContainText("قرأنا الجواز", { timeout: 30_000 });
   await expect(app.locator('[name="t0.fullName"]')).not.toHaveValue("");
-  await expect(app.locator('[data-traveler="0"] .slot-ok')).toHaveCount(1);
   await app.locator('[data-traveler="0"]').screenshot({ path: `${shots}/passport-app.png` });
+  // The same picture is already their passport file on the documents page.
+  for (const name of ["departureCity", "arrivalAirport"]) await app.fill(`[name="t0.v.${name}"]`, "TEST مدينة");
+  await app.fill('[name="t0.v.travelDate"]', new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+  await nextUntil(app, "documents");
+  await expect(app.locator(".slot-ok")).toHaveCount(1);
   await context.close();
 });

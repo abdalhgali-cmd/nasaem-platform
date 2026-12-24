@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { fillApplication } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Ferries, from the staff timetable to a refunded ticket, on the website and
@@ -165,17 +166,14 @@ test.describe.serial("ferry", () => {
     await app.locator("#startRequestBtn").click();
     const form = app.locator("#applicationForm");
     await expect(form).toBeVisible({ timeout: 15_000 });
-    await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check();
-    const sailing = form.getByRole("radio", { name: new RegExp(inDays(day)) });
-    if (await sailing.count()) await sailing.check();
-    else await form.locator('[name="c.sailing"]').selectOption({ label: await form.locator('[name="c.sailing"] option', { hasText: inDays(day) }).innerText() });
-    await form.getByRole("radio", { name: /درجة أولى بسرير/ }).check();
-    await app.fill('[name="t0.fullName"]', "خالد عمر حسن علي");
-    await app.fill('[name="t0.passportNo"]', `SYNA${String(Date.now()).slice(-5)}`);
-    await app.fill('[name="t0.birthDate"]', "1990-01-01");
-    await app.fill('[name="t0.nationality"]', "سوداني");
-    await app.fill('[name="name"]', "TEST عميل العبّارة");
-    await app.fill('[name="phone"]', `09${String(Date.now()).slice(-8)}`);
+    await fillApplication(app, {
+      name: "TEST عميل العبّارة", phone: `09${String(Date.now()).slice(-8)}`, travelers: ["خالد عمر حسن علي"],
+      choice: async () => {
+        await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check();
+        await form.getByRole("radio", { name: new RegExp(inDays(day)) }).check({ timeout: 15_000 });
+        await form.getByRole("radio", { name: /درجة أولى بسرير/ }).check();
+      },
+    });
     await expect(app.locator("#applicationTotal")).toContainText("300 SAR", { timeout: 15_000 });
     await app.locator("#confirmApplicationTotal").check();
     await app.screenshot({ path: `${shots}/ferry-app.png`, fullPage: true });
