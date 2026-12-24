@@ -143,6 +143,11 @@ const STEP_TITLES: Record<StepKey, string> = { choice: "تفاصيل الطلب"
 const CHOICE_TITLES: Record<string, string> = { COUNTRY_VISA: "نوع الطلب وعدد المسافرين", FAMILY_VISIT: "الدعوة وعدد الزوار", FERRY: "الرحلة وعدد المسافرين" };
 const blank = (value?: string) => !String(value ?? "").trim();
 
+/** Holds the form's place, so nothing below it jumps when it arrives. */
+export function FormLoading() {
+  return <p role="status" className="flex min-h-[80vh] items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="size-5 animate-spin" />جارٍ تحميل النموذج…</p>;
+}
+
 export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTypeId: string | null; serviceId: string | null; serviceName: string }) {
   const itemId = visaTypeId || serviceId || "";
   const surface = `application:${itemId}`;
@@ -253,7 +258,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     );
   }
   if (loadError) return <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center text-sm">{loadError}<Button type="button" variant="outline" size="sm" className="mx-auto mt-3" onClick={() => setReload((n) => n + 1)}>إعادة المحاولة</Button></div>;
-  if (!form) return <p className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="size-5 animate-spin" />جارٍ تحميل النموذج…</p>;
+  if (!form) return <FormLoading />;
 
   const requirementOf = new Map(form.requirements.map((r) => [r.id, r]));
   const slots = check?.documents ?? [];

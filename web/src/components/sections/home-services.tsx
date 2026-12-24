@@ -64,7 +64,7 @@ export function HomeServices({ catalog: initial }: { catalog: PublicCatalog }) {
           <ul className="nx-services">
             {services.map((service) => (
               <li key={service.key}>{service.item
-                ? <Link href={service.href} data-testid="home-service-card" data-service={service.key} className={`${tile} transition hover:border-primary hover:shadow-md`}><ServiceArt name={service.key} size={56} /><span>{service.short || service.label}</span></Link>
+                ? <Link prefetch={false} href={service.href} data-testid="home-service-card" data-service={service.key} className={`${tile} transition hover:border-primary hover:shadow-md`}><ServiceArt name={service.key} size={56} /><span>{service.short || service.label}</span></Link>
                 : <span data-service-unavailable={service.key} className={`${tile} bg-section text-muted-foreground`}><span className="opacity-50 grayscale"><ServiceArt name={service.key} size={56} /></span><span>{service.short || service.label}</span><span className="text-xs font-normal">غير متاحة الآن</span></span>}</li>
             ))}
           </ul>
@@ -78,7 +78,7 @@ export function HomeServices({ catalog: initial }: { catalog: PublicCatalog }) {
         {others.length ? (
           <nav aria-label="خدمات الوكالة الأخرى" className="flex flex-wrap content-start items-center gap-2 rounded-2xl border border-border bg-card px-4 py-2">
             <span className="text-sm text-muted-foreground">خدمات أخرى:</span>
-            {others.map((item) => <Link key={item.key} href={item.href} data-testid="home-service-card" data-service={item.key} className="inline-flex min-h-12 items-center rounded-xl px-3 font-bold text-primary underline-offset-4 hover:underline dark:text-secondary">{item.title}</Link>)}
+            {others.map((item) => <Link prefetch={false} key={item.key} href={item.href} data-testid="home-service-card" data-service={item.key} className="inline-flex min-h-12 items-center rounded-xl px-3 font-bold text-primary underline-offset-4 hover:underline dark:text-secondary">{item.title}</Link>)}
           </nav>
         ) : null}
       </div>
