@@ -259,6 +259,13 @@
   --text-base--line-height: 1.75;
 }
 
+/* A field never makes the page wider than the phone: browsers give inputs and
+   fieldsets a fixed minimum width that text at reading size exceeds. */
+.nx-site fieldset { min-inline-size: 0; }
+.nx-site :is(input, select, textarea) { max-width: 100%; }
+.nx-site :is(form, fieldset) :is(.grid, .flex-col) > *, .nx-site .grid > :has(> form) { min-width: 0; }
+.nx-site a[href^="mailto:"] { overflow-wrap: anywhere; }
+
 .nx-flow { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
 .nx-rail { position: sticky; top: 96px; margin: 0; padding: 0; list-style: none; display: grid; }
 .nx-rail-step { position: relative; display: grid; place-items: center; min-height: 48px; }

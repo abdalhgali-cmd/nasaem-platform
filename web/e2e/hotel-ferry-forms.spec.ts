@@ -157,3 +157,19 @@ test.describe("hotel and ferry forms on a 360px phone", () => {
     await expect(page.getByText("لأكثر من 20 راكبًا تواصل معنا مباشرة.")).toBeVisible();
   });
 });
+
+// Every public page fits a small phone (the emulated phone really zooms out,
+// unlike a narrow desktop window, so a page that is too wide is caught).
+for (const width of [320, 360]) {
+  test.describe(`public pages on a ${width}px phone`, () => {
+    test.use({ viewport: { width, height: 740 }, isMobile: true, hasTouch: true });
+    for (const path of ["/", "/umrah", "/visas", "/visas/egypt-security-approval", "/visas/saudi-family-visit", "/ferries", "/flights", "/hotels", "/packages", "/services", "/track", "/contact", "/about", "/account/login", "/account/register", "/account/forgot-password"]) {
+      test(`${path} is no wider than the screen`, async ({ page }) => {
+        await page.goto(path);
+        await expect(page.locator("main")).toBeVisible();
+        await page.waitForLoadState("load");
+        await expect.poll(() => assertNoHorizontalOverflow(page)).toBeLessThanOrEqual(0);
+      });
+    }
+  });
+}

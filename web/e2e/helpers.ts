@@ -105,9 +105,11 @@ export async function loginAsSeededAdmin(page: Page) {
 // Fails a mobile-viewport test the moment the page has to be scrolled
 // sideways to see content — the single most common mobile regression
 // (a wide table or fixed-width element breaking out of the viewport).
+// A phone zooms out to fit content that is too wide, so its innerWidth grows
+// with the overflow; compare with the screen as well.
 export async function assertNoHorizontalOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  return overflow;
+  const { scroll, inner } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+  return Math.max(scroll - inner, inner - (page.viewportSize()?.width ?? inner));
 }
 
 // Some journey tests open a published service through the app's dispatcher
