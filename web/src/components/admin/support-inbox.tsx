@@ -72,6 +72,33 @@ export function SupportInbox() {
   );
 }
 
+/** The conversations about one request, inside its case. */
+export function RequestConversations({ requestId }: { requestId: string }) {
+  const [rows, setRows] = React.useState<Row[] | null>(null);
+  const [openId, setOpenId] = React.useState<string | null>(null);
+  const [error, setError] = React.useState("");
+  const load = React.useCallback(async () => {
+    try {
+      const lists = await Promise.all(["open", "closed"].map((view) => adminRequest<{ data: List }>(`${API}/conversations?${new URLSearchParams({ view, search: requestId })}`)));
+      const mine = [...new Map(lists.flatMap((list) => list.data.conversations).filter((row) => row.requestId === requestId).map((row) => [row.id, row])).values()];
+      setRows(mine);
+      setOpenId((current) => current ?? mine[0]?.id ?? null);
+      setError("");
+    } catch (err) { setError(errorText(err)); }
+  }, [requestId]);
+  React.useEffect(() => { void load(); }, [load]);
+  if (error) return <Notice tone="error">{error}</Notice>;
+  if (!rows) return <p className="text-sm text-muted-foreground"><Loader2 className="inline size-4 animate-spin" /> جارٍ التحميل…</p>;
+  if (!rows.length) return <p className="rounded-[14px] border border-dashed border-border p-6 text-center text-sm text-muted-foreground" data-testid="case-no-conversation">لم يبدأ العميل محادثة عن هذا الطلب، أو أن محادثته لدى قسم آخر.</p>;
+  return (
+    <div className="grid gap-3" data-testid="case-conversations">
+      <p className="text-sm text-muted-foreground">ما تكتبه هنا يصل إلى العميل، ما لم تختر «ملاحظة داخلية».</p>
+      {rows.length > 1 ? <div className="flex flex-wrap gap-2">{rows.map((row) => <button key={row.id} type="button" aria-pressed={openId === row.id} onClick={() => setOpenId(row.id)} className={cx(btn.base, openId === row.id ? btn.primary : btn.secondary, btn.sm)}>{time(row.lastMessageAt)}{row.status === "OPEN" ? "" : " · مغلقة"}</button>)}</div> : null}
+      {openId ? <ThreadPanel key={openId} id={openId} onChanged={load} onGone={() => { setOpenId(null); void load(); }} /> : null}
+    </div>
+  );
+}
+
 function ThreadPanel({ id, onChanged, onGone }: { id: string; onChanged: () => Promise<void>; onGone: () => void }) {
   const [thread, setThread] = React.useState<Thread | null>(null);
   const [text, setText] = React.useState("");

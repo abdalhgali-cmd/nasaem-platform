@@ -123,7 +123,8 @@ function PublishConfirm({ pending, detail, busy, onConfirm, onCancel }: { pendin
   );
 }
 
-export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onChanged: () => void }) {
+/** `only="money"`: the price and the payment alone (the «السعر والدفع» tab). */
+export function CaseWorkflowPanel({ caseId, onChanged, only }: { caseId: string; onChanged: () => void; only?: "money" }) {
   const [detail, setDetail] = React.useState<Detail | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
@@ -194,7 +195,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
   const hasReceipt = receipts.some((d) => d.status !== "REJECTED");
 
   return (
-    <div className="flex flex-col gap-4" data-testid="case-workflow">
+    <div className="flex flex-col gap-4" data-testid={only === "money" ? "case-money" : "case-workflow"}>
       {message ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-700" role="status">{message}</p> : null}
       {error ? <p className="rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-sm font-bold text-destructive" role="alert">{error}</p> : null}
 
@@ -329,6 +330,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
         ) : null}
       </section>
 
+      {only === "money" ? null : <>
       <section className="rounded-2xl border border-border p-4">
         <h4 className="font-black">التنفيذ</h4>
         {detail.executionStartedAt ? <p className="mt-1 text-sm">بدأ التنفيذ {new Date(detail.executionStartedAt).toLocaleString("ar")}{detail.executionNote ? ` — ${detail.executionNote}` : ""}</p> : null}
@@ -514,6 +516,7 @@ export function CaseWorkflowPanel({ caseId, onChanged }: { caseId: string; onCha
         ) : null}
         {detail.status === "CLOSED" && !can("REOPEN") ? <p className="mt-1 text-xs text-muted-foreground">إعادة الفتح من صلاحيات الإدارة.</p> : null}
       </section>
+      </>}
     </div>
   );
 }

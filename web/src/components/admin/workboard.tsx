@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Loader2, Rocket, Search } from "lucide-react";
 import { adminRequest } from "@/lib/admin-api";
 import { useAdminUser } from "@/components/admin/admin-shell";
+import { SavedFilters, readFiltersFromUrl, useSearchKey, writeUrl } from "@/components/admin/saved-filters";
 import { Notice, btn, cx } from "@/components/admin/operations/ops-ui";
 
 type Row = { id: string; name: string; service: string; department: string; label: string; priority: string; dueAt: string | null; createdAt: string; assignedTo: string | null; travelers: number; buckets: string[]; expeditedAt: string | null; reservationDeadline: string | null };
@@ -19,9 +20,14 @@ const day = (value: string | null) => (value ? new Date(value).toLocaleDateStrin
 const time = (value: string) => new Date(value).toLocaleString("ar-EG-u-nu-latn", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const field = "h-10 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm outline-none focus:border-primary";
 
+const DEFAULTS = { bucket: "open", department: "", assignedUserId: "", search: "", createdFrom: "", createdTo: "", page: "1" };
+
 export function Workboard() {
   const user = useAdminUser();
-  const [filters, setFilters] = React.useState({ bucket: "open", department: "", assignedUserId: "", search: "", createdFrom: "", createdTo: "", page: "1" });
+  const [filters, setFilters] = React.useState(DEFAULTS);
+  const [ready, setReady] = React.useState(false);
+  const searchBox = React.useRef<HTMLInputElement>(null);
+  useSearchKey(searchBox);
   const [term, setTerm] = React.useState("");
   const [data, setData] = React.useState<Overview | null>(null);
   const [staff, setStaff] = React.useState<Staff[]>([]);
@@ -29,14 +35,36 @@ export function Workboard() {
   const manager = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
   const set = (change: Partial<typeof filters>) => setFilters((f) => ({ ...f, page: "1", ...change }));
 
+  // An employee starts from their own requests; a manager from everything open.
   React.useEffect(() => {
+    if (!user || ready) return;
+    const start = readFiltersFromUrl(DEFAULTS) as typeof DEFAULTS;
+    if (user.role === "EMPLOYEE" && !window.location.search) start.assignedUserId = "mine";
+    /* eslint-disable react-hooks/set-state-in-effect -- the address is read once the employee is known. */
+    setFilters(start);
+    setTerm(start.search);
+    setReady(true);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [user, ready]);
+  React.useEffect(() => { if (ready) writeUrl(filters, DEFAULTS); }, [ready, filters]);
+  // Back from a request: the same place in the list.
+  React.useEffect(() => {
+    if (!data) return;
+    const row = sessionStorage.getItem("nasaem-admin-board-row");
+    if (!row) return;
+    sessionStorage.removeItem("nasaem-admin-board-row");
+    document.querySelector<HTMLElement>(`[data-testid="row-${CSS.escape(row)}"]`)?.focus();
+  }, [data]);
+
+  React.useEffect(() => {
+    if (!ready) return;
     let current = true;
     const query = new URLSearchParams(Object.entries(filters).filter(([, v]) => v));
     adminRequest<{ data: Overview }>(`/operations-overview?${query}`)
       .then((p) => { if (current) { setData(p.data); setError(""); } })
       .catch((err) => { if (current) setError(err instanceof Error ? err.message : "تعذر تحميل الطلبات"); });
     return () => { current = false; };
-  }, [filters]);
+  }, [ready, filters]);
   React.useEffect(() => { if (manager) adminRequest<{ data: (Staff & { status: string })[] }>("/users").then((p) => setStaff(p.data.filter((u) => u.status === "ACTIVE"))).catch(() => { /* the filter stays «الكل» */ }); }, [manager]);
 
   if (!data) return error ? <Notice tone="error">{error}</Notice> : <p className="text-sm text-muted-foreground"><Loader2 className="inline size-4 animate-spin" /> جارٍ التحميل…</p>;
@@ -54,7 +82,7 @@ export function Workboard() {
       </div>
 
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); set({ search: term.trim() }); }}>
-        <label className="grid flex-1 gap-1 text-xs font-bold sm:min-w-64">بحث<span className="relative"><Search className="pointer-events-none absolute start-3 top-3 size-4 text-muted-foreground" /><input className={cx(field, "w-full ps-9 font-normal")} value={term} onChange={(e) => setTerm(e.target.value)} placeholder="رقم الطلب أو الاسم أو الهاتف أو الجواز" /></span></label>
+        <label className="grid flex-1 gap-1 text-xs font-bold sm:min-w-64">بحث<span className="relative"><Search className="pointer-events-none absolute start-3 top-3 size-4 text-muted-foreground" /><input ref={searchBox} aria-keyshortcuts="/" className={cx(field, "w-full ps-9 font-normal")} value={term} onChange={(e) => setTerm(e.target.value)} placeholder="رقم الطلب أو الاسم أو الهاتف أو الجواز" /></span></label>
         <label className="grid gap-1 text-xs font-bold">القسم<select className={field} value={filters.department} onChange={(e) => set({ department: e.target.value })}><option value="">كل الأقسام</option>{data.departments.map((d) => <option key={d.key} value={d.key}>{d.name} ({d.open})</option>)}</select></label>
         <label className="grid gap-1 text-xs font-bold">الموظف<select className={field} value={filters.assignedUserId} onChange={(e) => set({ assignedUserId: e.target.value })}><option value="">الكل</option><option value="mine">طلباتي</option><option value="unassigned">بلا موظف</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}</select></label>
         <label className="grid gap-1 text-xs font-bold">من<input type="date" className={field} value={filters.createdFrom} onChange={(e) => set({ createdFrom: e.target.value })} /></label>
@@ -62,10 +90,12 @@ export function Workboard() {
         <button type="submit" className={cx(btn.base, btn.primary, btn.md)}>بحث</button>
       </form>
 
+      <SavedFilters page="workboard" filters={filters} defaults={DEFAULTS} onApply={(next) => { setFilters(next as typeof DEFAULTS); setTerm(next.search ?? ""); }} />
+
       <ul className="divide-y divide-border rounded-[14px] border border-border bg-card" data-testid="workboard-rows">
         {!data.rows.length ? <li className="p-6 text-center text-sm text-muted-foreground">لا طلبات مطابقة.</li> : null}
         {data.rows.map((row) => (
-          <li key={row.id}><Link href={`/admin/cases?requestId=${encodeURIComponent(row.id)}`} data-testid={`row-${row.id}`} className="grid gap-1 px-4 py-3 text-sm transition hover:bg-[var(--nh-primary-soft)] md:grid-cols-[2fr_2fr_1fr_1fr] md:items-center">
+          <li key={row.id}><Link href={`/admin/cases?requestId=${encodeURIComponent(row.id)}`} data-testid={`row-${row.id}`} onClick={() => sessionStorage.setItem("nasaem-admin-board-row", row.id)} className="grid gap-1 px-4 py-3 text-sm transition hover:bg-[var(--nh-primary-soft)] md:grid-cols-[2fr_2fr_1fr_1fr] md:items-center">
             <span><b className="block">{row.name}</b><span className="text-xs text-muted-foreground">{row.service}{row.travelers > 1 ? ` · ${row.travelers} مسافرين` : ""} · <bdi dir="ltr" className="font-mono">{row.id.slice(-8)}</bdi></span></span>
             <span>{row.label}{row.expeditedAt ? <span className="mt-1 flex w-fit items-center gap-1 rounded-md bg-[var(--nh-warning-soft)] px-2 py-0.5 text-xs font-bold text-[var(--nh-warning-ink)]"><Rocket className="size-3" />طلب تسريع {time(row.expeditedAt)}</span> : null}{row.reservationDeadline ? <span className="mt-1 block text-xs font-bold text-destructive">مهلة الحجز {time(row.reservationDeadline)}</span> : null}</span>
             <span className={cx("text-xs", row.buckets.includes("delayed") && "font-bold text-destructive")}>الموعد: {day(row.dueAt)}<span className="block text-muted-foreground">أولوية {PRIORITY[row.priority] || "عادية"}</span></span>
