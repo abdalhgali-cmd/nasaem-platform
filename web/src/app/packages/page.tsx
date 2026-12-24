@@ -37,7 +37,7 @@ export default async function PackagesPage({
         description="اختر من الباقات المنشورة وأرسل وجهتك وتواريخك. يراجع الفريق التوفر والخدمات المشمولة والسعر قبل تأكيد الرحلة."
       />
 
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <SectionHeading eyebrow="باقاتنا المتاحة" title="اختر الباقة الأنسب لرحلتك" />
           <div className="mt-14">
@@ -46,7 +46,7 @@ export default async function PackagesPage({
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="لماذا NASAEM" title="نُخطط، أنت تستمتع فقط" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-3">
@@ -69,7 +69,7 @@ export default async function PackagesPage({
         </Container>
       </section>
 
-      <section id="book" className="scroll-mt-24 py-24">
+      <section id="book" className="scroll-mt-24 py-12">
         <Container>
           <SectionHeading eyebrow="طلب الباقة" title="ابدأ طلب الباقة" />
           <div className="mt-12"><ServiceIntakeWizard service="package" serviceCatalog="travel-packages" initialServiceCode={selectedPackageCode} /></div>

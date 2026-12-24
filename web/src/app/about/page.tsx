@@ -37,7 +37,7 @@ export default function AboutPage() {
         description={`${siteConfig.name} تساعدك على تقديم طلبات السفر والتأشيرات والعمرة ومتابعتها من خلال مسار واضح وتواصل مباشر.`}
       />
 
-      <section className="py-24">
+      <section className="py-12">
         <Container className="grid items-center gap-14 lg:grid-cols-2">
           <FadeIn>
             <SectionHeading
@@ -64,7 +64,7 @@ export default function AboutPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="قيم الخدمة" title="ما الذي نحرص عليه؟" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -83,7 +83,7 @@ export default function AboutPage() {
         </Container>
       </section>
 
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <FadeIn className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-7 text-center shadow-sm">
             <MapPin className="mx-auto size-7 text-primary dark:text-secondary" />

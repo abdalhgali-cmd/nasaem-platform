@@ -21,7 +21,7 @@ export function Stats({ items = [] }: { items?: HighlightItem[] }) {
   const publishedItems = items.length ? items : defaultSteps.map((step, index) => ({ id: step.label, title: step.label, description: step.description, sortOrder: index }));
 
   return (
-    <section className="relative overflow-hidden bg-gradient-to-b from-primary to-[#0a2f70] py-20 text-white">
+    <section className="relative overflow-hidden bg-gradient-to-b from-primary to-[#0a2f70] py-12 text-white">
       <GradientBackdrop variant="dark" />
       <Container className="relative">
         <div className="mx-auto max-w-2xl text-center">

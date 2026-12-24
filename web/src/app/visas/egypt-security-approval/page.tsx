@@ -183,7 +183,7 @@ export default async function EgyptSecurityApprovalPage() {
         motionVideoUrl={heroMedia.motionVideoUrl}
       />
 
-      <section id="book" className="scroll-mt-24 py-12 sm:py-16">
+      <section id="book" className="scroll-mt-24 py-12 sm:py-9">
         <Container>
           <SectionHeading
             eyebrow="ابدأ مباشرة"
@@ -196,7 +196,7 @@ export default async function EgyptSecurityApprovalPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-16 sm:py-20">
+      <section className="bg-section py-9 sm:py-12">
         <Container>
           <SectionHeading eyebrow="كيف تعمل الخدمة؟" title="الموافقة أولًا، والسفر لاحقًا" />
           <Stagger className="mt-10 grid gap-5 lg:grid-cols-3">
@@ -215,7 +215,7 @@ export default async function EgyptSecurityApprovalPage() {
         </Container>
       </section>
 
-      <section className="py-16 sm:py-20">
+      <section className="py-9 sm:py-12">
         <Container>
           <div className="grid gap-5 lg:grid-cols-3">
             <div className="rounded-3xl border border-accent/40 bg-accent/5 p-6 text-center">
@@ -238,7 +238,7 @@ export default async function EgyptSecurityApprovalPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-16 sm:py-20">
+      <section className="bg-section py-9 sm:py-12">
         <Container>
           <SectionHeading eyebrow="المطلوب الآن" title="متطلبات طلب الموافقة الأساسية" />
           <div className="mt-10 grid gap-4 sm:grid-cols-2">
@@ -260,7 +260,7 @@ export default async function EgyptSecurityApprovalPage() {
       <Faq items={faqItems} />
       {/* This page stays focused on the approval and its booking follow-up. */}
 
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <div className="rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
             <h2 className="text-xl font-bold text-foreground">تحتاج مساعدة في الطلب؟</h2>

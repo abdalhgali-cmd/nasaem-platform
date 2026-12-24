@@ -39,7 +39,7 @@ export function FeaturedUmrah() {
   const visible = packages
     .filter((pkg) => pkg.category === "UMRAH_PACKAGE" || pkg.code.startsWith("SVC-UMRAH-"));
 
-  return <section className="py-24"><Container>
+  return <section className="py-12"><Container>
     <SectionHeading eyebrow="باقات العمرة" title="اختر الباقة التي تناسب رحلتك" description="الأسعار المعروضة من الكتالوج الحالي، والتكلفة النهائية يحددها الموظف حسب الموسم والخدمات المطلوبة." />
     {loading ? <div className="mt-14 flex min-h-32 items-center justify-center rounded-3xl border border-border bg-card p-6 text-muted-foreground"><Loader2 className="me-2 size-5 animate-spin" />جاري تحميل الباقات...</div> : null}
     {error ? <div className="mt-14 rounded-3xl border border-destructive/20 bg-destructive/5 p-6 text-center"><p className="font-bold text-destructive">{error}</p><Button type="button" variant="outline" className="mt-3" onClick={() => void load()}><RefreshCw className="size-4" />إعادة المحاولة</Button></div> : null}

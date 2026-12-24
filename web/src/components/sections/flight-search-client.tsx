@@ -4,8 +4,9 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CalendarDays, Check, Plane, Plus, Search, Users } from "lucide-react";
+import { CalendarDays, Check, Plus, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PageHero } from "@/components/sections/page-hero";
 import { Container } from "@/components/container";
 import { API_URL } from "@/lib/api-url";
 import { cn } from "@/lib/utils";
@@ -110,7 +111,7 @@ function AirportField({
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           autoComplete="off"
-          className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
+          className="h-13 w-full rounded-xl border-[1.5px] border-[#b9c7d6] bg-background px-3 text-base dark:border-border outline-none focus:border-primary"
           placeholder="المدينة أو رمز المطار"
         />
         {open && suggestions.length > 0 ? (
@@ -209,16 +210,14 @@ export function FlightSearchClient() {
   }
 
   return <>
-    <section className="relative overflow-hidden bg-primary py-14 text-primary-foreground">
-      <Container><div className="mx-auto max-w-4xl text-center"><div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-white/10"><Plane className="size-7" /></div><p className="mt-5 text-sm font-bold text-secondary">حجز الطيران</p><h1 className="mt-2 text-3xl font-black sm:text-5xl">ابحث عن رحلتك</h1><p className="mx-auto mt-4 max-w-2xl text-sm leading-7 text-primary-foreground/75 sm:text-base">نعرض فقط الرحلات والأسعار الواردة من مخزون الوكالة أو المزود المفعّل. يراجع الفريق توفر المقاعد والسعر، ولا تصدر التذكرة قبل تأكيد المزود ووجود رقم الحجز PNR.</p></div></Container>
-    </section>
-    <section className="-mt-8 pb-14"><Container><div className="rounded-3xl border border-border bg-card p-4 shadow-2xl sm:p-6">
-      <div className="grid gap-2 sm:grid-cols-3">{([["ONE_WAY", "ذهاب فقط"], ["ROUND_TRIP", "ذهاب وعودة"], ["MULTI_CITY", "مدن متعددة"]] as const).map(([key, label]) => <button key={key} type="button" onClick={() => resetType(key)} className={cn("rounded-2xl px-4 py-3 text-sm font-extrabold transition", tripType === key ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-muted/70")}>{label}</button>)}</div>
+    <PageHero eyebrow="حجز الطيران" breadcrumb="تذاكر الطيران" title="ابحث عن رحلتك" description="الأسعار هنا مبدئية من مخزون الوكالة أو المزود المفعّل. يؤكد الموظف السعر والمقاعد، ولا تدفع قبل موافقتك." />
+    <section className="bg-section py-8"><Container><div className="rounded-3xl border border-border bg-card p-4 sm:p-6">
+      <div role="group" aria-label="نوع الرحلة" className="grid grid-cols-3 gap-1 rounded-2xl bg-section p-1">{([["ONE_WAY", "ذهاب فقط"], ["ROUND_TRIP", "ذهاب وعودة"], ["MULTI_CITY", "مدن متعددة"]] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={tripType === key} onClick={() => resetType(key)} className={`min-h-12 rounded-xl px-2 text-sm font-bold transition ${tripType === key ? "bg-card text-primary shadow-sm ring-2 ring-primary dark:text-secondary" : "text-muted-foreground hover:text-foreground"}`}>{label}</button>)}</div>
       <div className="mt-5 space-y-4">
         <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-bold text-muted-foreground">مطارات سودانية:</span>{sudanAirports.map((airport) => <button key={airport.code} type="button" onClick={() => updateLeg(0, { from: airport.code })} className="rounded-full border border-border px-3 py-1.5 text-xs font-bold hover:border-primary">{airport.label} · {airport.code}</button>)}</div>
         {legs.map((leg, index) => <div key={index} className="rounded-2xl border border-border p-4">{tripType === "MULTI_CITY" ? <div className="mb-3 text-xs font-black text-primary">القطاع {index + 1}</div> : null}<div className="grid gap-4 md:grid-cols-3"><AirportField label="من" value={leg.from} onChange={(value) => updateLeg(index, { from: value })} /><AirportField label="إلى" value={leg.to} onChange={(value) => updateLeg(index, { to: value })} /><Field label="تاريخ السفر"><div className="relative"><CalendarDays className="absolute right-3 top-3.5 size-4 text-muted-foreground" /><input type="date" min={index ? legs[index - 1].departureDate || today : today} value={leg.departureDate} onChange={(e) => updateLeg(index, { departureDate: e.target.value })} className="h-11 w-full rounded-xl border border-border bg-background px-9 text-sm outline-none focus:border-primary" /></div></Field></div>{tripType === "MULTI_CITY" && legs.length > 1 ? <button type="button" onClick={() => removeLeg(index)} className="mt-3 text-xs font-bold text-destructive">حذف القطاع</button> : null}</div>)}
         <FlightCalendar from={legs[0].from} to={legs[0].to} selected={legs[0].departureDate} onPick={(date) => updateLeg(0, { departureDate: date })} />
-        {tripType === "ROUND_TRIP" ? <Field label="تاريخ العودة"><input type="date" min={legs[0].departureDate || today} value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary" /></Field> : null}
+        {tripType === "ROUND_TRIP" ? <Field label="تاريخ العودة"><input type="date" min={legs[0].departureDate || today} value={returnDate} onChange={(e) => setReturnDate(e.target.value)} className="h-13 w-full rounded-xl border-[1.5px] border-[#b9c7d6] bg-background px-3 text-base dark:border-border outline-none focus:border-primary" /></Field> : null}
         <div><div className="mb-2 flex items-center gap-2 text-xs font-bold text-muted-foreground"><Users className="size-4" />المسافرون · {travelers}</div><div className="grid gap-2 sm:grid-cols-3"><PassengerCounter label="البالغون" hint="12 سنة فأكثر" value={passengers.adults} min={1} max={9 - passengers.children - passengers.infants} onChange={(adults) => setPassengers((current) => ({ ...current, adults }))} /><PassengerCounter label="الأطفال" hint="من 2 إلى 11 سنة" value={passengers.children} min={0} max={9 - passengers.adults - passengers.infants} onChange={(children) => setPassengers((current) => ({ ...current, children }))} /><PassengerCounter label="الرضع" hint="أقل من سنتين" value={passengers.infants} min={0} max={Math.min(passengers.adults, 9 - passengers.adults - passengers.children)} onChange={(infants) => setPassengers((current) => ({ ...current, infants }))} /></div></div>
         <div className="flex flex-col gap-3 sm:flex-row sm:justify-between">{tripType === "MULTI_CITY" ? <Button type="button" variant="outline" onClick={addLeg}><Plus className="size-4" />إضافة قطاع</Button> : <span />}<Button type="button" variant="gold" size="lg" onClick={search} disabled={loading}><Search className="size-4" />{loading ? "جاري البحث..." : "بحث عن الرحلات"}</Button></div>
         {error ? <p className="rounded-xl bg-destructive/10 p-3 text-sm font-bold text-destructive">{error}</p> : null}

@@ -286,10 +286,10 @@ function StepNav({
 }) {
   return (
     <div className="nx-sticky-actions mt-8 flex gap-3">
-      <Button type="button" variant="outline" size="lg" className="rounded-xl px-5" onClick={onBack} disabled={backDisabled}>
+      {backDisabled ? null : <Button type="button" variant="outline" size="lg" className="rounded-xl px-5" onClick={onBack}>
         <ChevronRight className="size-4" />
         السابق
-      </Button>
+      </Button>}
       <Button type="button" size="lg" className="flex-1 rounded-xl text-base" onClick={onNext} disabled={nextDisabled || loading}>
         {loading ? <Loader2 className="size-4 animate-spin" /> : null}
         {nextLabel}
@@ -1915,12 +1915,13 @@ export function ServiceIntakeWizard({
   }
 
   const current = steps[stepIndex];
+  const forUmrah = needsGuarantor || umrahFlow;
   const stepNames: Record<string, string> = {
     select: service === "package" ? (serviceCatalog === "services" ? "الخدمة المختارة" : "اختيار الباقة") : "نوع التأشيرة",
-    trip: needsGuarantor ? "العدد والموعد" : "تفاصيل الرحلة",
-    customer: needsGuarantor ? "التواصل والضامن" : "بيانات العميل",
-    details: isAppointment ? "بيانات المتقدمين" : needsGuarantor ? "المعتمرون" : "بيانات الخدمة",
-    documents: needsGuarantor ? "الجوازات والإقامة" : "المستندات المطلوبة",
+    trip: forUmrah ? "العدد والموعد" : "تفاصيل الرحلة",
+    customer: forUmrah ? "التواصل والضامن" : "بيانات العميل",
+    details: isAppointment ? "بيانات المتقدمين" : forUmrah ? "المعتمرون" : "بيانات الخدمة",
+    documents: forUmrah ? "الجوازات والإقامة" : "المستندات المطلوبة",
     review: "المراجعة والإرسال",
   };
 

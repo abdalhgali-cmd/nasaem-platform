@@ -1,6 +1,6 @@
 // The eight service pictures, drawn for Nasaem: navy shapes, a gold accent and
 // a pale shadow, one 48×48 family. The website uses an identical copy
-// (web/src/lib/service-art.js; web/e2e/service-art.test.mjs compares them).
+// (web/src/lib/service-art.js; mobile/tests/shared-with-website.test.mjs compares them).
 const N = "#102D50";
 const B = "#124B85";
 const G = "#D8AC55";

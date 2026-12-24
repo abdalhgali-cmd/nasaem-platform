@@ -13,7 +13,7 @@ const steps = [
 
 export function FlightBooking() {
   return (
-    <section className="bg-section py-24">
+    <section className="bg-section py-12">
       <Container className="grid items-center gap-14 lg:grid-cols-2">
         <FadeIn>
           <span className="inline-flex items-center gap-2 rounded-full border border-accent/30 bg-accent/10 px-4 py-1.5 text-xs font-bold text-accent-foreground/80 dark:text-accent">

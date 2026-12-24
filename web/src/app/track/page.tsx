@@ -22,7 +22,7 @@ export default function TrackPage() {
         title="تابع حالة طلبك بسهولة"
         description="أدخل رقم هاتفك للتحقق عبر واتساب ومتابعة حالة طلبك خطوة بخطوة."
       />
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <TrackingPanel />
           <EgyptClearanceTravelFollowup />

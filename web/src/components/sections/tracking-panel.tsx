@@ -1372,7 +1372,7 @@ export function TrackingPanel() {
 
   if (stage === "checking") {
     return (
-      <div className="flex justify-center py-20">
+      <div className="flex justify-center py-12">
         <Loader2 className="size-8 animate-spin text-primary" />
       </div>
     );

@@ -17,7 +17,7 @@ export default function AccountLoginPage() {
         title="سجّل الدخول إلى حسابك"
         description="تابع طلباتك ومستنداتك، واستفد من كوبونات الخصم الخاصة بك."
       />
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <AccountAuthCard mode="login" />
         </Container>

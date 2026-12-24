@@ -10,7 +10,7 @@ export function LegalDocument({ id }: { id: keyof typeof LEGAL_DOCS }) {
   return (
     <>
       <PageHero eyebrow="معلومات مهمة" breadcrumb={doc.title} title={doc.title} description={doc.intro} />
-      <section className="py-16 sm:py-24">
+      <section className="py-9 sm:py-14">
         <Container className="max-w-3xl">
           <div className="space-y-10">
             {doc.sections.map((section) => (

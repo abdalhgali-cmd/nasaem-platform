@@ -32,7 +32,7 @@ export default async function VisasPage({
         description="مهما كان نوع التأشيرة، فريقنا يتابع طلبك خطوة بخطوة حتى الاستلام — بشفافية كاملة في المدة والمستندات."
       />
 
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <SectionHeading eyebrow="أنواع التأشيرات" title="اختر نوع التأشيرة المناسب لرحلتك" />
           <div className="mt-8 flex justify-center">
@@ -53,14 +53,14 @@ export default async function VisasPage({
         </Container>
       </section>
 
-      <section id="book" className="scroll-mt-24 bg-section py-24">
+      <section id="book" className="scroll-mt-24 bg-section py-12">
         <Container>
           <SectionHeading eyebrow="التقديم" title="ابدأ طلب التأشيرة" />
           <div className="mt-12"><ServiceIntakeWizard service="visa" initialServiceCode={visaType} visaCategory={visaCategory} /></div>
         </Container>
       </section>
 
-      <section className="bg-gradient-to-b from-primary to-[#0a2f70] py-16 text-white">
+      <section className="bg-gradient-to-b from-primary to-[#0a2f70] py-9 text-white">
         <Container className="flex flex-col items-center gap-6 text-center">
           <h2 className="text-2xl font-extrabold sm:text-3xl">غير متأكد من المستندات المطلوبة لحالتك؟</h2>
           <p className="max-w-lg text-white/75">راسلنا على الواتساب وسيساعدك فريقنا في تحديد المستندات الدقيقة حسب جنسيتك ونوع طلبك.</p>

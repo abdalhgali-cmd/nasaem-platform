@@ -10,7 +10,7 @@ export async function HomeContactCta() {
   const whatsappHref = `https://wa.me/${settings.phone.replace(/\D/g, "")}`;
 
   return (
-    <section className="py-16">
+    <section className="py-9">
       <Container>
         <div className="overflow-hidden rounded-[2rem] border border-primary/15 bg-gradient-to-l from-primary/10 via-card to-accent/10 p-7 shadow-sm sm:p-10">
           <div className="flex flex-col items-start justify-between gap-7 lg:flex-row lg:items-center">

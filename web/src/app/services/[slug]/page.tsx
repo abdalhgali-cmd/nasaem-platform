@@ -136,9 +136,10 @@ export default async function GenericServicePage({ params }: { params: Promise<{
         mobileImageUrl={heroMedia.heroImageMobileUrl}
         motionEnabled={heroMedia.motionEnabled}
         motionVideoUrl={heroMedia.motionVideoUrl}
+        startHref="#book"
       />
 
-      <section className="py-16">
+      <section className="py-8">
         <Container>
           <div className="mx-auto max-w-sm rounded-3xl border border-accent/40 bg-accent/5 p-6 text-center">
             <span className="text-xs font-semibold text-muted-foreground">التكلفة</span>
@@ -160,14 +161,14 @@ export default async function GenericServicePage({ params }: { params: Promise<{
         </Container>
       </section>
 
-      <section className="py-16">
+      <section className="py-8">
         <Container>
           <SectionHeading
             eyebrow="المستندات المطلوبة"
             title="جهّز هذه المستندات مسبقًا"
             description="القائمة أدناه محدثة من فريق الإدارة، وقد تظهر لك تفاصيل إضافية داخل نموذج التقديم حسب حالتك."
           />
-          <Stagger className="mt-12 grid gap-4 sm:grid-cols-2">
+          <Stagger className="mt-6 grid gap-4 sm:grid-cols-2">
             {requirements?.length ? (
               requirements.map((requirement) => (
                 <FadeIn key={requirement.id}>
@@ -200,10 +201,10 @@ export default async function GenericServicePage({ params }: { params: Promise<{
         </Container>
       </section>
 
-      <section id="book" className="scroll-mt-24 py-24">
+      <section id="book" className="scroll-mt-20 py-10">
         <Container>
           <SectionHeading eyebrow="ابدأ الآن" title={`قدّم طلب ${item.name}`} />
-          <div className="mt-12">
+          <div className="mt-6">
             {item.kind === "visaType" && item.applicationForm ? <ApplicationForm visaTypeId={item.id} serviceId={item.serviceId} serviceName={item.name} /> : <ServiceIntakeWizard service={item.kind === "service" && !visaGroup ? "package" : "visa"} serviceCatalog="services" initialServiceCode={visaGroup ? undefined : item.code} visaServiceId={visaGroup ? item.id : undefined} />}
           </div>
         </Container>
@@ -211,7 +212,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
 
       <RelatedServices items={relatedItems} />
 
-      <section className="py-16">
+      <section className="py-8">
         <Container>
           <div className="rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
             <h2 className="text-xl font-bold text-foreground">تحتاج مساعدة؟</h2>

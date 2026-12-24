@@ -35,7 +35,7 @@ export async function Services({ limit, showAllLink = false }: { limit?: number;
   }));
 
   return (
-    <section id="services" className="scroll-mt-24 bg-section py-20">
+    <section id="services" className="scroll-mt-24 bg-section py-12">
       <Container>
         <SectionHeading
           eyebrow="خدماتنا"

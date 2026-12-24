@@ -18,7 +18,7 @@ const cities = [
 
 export function HotelBooking() {
   return (
-    <section className="bg-section py-24">
+    <section className="bg-section py-12">
       <Container>
         <SectionHeading
           eyebrow="حجز الفنادق"

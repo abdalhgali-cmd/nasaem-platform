@@ -18,7 +18,7 @@ export type FaqItem = {
 
 export function Faq({ items }: { items: FaqItem[] }) {
   return (
-    <section className="bg-section py-24">
+    <section className="bg-section py-12">
       <Container className="max-w-3xl">
         <SectionHeading
           eyebrow="الأسئلة الشائعة"

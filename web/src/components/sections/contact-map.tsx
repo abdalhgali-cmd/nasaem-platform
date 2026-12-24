@@ -16,7 +16,7 @@ export async function ContactMap() {
   ];
 
   return (
-    <section className="py-24">
+    <section className="py-12">
       <Container>
         <SectionHeading
           eyebrow="تواصل معنا"

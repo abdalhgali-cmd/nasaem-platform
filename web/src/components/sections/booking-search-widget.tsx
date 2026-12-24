@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -80,7 +79,6 @@ function itemHref(item: CatalogItem) {
 }
 
 export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: { initialCatalog: PublicCatalog; pricesApproved?: boolean }) {
-  const reduceMotion = useReducedMotion();
   const [catalog, setCatalog] = React.useState(initialCatalog);
   const [path, setPath] = React.useState<PathKey>("umrah");
   const [selectedCode, setSelectedCode] = React.useState("");
@@ -168,14 +166,11 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
         ))}
       </div>
 
-      <motion.div
+      <div
         id="service-selection-panel"
         role="tabpanel"
         key={currentPath}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: reduceMotion ? 0 : 0.2 }}
-        className="mt-3 rounded-3xl border border-border bg-card p-4 sm:p-6"
+        className="nx-step-in mt-3 rounded-2xl border border-border p-4 sm:p-6"
       >
         {!selected ? (
           <div className="py-8 text-center">
@@ -250,7 +245,7 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
             </div>
           </div>
         )}
-      </motion.div>
+      </div>
     </div>
   );
 }

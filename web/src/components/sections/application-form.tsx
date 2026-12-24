@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SignInHint } from "@/components/sections/account-entry";
 import { StepActions, StepHead, StepRail } from "@/components/ui/step-rail";
 import { arabicNumber } from "@/lib/step-rail";
+import { sailingDays } from "@/lib/ferry-choice";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
 import { customerAuthHeaders } from "@/lib/customer-api";
@@ -55,6 +56,24 @@ function withValue(fields: FormField[], values: Values, key: string, value: stri
 
 function FieldInput({ field, value, onChange, id }: { field: FormField; value: string; onChange: (value: string) => void; id: string }) {
   const label = <>{field.label}{field.required ? " *" : <span className="font-normal text-muted-foreground"> (اختياري)</span>}</>;
+  // Sailings: the days first, then each ship with its times and operator.
+  if (field.key === "sailing" && field.options?.length) {
+    return (
+      <fieldset className="grid gap-3 sm:col-span-2" data-field={field.key}>
+        <legend className="mb-2 text-base font-bold">{label}</legend>
+        {sailingDays(field.options).map(({ day, rows }) => (
+          <div key={day} className="grid gap-2">
+            <p className="font-bold text-navy">{day ? new Intl.DateTimeFormat("ar-SD-u-nu-arab", { weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00`)) : "رحلات أخرى"}</p>
+            {rows.map((row: { value: string; label: string; text: string }) => (
+              <label key={row.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-4 py-3 text-base font-semibold ${value === row.value ? "border-primary bg-primary/5" : "border-[#b9c7d6] dark:border-border"}`}>
+                <input type="radio" name={id} aria-label={row.label} className="size-5 shrink-0 accent-primary" checked={value === row.value} onChange={() => onChange(row.value)} /><span aria-hidden="true">{row.text}</span>
+              </label>
+            ))}
+          </div>
+        ))}
+      </fieldset>
+    );
+  }
   const options = field.type === "YES_NO" ? [{ value: "true", label: "نعم" }, { value: "false", label: "لا" }] : field.options ?? [];
   if ((field.type === "SELECT" || field.type === "YES_NO") && options.length <= 4) {
     return (
@@ -441,6 +460,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     );
   };
 
+  const direction = form.kind === "FERRY" ? caseFields.find((f) => f.key === "direction" && f.options?.length === 2) : undefined;
+  const swapTo = direction && caseValues.direction ? direction.options!.find((o) => o.value !== caseValues.direction) : undefined;
   const index = who1;
   const traveler = travelers[index];
   const visible = shownFields(index);
@@ -469,6 +490,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
                 {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
                 <div className="grid gap-5 sm:grid-cols-2">
                   {caseFields.map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => withValue(form.fields, v, f.key, value))} />)}
+                  {swapTo ? <Button type="button" variant="outline" className="w-fit rounded-xl" onClick={() => setCaseValues((v) => withValue(form.fields, v, "direction", swapTo.value))}><ArrowRightLeft className="size-5" />عكس الاتجاه</Button> : null}
                 </div>
                 {form.maxTravelers > 1 ? <Counter label="عدد المسافرين" value={travelers.length} max={form.maxTravelers} onChange={setCount} /> : null}
               </>

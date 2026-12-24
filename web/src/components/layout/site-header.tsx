@@ -46,7 +46,7 @@ export function SiteHeader({
           : "border-b border-transparent bg-background"
       )}
     >
-      <div className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:px-8 lg:px-10">
+      <div className="mx-auto flex h-20 w-full max-w-[100rem] items-center justify-between gap-2 px-4 sm:px-8 lg:px-10">
         <Logo urls={logoUrls} />
 
         <nav
@@ -61,7 +61,7 @@ export function SiteHeader({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative rounded-full px-2.5 py-2 text-sm font-semibold transition-colors",
+                  "relative inline-flex min-h-12 items-center whitespace-nowrap rounded-xl px-2.5 text-[0.9375rem] font-semibold transition-colors",
                   active
                     ? "text-primary dark:text-secondary"
                     : "text-foreground/80 hover:text-primary dark:hover:text-secondary"
@@ -79,7 +79,7 @@ export function SiteHeader({
         <div className="hidden items-center gap-2 xl:flex">
           <a
             href={`tel:${(contactPhone ?? siteConfig.phone).replace(/\s/g, "")}`}
-            className="flex items-center gap-2 rounded-full px-3 py-2 text-sm font-semibold text-foreground/80 transition hover:text-primary"
+            className="hidden items-center gap-2 whitespace-nowrap rounded-full px-3 py-2 text-[0.9375rem] font-semibold text-foreground/80 transition hover:text-primary min-[1700px]:flex"
           >
             <Phone className="size-4" />
             <span dir="ltr">{contactPhone ?? siteConfig.phone}</span>

@@ -17,7 +17,7 @@ function useSignedIn(watch: string | null) {
 export function AccountEntry() {
   const signedIn = useSignedIn(usePathname());
   return (
-    <Link href={signedIn ? "/account" : "/account/login"} className="inline-flex min-h-12 items-center gap-2 rounded-xl border-[1.5px] border-primary px-3 text-sm font-bold text-primary transition hover:bg-primary/5 dark:text-secondary" data-testid="header-account">
+    <Link href={signedIn ? "/account" : "/account/login"} className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-xl border-[1.5px] border-primary px-3 text-sm font-bold text-primary transition hover:bg-primary/5 dark:text-secondary" data-testid="header-account">
       <UserRound className="size-5" aria-hidden="true" />{signedIn ? "حسابي" : "تسجيل الدخول"}
     </Link>
   );
@@ -31,5 +31,5 @@ export function SignInHint() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is known in the browser only.
   React.useEffect(() => { setQuery(window.location.search); }, [pathname]);
   if (signedIn !== false) return null;
-  return <p className="text-sm text-muted-foreground" data-testid="sign-in-hint">لديك حساب؟ <Link href={`/account/login?next=${encodeURIComponent(pathname + query)}`} className="inline-flex min-h-12 items-center font-bold text-primary underline underline-offset-4 dark:text-secondary">سجّل الدخول وعد إلى طلبك</Link> أو أكمل كزائر.</p>;
+  return <p className="text-sm text-muted-foreground" data-testid="sign-in-hint">لديك حساب؟ <Link href={`/account/login?next=${encodeURIComponent(pathname + query)}`} className="inline-flex min-h-12 items-center font-bold text-primary underline underline-offset-4 dark:text-secondary">سجّل الدخول</Link></p>;
 }

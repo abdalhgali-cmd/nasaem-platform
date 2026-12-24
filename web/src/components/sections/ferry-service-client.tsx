@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { CalendarDays, CheckCircle2, Ship, Users } from "lucide-react";
+import { CalendarDays, CheckCircle2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Container } from "@/components/container";
+import { PageHero } from "@/components/sections/page-hero";
 import { ApplicationForm } from "@/components/sections/application-form";
 import { API_URL } from "@/lib/api-url";
 
@@ -104,12 +105,12 @@ export function FerryServiceClient() {
 
   const direct = bookable && !special && Boolean(serviceId);
   return <>
-    <section className="bg-primary py-16 text-primary-foreground"><Container><div className="mx-auto max-w-4xl text-center"><div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-white/10"><Ship className="size-7" /></div><p className="mt-5 text-sm font-bold text-secondary">الرحلات البحرية</p><h1 className="mt-2 text-3xl font-black sm:text-5xl">احجز رحلتك بالعبارة</h1><p className="mx-auto mt-4 max-w-2xl text-sm leading-7 text-primary-foreground/75 sm:text-base">أرسل بيانات الرحلة والعدد والتاريخ، وسيقوم فريق نسائم الحرمين بمتابعة التوفر والإجراءات معك.</p></div></Container></section>
-    {direct ? <section className="-mt-8 pb-20"><Container><div className="mx-auto max-w-3xl rounded-3xl bg-background p-3 shadow-2xl sm:p-6">
+    <PageHero eyebrow="الرحلات البحرية" breadcrumb="العبّارات" title="احجز رحلتك بالعبارة" description="بين سواكن وجدة. اختر الرحلة والدرجة، ثم أدخل بيانات كل مسافر." />
+    {direct ? <section className="bg-section py-8"><Container><div className="mx-auto max-w-4xl">
       <ApplicationForm visaTypeId={null} serviceId={serviceId} serviceName="حجز العبارات" />
-      <p className="mt-6 text-center text-sm text-muted-foreground">لا تجد رحلتك أو تريد ذهابًا وعودة؟ <button type="button" className="font-bold text-primary underline dark:text-secondary" onClick={() => setSpecial(true)}>أرسل طلبًا خاصًا</button></p>
+      <p className="mt-6 text-center text-sm text-muted-foreground">لا تجد رحلتك أو تريد ذهابًا وعودة؟ <button type="button" className="font-bold text-primary underline min-h-12 dark:text-secondary" onClick={() => setSpecial(true)}>أرسل طلبًا خاصًا</button></p>
     </div></Container></section> : null}
-    <section hidden={Boolean(direct) || bookable === null} className="-mt-8 pb-20"><Container><div className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-6 shadow-2xl sm:p-8">
+    <section hidden={Boolean(direct) || bookable === null} className="bg-section py-8"><Container><div className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-5 sm:p-8">
       {success ? <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-5 text-emerald-800"><CheckCircle2 className="size-7"/><h2 className="mt-3 text-xl font-black">تم إرسال طلبك</h2><p className="mt-2 text-sm leading-7">{success}</p></div> : <form onSubmit={submit} className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="grid gap-2"><span className="text-sm font-bold">الاسم الكامل</span><input className={inputClass} value={form.name} onChange={(e)=>setForm({...form,name:e.target.value})}/></label>

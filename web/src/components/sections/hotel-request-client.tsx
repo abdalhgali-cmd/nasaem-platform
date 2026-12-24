@@ -84,7 +84,7 @@ export function HotelRequestClient() {
 
   return (
     <>
-      <section className="bg-primary py-16 text-primary-foreground">
+      <section className="bg-primary py-9 text-primary-foreground">
         <Container>
           <div className="mx-auto max-w-4xl text-center">
             <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-white/10"><Hotel className="size-7" /></div>

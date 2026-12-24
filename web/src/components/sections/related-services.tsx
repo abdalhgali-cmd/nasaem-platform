@@ -15,7 +15,7 @@ export function RelatedServices({ items }: { items: RelatedItem[] }) {
   if (items.length === 0) return null;
 
   return (
-    <section className="py-16">
+    <section className="py-9">
       <Container>
         <SectionHeading eyebrow="خدمات أخرى" title="قد تهمك أيضًا" align="start" />
         <Stagger className="mt-8 grid gap-4 sm:grid-cols-3">
