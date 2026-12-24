@@ -26,6 +26,7 @@ import { SupportChatButton, SupportConversations } from "@/components/sections/s
 import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
 import { API_URL } from "@/lib/api-url";
+import { clearOwnerDrafts } from "@/lib/typed-draft";
 import { clearCustomerToken } from "@/lib/customer-session";
 import { siteConfig } from "@/lib/site-config";
 import { LegalDisclosure } from "@/components/legal-disclosure";
@@ -240,6 +241,7 @@ export function AccountDashboard() {
       // best-effort — still leave the page
     }
     // Signed out on this browser even if the server call failed.
+    clearOwnerDrafts();
     clearCustomerToken();
     router.replace("/account/login");
   }

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { fillApplication } from "./app-steps";
+import { fillApplication, webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Uganda from the website with express processing, then Ethiopia from the app
@@ -32,17 +32,24 @@ test("Uganda on the website: two travelers, express, exact total, payment; staff
     await expect(form).toBeVisible({ timeout: 20_000 });
     await form.getByRole("radio", { name: "تأشيرة فقط" }).check();
     await form.getByRole("radio", { name: /سريع/ }).check();
-    await form.getByRole("button", { name: "إضافة مسافر" }).click();
-    const [first, second] = [form.getByTestId("application-traveler").nth(0), form.getByTestId("application-traveler").nth(1)];
-    await first.getByLabel("الاسم كما في الجواز *").fill("TEST المسافر الأول");
-    await first.getByLabel("مدينة المغادرة *").fill("بورتسودان");
-    await first.getByLabel("مطار الوصول *").fill("عنتيبي (EBB)");
-    await first.getByLabel("تاريخ السفر *").fill(inDays(30));
-    await second.getByLabel("الاسم كما في الجواز *").fill("TEST المسافر الثاني");
-    await expect(second.getByLabel("مدينة المغادرة *")).toHaveCount(0);
-    for (const traveler of [first, second]) for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+    await webCount(customer, 2);
+    await webNext(customer);
+    const traveler = form.getByTestId("application-traveler");
+    const photos = async () => { for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image, { timeout: 15_000 }); };
+    await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST المسافر الأول");
+    await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
+    await traveler.getByLabel("مطار الوصول *").fill("عنتيبي (EBB)");
+    await traveler.getByLabel("تاريخ السفر *").fill(inDays(30));
+    await photos();
+    await webNext(customer);
+    await expect(traveler).toHaveAttribute("data-traveler", "1");
+    await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST المسافر الثاني");
+    await expect(traveler.getByLabel("مدينة المغادرة *")).toHaveCount(0);
+    await photos();
+    await webNextUntil(customer, "contact");
     await form.getByLabel("اسمك *").fill("TEST عميل أوغندا");
     await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+${phone}`);
+    await webNextUntil(customer, "review");
     await expect(form.getByTestId("application-total")).toHaveText("280 USD", { timeout: 15_000 });
     await form.getByRole("button", { name: /تأكيد الطلب/ }).click();
     await expect(form.getByRole("alert")).toContainText("أكّد الإجمالي قبل الإرسال");

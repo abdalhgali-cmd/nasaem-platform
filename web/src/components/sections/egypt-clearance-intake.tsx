@@ -22,6 +22,10 @@ import {
   type PaymentAccess,
   type PaymentSummary,
 } from "@/components/sections/request-payment-step";
+import { SignInHint } from "@/components/sections/account-entry";
+import { StepActions, StepHead, StepRail } from "@/components/ui/step-rail";
+import { arabicNumber } from "@/lib/step-rail";
+import { clearTypedDraft, draftStorageKey, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 import { API_URL } from "@/lib/api-url";
 import { customerAuthHeaders } from "@/lib/customer-api";
 import { customerErrorMessage } from "@/lib/network-error";
@@ -72,11 +76,17 @@ type LocalSnapshot = {
   entryMode: EntryMode;
 };
 
-const LOCAL_KEY = "nasaem:egypt-clearance:intake";
-const TOKEN_KEY = "nasaem:egypt-clearance:draft-token";
+const DRAFT_KEY = "egypt-clearance";
+const STEPS = [
+  { key: "choice", title: "ماذا تحتاج؟" },
+  { key: "travelers", title: "بيانات المسافرين" },
+  { key: "route", title: "كيف تدخل مصر؟" },
+  { key: "contact", title: "كيف نتواصل معك؟" },
+  { key: "review", title: "المراجعة والإرسال" },
+];
 const FALLBACK_ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
 const inputClass =
-  "h-12 w-full rounded-xl border border-border bg-background px-4 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
+  "h-13 w-full rounded-xl border-[1.5px] border-[#b9c7d6] bg-background px-4 text-base outline-none transition focus:border-primary focus:ring-3 focus:ring-primary/20 dark:border-border";
 
 function formatBytes(bytes: number | null) {
   if (!bytes) return null;
@@ -87,7 +97,7 @@ function formatBytes(bytes: number | null) {
 
 export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixedEntryMode, fixedPrice }: Props) {
   // A draft belongs to one variant (its visa type and requirements).
-  const tokenKey = `${TOKEN_KEY}:${visaTypeId}`;
+  const tokenKey = `${draftStorageKey(DRAFT_KEY)}:token:${visaTypeId}`;
   const passportRequirement = React.useMemo(
     () =>
       requirements.find((item) => item.attachmentType === "passport_copy") ??
@@ -104,6 +114,9 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
   const [name, setName] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
+  const [step, setStep] = React.useState("choice");
+  const [visited, setVisited] = React.useState<ReadonlySet<string>>(new Set());
+  const [problem, setProblem] = React.useState("");
   const [passportNo, setPassportNo] = React.useState("");
   const [birthDate, setBirthDate] = React.useState("");
   const [entryMode, setEntryMode] = React.useState<EntryMode>(fixedEntryMode);
@@ -178,7 +191,8 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
     () => ({ name, phone, email, passportNo, birthDate, entryMode }),
     [name, phone, email, passportNo, birthDate, entryMode]
   );
-  const hasProgress = Boolean(name || phone || email || passportNo || birthDate || entryMode || passportDocumentId);
+  // The entry method comes with the chosen variant: it alone creates no server draft.
+  const hasProgress = Boolean(name || phone || email || passportNo || birthDate || passportDocumentId);
 
   async function ensureDraft(): Promise<string> {
     if (draftTokenRef.current) return draftTokenRef.current;
@@ -242,9 +256,8 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
     let cancelled = false;
     let token: string | null = null;
     try {
-      const raw = window.localStorage.getItem(LOCAL_KEY);
-      if (raw) {
-        const local = JSON.parse(raw) as Partial<LocalSnapshot>;
+      const local = readTypedDraft<Partial<LocalSnapshot>>(DRAFT_KEY);
+      if (local) {
         queueMicrotask(() => {
           if (cancelled) return;
           setName(local.name ?? "");
@@ -308,11 +321,7 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
 
   React.useEffect(() => {
     if (!hydratedRef.current || resultId) return;
-    try {
-      window.localStorage.setItem(LOCAL_KEY, JSON.stringify(snapshot));
-    } catch {
-      // Keep working without localStorage.
-    }
+    if (name || phone || email || passportNo || birthDate) saveTypedDraft(DRAFT_KEY, snapshot, { name: "الموافقة الأمنية لمصر", href: window.location.pathname + window.location.search });
     if (!hasProgress) return;
     const timer = window.setTimeout(() => void saveDraft().catch(() => undefined), 900);
     return () => window.clearTimeout(timer);
@@ -421,25 +430,44 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
     if (last?.documentId && draftTokenRef.current) await fetch(`${API_URL}/intake-drafts/${draftTokenRef.current}/documents/${last.documentId}`, { method: "DELETE" }).catch(() => undefined);
   }
 
-  function validationError() {
-    if (name.trim().length < 2) return "الاسم الكامل مطلوب";
-    if (phone.trim().length < 6) return "رقم الهاتف مطلوب";
-    if (!passportNo.trim()) return "رقم الجواز مطلوب";
-    if (!birthDate) return "تاريخ الميلاد مطلوب";
-    const birth = new Date(`${birthDate}T00:00:00Z`);
-    if (!Number.isFinite(birth.getTime()) || birth.toISOString().slice(0, 10) !== birthDate || birthDate > new Date().toISOString().slice(0, 10)) return "أدخل تاريخ ميلاد صحيحًا كما في الجواز";
-    if (!entryMode) return "اختر طريقة الدخول إلى مصر";
-    if (fixedEntryMode === "AIR" && (!departureCity.trim() || !arrivalAirport.trim())) return "أدخل جهة القدوم ومطار الوصول";
-    if (fixedEntryMode === "BORDER" && !entryPort.trim()) return "أدخل منفذ الدخول";
-    if (withTicket && fixedEntryMode === "BORDER" && !busCity.trim()) return "أدخل مدينة المغادرة";
-    if (withTicket && !travelDate) return "حدّد تاريخ السفر للموافقة مع التذكرة";
-    if (!passportDocumentId) return "صورة جواز السفر مطلوبة";
-    for (const [index, extra] of extras.entries()) {
-      if (extra.fullName.trim().length < 2 || !extra.passportNo.trim() || !extra.birthDate) return `أكمل بيانات المسافر ${index + 2}`;
-      if (!extra.documentId) return `ارفع صورة جواز المسافر ${index + 2}`;
+  // The first thing a step still needs, or null.
+  function problemIn(key: string): string | null {
+    if (key === "travelers") {
+      if (name.trim().length < 2) return "الاسم الكامل مطلوب";
+      if (!passportNo.trim()) return "رقم الجواز مطلوب";
+      if (!birthDate) return "تاريخ الميلاد مطلوب";
+      const birth = new Date(`${birthDate}T00:00:00Z`);
+      if (!Number.isFinite(birth.getTime()) || birth.toISOString().slice(0, 10) !== birthDate || birthDate > new Date().toISOString().slice(0, 10)) return "أدخل تاريخ ميلاد صحيحًا كما في الجواز";
+      if (!passportDocumentId) return "صورة جواز السفر مطلوبة";
+      for (const [index, extra] of extras.entries()) {
+        if (extra.fullName.trim().length < 2 || !extra.passportNo.trim() || !extra.birthDate) return `أكمل بيانات المسافر ${index + 2}`;
+        if (!extra.documentId) return `ارفع صورة جواز المسافر ${index + 2}`;
+      }
     }
-    if (!totalConfirmed) return "أكّد الإجمالي النهائي وعملته قبل الإرسال";
+    if (key === "route") {
+      if (!entryMode) return "اختر طريقة الدخول إلى مصر";
+      if (fixedEntryMode === "AIR" && (!departureCity.trim() || !arrivalAirport.trim())) return "أدخل جهة القدوم ومطار الوصول";
+      if (fixedEntryMode === "BORDER" && !entryPort.trim()) return "أدخل منفذ الدخول";
+      if (withTicket && fixedEntryMode === "BORDER" && !busCity.trim()) return "أدخل مدينة المغادرة";
+      if (withTicket && !travelDate) return "حدّد تاريخ السفر للموافقة مع التذكرة";
+    }
+    if (key === "contact" && phone.trim().length < 6) return "رقم الهاتف مطلوب";
+    if (key === "review" && !totalConfirmed) return "أكّد الإجمالي النهائي وعملته قبل الإرسال";
     return null;
+  }
+  const validationError = () => STEPS.reduce<string | null>((found, item) => found ?? problemIn(item.key), null);
+  const at = STEPS.findIndex((item) => item.key === step);
+  function goTo(key: string) {
+    setProblem("");
+    setError("");
+    setStep(key);
+  }
+  function next() {
+    const found = problemIn(step);
+    setProblem(found ?? "");
+    if (found) return;
+    setVisited((done) => new Set([...done, step]));
+    goTo(STEPS[at + 1].key);
   }
 
   const pendingStep = validationError();
@@ -486,7 +514,7 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
       setPaymentAccess(access);
       setResultId(id);
       try {
-        window.localStorage.removeItem(LOCAL_KEY);
+        clearTypedDraft(DRAFT_KEY);
         window.localStorage.removeItem(tokenKey);
       } catch {
         // Submission already succeeded.
@@ -546,18 +574,17 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
   }
 
   return (
-    <div className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8">
-      <div className="mb-7">
-        <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary dark:text-secondary">
-          <FileCheck2 className="size-4" /> طلب الموافقة الأساسية
-        </div>
-        <h2 className="mt-3 text-2xl font-extrabold text-foreground">ابدأ طلبك الآن</h2>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">لا تحتاج إلى حجز أو تاريخ سفر الآن. يمكنك تقديم الموافقة أولًا وتحديد رحلتك لاحقًا.</p>
-        {terms ? <p className="mt-2 text-sm font-semibold text-foreground" data-testid="egypt-terms-validity">صلاحية الموافقة {terms.validityMonths === 1 ? "شهر واحد" : `${terms.validityMonths} أشهر`} من تاريخ إصدارها{terms.promotion ? ` — ${terms.promotion}` : ""}.</p> : null}
-      </div>
-
-      <fieldset className="mb-6" data-testid="egypt-ticket-option">
-        <legend className="text-sm font-bold text-foreground">ماذا تحتاج؟</legend>
+    <div className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8" data-flow-step={step} data-testid="egypt-form">
+      <div className="nx-flow">
+        <StepRail steps={STEPS} current={step} done={visited} onGo={goTo} disabled={submitting} />
+        <div className="grid min-w-0 gap-5">
+          <StepHead steps={STEPS} current={step} focusKey={step}
+            sub={step === "travelers" && extras.length ? `${arabicNumber(extras.length + 1)} مسافرين` : undefined}
+            hint={{ choice: "يمكنك طلب الموافقة الآن وتحديد رحلتك لاحقًا.", travelers: "اكتب البيانات كما تظهر في الجواز تمامًا.", review: "راجع كل شيء، ثم أرسل." }[step]} />
+            {step === "choice" ? <SignInHint /> : null}
+            <div hidden={step !== "choice"} data-step="choice" className={step === "choice" ? "nx-step-in grid gap-5" : undefined}>
+      <fieldset  data-testid="egypt-ticket-option">
+        <legend className="text-base font-bold text-foreground">ماذا تحتاج؟</legend>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           {([[false, "موافقة أمنية فقط", "بدون تاريخ سفر الآن"], [true, `موافقة أمنية + ${ticketName}`, "تسعّر الوكالة التذكرة وترسل لك السعر"]] as const).map(([value, title, hint]) => (
             <label key={title} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-sm ${withTicket === value ? "border-primary bg-primary/5" : "border-border"}`}>
@@ -568,59 +595,29 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
         </div>
       </fieldset>
 
+        {terms ? <p className="mt-2 text-sm font-semibold text-foreground" data-testid="egypt-terms-validity">صلاحية الموافقة {terms.validityMonths === 1 ? "شهر واحد" : `${terms.validityMonths} أشهر`} من تاريخ إصدارها{terms.promotion ? ` — ${terms.promotion}` : ""}.</p> : null}
+      <div className="rounded-2xl border border-accent/30 bg-accent/5 p-4 text-sm">
+        <p className="font-bold text-foreground">مهم بخصوص التعميم</p>
+        <p className="mt-1 leading-relaxed text-muted-foreground">التعميم ليس شرطًا لتقديم الموافقة الآن. عندما تحدد موعد السفر سنطلب الحجز وتاريخ الدخول، ويجب تجهيز التعميم قبل الرحلة بمدة لا تقل عن {terms?.circularLeadHours ?? 72} ساعة.</p>
+      </div>
+
+            </div>
+            <div hidden={step !== "travelers"} data-step="travelers" className={step === "travelers" ? "nx-step-in grid gap-5" : undefined}>
       <div className="grid gap-5 sm:grid-cols-2">
         <label className="flex flex-col gap-2">
-          <span className="flex items-center gap-2 text-sm font-bold text-foreground"><UserRound className="size-4" /> الاسم الكامل *</span>
+          <span className="flex items-center gap-2 text-base font-bold text-foreground"><UserRound className="size-4" /> الاسم الكامل *</span>
           <input value={name} onChange={(event) => setName(event.target.value)} className={inputClass} placeholder="الاسم كما في الجواز" autoComplete="name" />
         </label>
         <label className="flex flex-col gap-2">
-          <span className="flex items-center gap-2 text-sm font-bold text-foreground"><Phone className="size-4" /> رقم الهاتف *</span>
-          <input value={phone} onChange={(event) => setPhone(event.target.value)} className={`${inputClass} text-start`} placeholder="+249..." dir="ltr" type="tel" autoComplete="tel" />
-        </label>
-        <label className="flex flex-col gap-2">
-          <span className="text-sm font-bold text-foreground">رقم الجواز *</span>
+          <span className="text-base font-bold text-foreground">رقم الجواز *</span>
           <input value={passportNo} onChange={(event) => setPassportNo(event.target.value.toUpperCase())} className={inputClass} placeholder="رقم الجواز" dir="ltr" autoCapitalize="characters" />
         </label>
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-bold text-foreground">تاريخ الميلاد *</span>
+          <span className="text-base font-bold text-foreground">تاريخ الميلاد *</span>
           <input value={birthDate} onChange={(event) => setBirthDate(event.target.value)} className={inputClass} type="date" max={new Date().toISOString().slice(0, 10)} />
         </label>
-        <label className="flex flex-col gap-2 sm:col-span-2">
-          <span className="flex items-center gap-2 text-sm font-bold text-foreground"><Mail className="size-4" /> البريد الإلكتروني <span className="font-normal text-muted-foreground">(اختياري)</span></span>
-          <input value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} placeholder="name@example.com" type="email" autoComplete="email" />
-        </label>
-        {fixedEntryMode === "AIR" ? (
-          <>
-            <label className="flex flex-col gap-2">
-              <span className="text-sm font-bold text-foreground">جهة القدوم *</span>
-              <input value={departureCity} onChange={(event) => setDepartureCity(event.target.value)} className={inputClass} maxLength={80} data-testid="egypt-departure-city" />
-            </label>
-            <label className="flex flex-col gap-2">
-              <span className="text-sm font-bold text-foreground">مطار الوصول *</span>
-              <input value={arrivalAirport} onChange={(event) => setArrivalAirport(event.target.value)} className={inputClass} maxLength={80} data-testid="egypt-arrival-airport" />
-            </label>
-          </>
-        ) : (
-          <label className="flex flex-col gap-2 sm:col-span-2">
-            <span className="text-sm font-bold text-foreground">منفذ الدخول *</span>
-            <input value={entryPort} onChange={(event) => setEntryPort(event.target.value)} className={inputClass} maxLength={80} placeholder="اسم المنفذ البري" data-testid="egypt-entry-port" />
-          </label>
-        )}
-        {withTicket && fixedEntryMode === "BORDER" ? (
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-bold text-foreground">مدينة المغادرة *</span>
-            <input value={busCity} onChange={(event) => setBusCity(event.target.value)} className={inputClass} maxLength={80} data-testid="egypt-bus-city" />
-          </label>
-        ) : null}
-        {withTicket ? (
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-bold text-foreground">تاريخ السفر *</span>
-            <input value={travelDate} onChange={(event) => setTravelDate(event.target.value)} className={inputClass} type="date" min={new Date().toISOString().slice(0, 10)} data-testid="egypt-travel-date" />
-          </label>
-        ) : null}
       </div>
-
-      <div className="mt-7 rounded-3xl border border-border bg-card p-6 shadow-sm sm:p-8">
+      <div className="rounded-3xl border border-border bg-card p-4 sm:p-5">
         <div className="mb-5">
           <div className="inline-flex items-center gap-2 rounded-full bg-secondary/10 px-3 py-1 text-xs font-bold text-secondary dark:text-secondary">
             <FileCheck2 className="size-4" /> صورة جواز السفر
@@ -670,7 +667,7 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
                 <UploadCloud className="size-6 text-primary" />
               )}
             </div>
-            <span className="mt-4 text-sm font-bold text-foreground">
+            <span className="mt-4 text-base font-bold text-foreground">
               {uploading ? "جاري رفع الجواز…" : "اختر صورة الجواز"}
             </span>
             <span className="mt-2 text-xs text-muted-foreground">
@@ -697,18 +694,18 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
         ) : null}
       </div>
 
-      <section className="mt-7 rounded-3xl border border-border p-5" data-testid="egypt-extra-travelers">
+      <section className="rounded-3xl border border-border p-5" data-testid="egypt-extra-travelers">
         <h3 className="font-extrabold text-foreground">مسافرون آخرون في الطلب نفسه</h3>
         <p className="mt-1 text-xs text-muted-foreground">تصدر موافقة واحدة تشمل كل مسافري الطلب.</p>
         {extras.map((extra, index) => {
           const edit = (value: Partial<ExtraTraveler>) => setExtras(extras.map((row, i) => (i === index ? { ...row, ...value } : row)));
           return (
             <fieldset key={index} className="mt-4 grid gap-3 rounded-2xl border border-border p-4 sm:grid-cols-2" data-testid="egypt-extra-traveler">
-              <legend className="px-2 text-sm font-bold">المسافر {index + 2}</legend>
-              <label className="text-sm font-bold">الاسم كما في الجواز *<input value={extra.fullName} onChange={(e) => edit({ fullName: e.target.value })} className={`${inputClass} mt-1`} /></label>
-              <label className="text-sm font-bold">رقم الجواز *<input value={extra.passportNo} dir="ltr" onChange={(e) => edit({ passportNo: e.target.value.toUpperCase() })} className={`${inputClass} mt-1`} /></label>
-              <label className="text-sm font-bold">تاريخ الميلاد *<input type="date" max={new Date().toISOString().slice(0, 10)} value={extra.birthDate} onChange={(e) => edit({ birthDate: e.target.value })} className={`${inputClass} mt-1`} /></label>
-              <label className="text-sm font-bold">صورة الجواز *<input type="file" accept={passportRequirement?.allowedMimeTypes?.join(",") || FALLBACK_ACCEPT} disabled={extra.uploading} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadExtraPassport(index, file); }} className={`${inputClass} mt-1 py-2`} />
+              <legend className="px-2 text-base font-bold">المسافر {index + 2}</legend>
+              <label className="text-base font-bold">الاسم كما في الجواز *<input value={extra.fullName} onChange={(e) => edit({ fullName: e.target.value })} className={`${inputClass} mt-1`} /></label>
+              <label className="text-base font-bold">رقم الجواز *<input value={extra.passportNo} dir="ltr" onChange={(e) => edit({ passportNo: e.target.value.toUpperCase() })} className={`${inputClass} mt-1`} /></label>
+              <label className="text-base font-bold">تاريخ الميلاد *<input type="date" max={new Date().toISOString().slice(0, 10)} value={extra.birthDate} onChange={(e) => edit({ birthDate: e.target.value })} className={`${inputClass} mt-1`} /></label>
+              <label className="text-base font-bold">صورة الجواز *<input type="file" accept={passportRequirement?.allowedMimeTypes?.join(",") || FALLBACK_ACCEPT} disabled={extra.uploading} onChange={(e) => { const file = e.target.files?.[0]; if (file) void uploadExtraPassport(index, file); }} className={`${inputClass} mt-1 py-2`} />
                 <span className={`mt-1 block text-xs font-normal ${extra.error ? "text-destructive" : "text-muted-foreground"}`} role="status">{extra.uploading ? "جاري الرفع…" : extra.error || (extra.documentId ? `تم رفع ${extra.fileName}` : "")}</span>
               </label>
             </fieldset>
@@ -720,14 +717,56 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
         </div>
       </section>
 
-      <div className="mt-7 rounded-2xl border border-accent/30 bg-accent/5 p-4 text-sm">
-        <p className="font-bold text-foreground">مهم بخصوص التعميم</p>
-        <p className="mt-1 leading-relaxed text-muted-foreground">التعميم ليس شرطًا لتقديم الموافقة الآن. عندما تحدد موعد السفر سنطلب الحجز وتاريخ الدخول، ويجب تجهيز التعميم قبل الرحلة بمدة لا تقل عن {terms?.circularLeadHours ?? 72} ساعة.</p>
+            </div>
+            <div hidden={step !== "route"} data-step="route" className={step === "route" ? "nx-step-in grid gap-5" : undefined}>
+      <div className="grid gap-5 sm:grid-cols-2">
+        {fixedEntryMode === "AIR" ? (
+          <>
+            <label className="flex flex-col gap-2">
+              <span className="text-base font-bold text-foreground">جهة القدوم *</span>
+              <input value={departureCity} onChange={(event) => setDepartureCity(event.target.value)} className={inputClass} maxLength={80} data-testid="egypt-departure-city" />
+            </label>
+            <label className="flex flex-col gap-2">
+              <span className="text-base font-bold text-foreground">مطار الوصول *</span>
+              <input value={arrivalAirport} onChange={(event) => setArrivalAirport(event.target.value)} className={inputClass} maxLength={80} data-testid="egypt-arrival-airport" />
+            </label>
+          </>
+        ) : (
+          <label className="flex flex-col gap-2 sm:col-span-2">
+            <span className="text-base font-bold text-foreground">منفذ الدخول *</span>
+            <input value={entryPort} onChange={(event) => setEntryPort(event.target.value)} className={inputClass} maxLength={80} placeholder="اسم المنفذ البري" data-testid="egypt-entry-port" />
+          </label>
+        )}
+        {withTicket && fixedEntryMode === "BORDER" ? (
+          <label className="flex flex-col gap-2">
+            <span className="text-base font-bold text-foreground">مدينة المغادرة *</span>
+            <input value={busCity} onChange={(event) => setBusCity(event.target.value)} className={inputClass} maxLength={80} data-testid="egypt-bus-city" />
+          </label>
+        ) : null}
+        {withTicket ? (
+          <label className="flex flex-col gap-2">
+            <span className="text-base font-bold text-foreground">تاريخ السفر *</span>
+            <input value={travelDate} onChange={(event) => setTravelDate(event.target.value)} className={inputClass} type="date" min={new Date().toISOString().slice(0, 10)} data-testid="egypt-travel-date" />
+          </label>
+        ) : null}
       </div>
-
-      <div className="mt-7 rounded-2xl border border-border p-4 text-sm" data-testid="egypt-review">
+            </div>
+            <div hidden={step !== "contact"} data-step="contact" className={step === "contact" ? "nx-step-in grid gap-5" : undefined}>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <label className="flex flex-col gap-2">
+          <span className="flex items-center gap-2 text-base font-bold text-foreground"><Phone className="size-4" /> رقم الهاتف *</span>
+          <input value={phone} onChange={(event) => setPhone(event.target.value)} className={`${inputClass} text-start`} placeholder="+249..." dir="ltr" type="tel" autoComplete="tel" />
+        </label>
+        <label className="flex flex-col gap-2 sm:col-span-2">
+          <span className="flex items-center gap-2 text-base font-bold text-foreground"><Mail className="size-4" /> البريد الإلكتروني <span className="font-normal text-muted-foreground">(اختياري)</span></span>
+          <input value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} placeholder="name@example.com" type="email" autoComplete="email" />
+        </label>
+      </div>
+            </div>
+            <div hidden={step !== "review"} data-step="review" className={step === "review" ? "nx-step-in grid gap-5" : undefined}>
+      <div className="rounded-2xl border border-border p-4 text-sm" data-testid="egypt-review">
         <p className="font-bold text-foreground">راجع بياناتك قبل الإرسال</p>
-        <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+        <dl className="mt-3 grid gap-2 ">
           <div className="flex justify-between gap-3"><dt className="text-muted-foreground">نوع الموافقة</dt><dd className="font-semibold text-foreground">{entryMode === "AIR" ? "جوي — مطار القاهرة" : entryMode === "BORDER" ? "بري — المعبر" : "—"}</dd></div>
           {fixedEntryMode === "AIR" ? (
             <div className="flex justify-between gap-3"><dt className="text-muted-foreground">خط السير</dt><dd className="font-semibold text-foreground" data-testid="egypt-review-route">{departureCity || "—"} ← {arrivalAirport || "—"}</dd></div>
@@ -739,13 +778,14 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
           <div className="flex justify-between gap-3"><dt className="text-muted-foreground">رقم الجواز</dt><dd className="font-semibold text-foreground" dir="ltr">{passportNo || "—"}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-muted-foreground">تاريخ الميلاد</dt><dd className="font-semibold text-foreground" dir="ltr">{birthDate || "—"}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-muted-foreground">صورة الجواز</dt><dd className="font-semibold text-foreground">{passportDocumentId ? "مرفقة" : "لم تُرفق بعد"}</dd></div>
+          {extras.map((extra, index) => <div key={index} className="flex justify-between gap-3"><dt className="text-muted-foreground">المسافر {index + 2}</dt><dd className="font-semibold text-foreground">{extra.fullName || "—"}</dd></div>)}
         </dl>
-        <p className="mt-2 text-xs text-muted-foreground">يمكنك تعديل أي حقل أعلاه قبل الإرسال.</p>
+        <div className="mt-3 flex flex-wrap gap-2">{[["choice", "الاختيار"], ["travelers", "المسافرون"], ["route", "الرحلة"], ["contact", "التواصل"]].map(([key, title]) => <button key={key} type="button" className="min-h-12 rounded-xl border border-border px-4 font-bold text-primary dark:text-secondary" onClick={() => goTo(key)}>تعديل {title}</button>)}</div>
       </div>
 
-      <div className="mt-7 rounded-2xl border border-accent/40 bg-accent/5 p-4" data-testid="egypt-total">
+      <div className="rounded-2xl border border-accent/40 bg-accent/5 p-4" data-testid="egypt-total">
         <div className="flex items-center justify-between gap-3">
-          <span className="text-sm font-bold text-foreground">الإجمالي النهائي</span>
+          <span className="text-base font-bold text-foreground">الإجمالي النهائي</span>
           <span className="text-lg font-black text-foreground" dir="ltr" data-testid="egypt-total-amount">{total.amount.toLocaleString("en-US")} {total.currency}</span>
         </div>
         <p className="mt-1 text-xs text-muted-foreground">
@@ -759,18 +799,17 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
         </label>
       </div>
 
-      {error ? <div className="mt-5 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm font-semibold text-destructive">{error}</div> : null}
-
-      <div className="mt-7 flex flex-col-reverse items-stretch justify-between gap-3 sm:flex-row sm:items-center">
-        <span className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {/* What still stands between the customer and «إرسال» (same check the submit runs). */}
-          {pendingStep && !submitting ? <span className="font-semibold text-foreground" data-testid="egypt-submit-hint" aria-live="polite">قبل الإرسال: {pendingStep}</span> : null}
-          <span>{saving ? "جارٍ حفظ تقدمك تلقائيًا…" : hasProgress ? "يتم حفظ تقدمك تلقائيًا." : ""}</span>
-        </span>
-        <Button type="button" variant="gold" size="lg" onClick={() => void submit()} disabled={submitting || uploading || extras.some((row) => row.uploading) || !totalConfirmed}>
-          {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
-          إرسال طلب الموافقة
-        </Button>
+            </div>
+          {error ? <div role="alert" className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm font-semibold text-destructive">{error}</div> : null}
+          <StepActions onBack={at > 0 ? () => goTo(STEPS[at - 1].key) : undefined} problems={problem ? [problem] : []} busy={submitting}
+            onNext={step === "review" ? () => void submit() : next}
+            disabled={uploading || extras.some((row) => row.uploading) || (step === "review" && !totalConfirmed)}
+            nextLabel={step === "review" ? "إرسال طلب الموافقة" : <>التالي<span className="hidden font-semibold sm:inline">: {STEPS[at + 1]?.title}</span></>}
+            note={saving ? "جارٍ حفظ تقدمك تلقائيًا…" : hasProgress ? "يتم حفظ تقدمك تلقائيًا." : ""}>
+            {/* What still stands between the customer and «إرسال» (same check the submit runs). */}
+            {step === "review" && pendingStep && !submitting ? <p className="text-sm font-semibold" data-testid="egypt-submit-hint" aria-live="polite">قبل الإرسال: {pendingStep}</p> : null}
+          </StepActions>
+        </div>
       </div>
     </div>
   );

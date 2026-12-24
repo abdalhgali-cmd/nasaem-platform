@@ -1,5 +1,6 @@
 import path from "node:path";
 import { test, expect } from "@playwright/test";
+import { webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Saudi family visit from the website to the biometric appointment (owner
@@ -30,22 +31,34 @@ test("family visit: price by age, supporting documents, appointment proposed by 
     const center = form.getByLabel("مركز البصمة المفضل *");
     if (await center.count()) await center.selectOption({ index: 1 });
     else await form.getByRole("group", { name: /مركز البصمة/ }).getByRole("radio").first().check();
-    await form.getByRole("button", { name: "إضافة مسافر" }).click();
-    const people = form.getByTestId("application-traveler");
+    await webCount(customer, 2);
+    await webNext(customer);
+    const card = form.getByTestId("application-traveler");
     for (const [index, person] of [{ name: "TEST الزوجة", birth: "1990-05-01", relation: "WIFE" }, { name: "TEST الابن", birth: "2015-05-01", relation: "SON_DAUGHTER" }].entries()) {
-      const card = people.nth(index);
+      await expect(card).toHaveAttribute("data-traveler", String(index));
       await card.getByLabel("الاسم كما في الجواز *").fill(person.name);
       await card.getByLabel("رقم الجواز *").fill(`SYNV${index}${phone.slice(-4)}`);
       await card.getByLabel("تاريخ الميلاد *").fill(person.birth);
       await card.getByLabel("صلة الزائر بصاحب الدعوة *").selectOption(person.relation);
       await card.getByRole("radio", { name: "لا" }).check();
+      if (index === 1) await card.getByRole("radio", { name: "الأم" }).check();
+      // The list of documents follows the relation and the age.
+      const checked = customer.waitForResponse((r) => r.url().endsWith("/check") && r.ok(), { timeout: 5_000 }).catch(() => null);
+      await checked;
+      const slots = card.locator("[data-slot] input");
+      await expect(slots.first()).toBeAttached({ timeout: 15_000 });
+      for (let i = 0; i < (await slots.count()); i += 1) await slots.nth(i).setInputFiles(image);
+      await webNext(customer);
     }
-    await people.nth(1).getByRole("radio", { name: "الأم" }).check();
+    if ((await form.getAttribute("data-flow-step")) === "documents") {
+      const slots = form.locator("[data-slot] input");
+      for (let i = 0; i < (await slots.count()); i += 1) await slots.nth(i).setInputFiles(image);
+      await webNext(customer);
+    }
     await form.getByLabel("اسمك *").fill("TEST عميل الزيارة");
     await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+${phone}`);
+    await webNextUntil(customer, "review");
     await expect(form.getByTestId("application-total")).toHaveText("800 SAR", { timeout: 15_000 });
-    const slots = form.locator("[data-slot] input");
-    for (let i = 0; i < (await slots.count()); i += 1) await slots.nth(i).setInputFiles(image);
     await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
     await form.getByTestId("application-summary").screenshot({ path: `${shots}/family-summary.png` });
     expect(await customer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();

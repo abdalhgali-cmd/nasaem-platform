@@ -4,6 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SignInHint } from "@/components/sections/account-entry";
+import { StepActions, StepHead, StepRail } from "@/components/ui/step-rail";
+import { arabicNumber } from "@/lib/step-rail";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
 import { customerAuthHeaders } from "@/lib/customer-api";
@@ -31,10 +34,11 @@ type Check = {
 };
 type Values = Record<string, string>;
 type Contact = { name: string; phone: string; email: string };
-type Draft = { caseValues: Values; travelers: Traveler[]; contact: Contact };
+type Draft = { caseValues: Values; travelers: Traveler[]; contact: Contact; step?: string };
+type StepKey = "choice" | "travelers" | "documents" | "contact" | "review";
 type Traveler = { fullName: string; passportNo: string; birthDate: string; nationality: string; own: boolean; values: Values };
 
-const input = "mt-1 h-12 w-full rounded-xl border border-border bg-background px-4 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/10";
+const input = "mt-2 h-13 w-full rounded-xl border-[1.5px] border-[#b9c7d6] dark:border-border bg-background px-4 text-base outline-none transition focus:border-primary focus:ring-3 focus:ring-primary/20";
 const emptyTraveler = (): Traveler => ({ fullName: "", passportNo: "", birthDate: "", nationality: "", own: false, values: {} });
 const todayText = () => new Date().toISOString().slice(0, 10);
 const amount = (value: string, currency: string) => `${Number(value).toLocaleString("en-US")} ${currency}`;
@@ -58,8 +62,8 @@ function FieldInput({ field, value, onChange, id }: { field: FormField; value: s
         <legend className="text-sm font-bold">{label}</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {options.map((option) => (
-            <label key={option.value} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm ${value === option.value ? "border-primary bg-primary/5" : "border-border"}`}>
-              <input type="radio" name={id} className="mt-1 size-4 accent-primary" checked={value === option.value} onChange={() => onChange(option.value)} />{option.label}
+            <label key={option.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-4 py-3 text-base font-semibold ${value === option.value ? "border-primary bg-primary/5" : "border-[#b9c7d6] dark:border-border"}`}>
+              <input type="radio" name={id} className="size-5 shrink-0 accent-primary" checked={value === option.value} onChange={() => onChange(option.value)} />{option.label}
             </label>
           ))}
         </div>
@@ -116,6 +120,10 @@ function PassportReader({ itemId, index, onRead }: { itemId: string; index: numb
   );
 }
 
+const STEP_TITLES: Record<StepKey, string> = { choice: "تفاصيل الطلب", travelers: "بيانات المسافرين", documents: "مستندات الطلب", contact: "كيف نتواصل معك؟", review: "المراجعة والإرسال" };
+const CHOICE_TITLES: Record<string, string> = { COUNTRY_VISA: "نوع الطلب وعدد المسافرين", FAMILY_VISIT: "الدعوة وعدد الزوار", FERRY: "الرحلة وعدد المسافرين" };
+const blank = (value?: string) => !String(value ?? "").trim();
+
 export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTypeId: string | null; serviceId: string | null; serviceName: string }) {
   const itemId = visaTypeId || serviceId || "";
   const surface = `application:${itemId}`;
@@ -137,7 +145,11 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const [finished, setFinished] = React.useState<"RECEIPT_SENT" | "LATER" | null>(null);
   // One key for this form: a retry after a lost response never duplicates.
   const submissionKey = React.useRef("");
-  const summaryRef = React.useRef<HTMLDivElement>(null);
+  const [step, setStep] = React.useState<StepKey>("choice");
+  const [person, setPerson] = React.useState(0);
+  const [visited, setVisited] = React.useState<ReadonlySet<string>>(new Set());
+  const [moving, setMoving] = React.useState(false);
+  const checkedBody = React.useRef("");
 
   React.useEffect(() => {
     const pending = readPendingPayment(surface);
@@ -153,6 +165,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       setCaseValues(draft.caseValues ?? {});
       setTravelers(draft.travelers);
       setContact(draft.contact ?? { name: "", phone: "", email: "" });
+      if (draft.step) setStep(draft.step as StepKey);
       setRestored(true);
       /* eslint-enable react-hooks/set-state-in-effect */
     }
@@ -162,9 +175,9 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     // The first run sees the form as it was before the draft came back.
     if (!draftLoaded.current) { draftLoaded.current = true; return; }
     if (result) return;
-    const timer = window.setTimeout(() => saveTypedDraft(surface, { caseValues, travelers, contact }), 300);
+    const timer = window.setTimeout(() => saveTypedDraft(surface, { caseValues, travelers, contact, step }, { name: serviceName, href: window.location.pathname + window.location.search, stepTitle: STEP_TITLES[step] }), 300);
     return () => window.clearTimeout(timer);
-  }, [surface, result, caseValues, travelers, contact]);
+  }, [surface, serviceName, result, caseValues, travelers, contact, step]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -196,7 +209,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
       try {
         const res = await fetch(`${API_URL}/application-forms/${encodeURIComponent(itemId)}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: checkBody, signal: controller.signal });
         const payload = await res.json().catch(() => null);
-        if (res.ok && payload?.data) setCheck(payload.data);
+        if (res.ok && payload?.data) { checkedBody.current = checkBody; setCheck(payload.data); }
       } catch {
         // The submission is checked again; a failed live check never blocks typing.
       } finally {
@@ -231,8 +244,89 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const who = (index: number) => `المسافر ${index + 1}${travelers[index]?.fullName.trim() ? ` (${travelers[index].fullName.trim()})` : ""}`;
   const setTraveler = (index: number, patch: Partial<Traveler>) => setTravelers((list) => list.map((t, i) => (i === index ? { ...t, ...patch } : t)));
 
+  const caseFields = form.fields.filter((f) => f.scope !== "TRAVELER" && f.type !== "HIDDEN" && shown(f, caseValues));
+  const caseSlots = slots.filter((s) => s.travelerIndex === null);
+  const steps = [
+    ...(caseFields.length || form.maxTravelers > 1 ? [{ key: "choice", title: (caseFields.length && CHOICE_TITLES[form.kind]) || (caseFields.length ? STEP_TITLES.choice : "كم عدد المسافرين؟") }] : []),
+    { key: "travelers", title: travelers.length > 1 ? STEP_TITLES.travelers : "بيانات المسافر" },
+    ...(caseSlots.length ? [{ key: "documents", title: STEP_TITLES.documents }] : []),
+    { key: "contact", title: STEP_TITLES.contact },
+    { key: "review", title: STEP_TITLES.review },
+  ] as { key: StepKey; title: string }[];
+  const current = steps.some((s) => s.key === step) ? step : steps[0].key;
+  const at = steps.findIndex((s) => s.key === current);
+  const who1 = Math.min(person, travelers.length - 1);
+  const shownFields = (index: number) => travelerFields.filter((f) => shown(f, { ...caseValues, ...travelers[index].values }) && (index === 0 || !f.shared || travelers[index].own));
+
+  function goTo(key: string, index = 0) {
+    setProblems([]);
+    setStep(key as StepKey);
+    setPerson(index);
+  }
+  function back() {
+    if (current === "travelers" && who1 > 0) return goTo("travelers", who1 - 1);
+    if (at > 0) goTo(steps[at - 1].key, steps[at - 1].key === "travelers" ? travelers.length - 1 : 0);
+  }
+
+  /** The server's answer to exactly what is on screen now. */
+  async function freshCheck(): Promise<Check | null> {
+    if (check && checkedBody.current === checkBody) return check;
+    try {
+      const res = await fetch(`${API_URL}/application-forms/${encodeURIComponent(itemId)}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: checkBody });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.data) return null;
+      checkedBody.current = checkBody;
+      setCheck(payload.data);
+      return payload.data;
+    } catch {
+      return null; // offline: what is plainly filled in may go on; it is all checked again before sending
+    }
+  }
+  const missingFile = (slot: Slot) => `${slot.travelerIndex === null ? "" : `${who(slot.travelerIndex)} — `}${requirementOf.get(slot.requirementId)?.name}: ارفع الملف.`;
+  const contactProblems = () => [...(contact.name.trim().length < 2 ? ["اكتب اسمك."] : []), ...(contact.phone.replace(/\D/g, "").length < 8 ? ["اكتب رقم هاتف صحيحًا."] : [])];
+
+  async function next() {
+    if (moving) return;
+    setMoving(true);
+    try {
+      let found: string[] = [];
+      if (current === "choice") found = caseFields.filter((f) => f.required && blank(caseValues[f.key])).map((f) => `${f.label}: مطلوب.`);
+      if (current === "contact") found = contactProblems();
+      if (current === "travelers") {
+        const traveler = travelers[who1];
+        const basics: [boolean, string, string][] = [[true, traveler.fullName, "الاسم"], [form!.basics.passportNo, traveler.passportNo, "رقم الجواز"], [form!.basics.birthDate, traveler.birthDate, "تاريخ الميلاد"], [Boolean(form!.basics.nationality), traveler.nationality, "الجنسية"]];
+        found = [...basics.filter(([asked, value]) => asked && blank(value)).map(([, , label]) => `${label}: مطلوب.`), ...shownFields(who1).filter((f) => f.required && blank(traveler.values[f.key])).map((f) => `${f.label}: مطلوب.`)];
+      }
+      if (!found.length && (current === "choice" || current === "travelers")) {
+        const answer = await freshCheck();
+        const caseKeys = new Set(form!.fields.filter((f) => f.scope !== "TRAVELER" && f.type !== "HIDDEN").map((f) => f.key));
+        const last = who1 === travelers.length - 1;
+        found = (answer?.errors ?? []).filter((e) => (current === "choice" ? e.travelerIndex === null && caseKeys.has(e.key)
+          : e.travelerIndex === who1 || (e.travelerIndex === null && last && ["fullName", "nationality", "passportNo", "birthDate", "travelers"].includes(e.key)))).map((e) => e.message);
+        if (!found.length && current === "travelers" && form!.documentsRequired) found = (answer?.documents ?? []).filter((s) => s.required && s.travelerIndex === who1 && !files[slotKey(s)]).map(missingFile);
+      }
+      if (current === "documents" && form!.documentsRequired) found = caseSlots.filter((s) => s.required && !files[slotKey(s)]).map(missingFile);
+      if (found.length) return setProblems(found);
+      if (current === "travelers" && who1 < travelers.length - 1) return goTo("travelers", who1 + 1);
+      setVisited((done) => new Set([...done, current]));
+      goTo(steps[at + 1].key);
+    } finally {
+      setMoving(false);
+    }
+  }
+  function setCount(count: number) {
+    if (count < 1 || count > form!.maxTravelers) return;
+    if (count > travelers.length) return setTravelers((list) => [...list, emptyTraveler()]);
+    const last = travelers[travelers.length - 1];
+    const has = last.fullName.trim() || last.passportNo || Object.keys(files).some((key) => key.endsWith(`::${travelers.length - 1}`));
+    if (!has || window.confirm(`إزالة ${who(travelers.length - 1)} وبياناته من الطلب؟`)) removeTraveler(travelers.length - 1);
+  }
+
   function startOver() {
     clearTypedDraft(surface);
+    setStep("choice");
+    setPerson(0);
+    setVisited(new Set());
     setCaseValues({});
     setTravelers([emptyTraveler()]);
     setContact({ name: "", phone: "", email: "" });
@@ -279,17 +373,17 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (busy) return;
+    if (current !== "review") return void next();
     const missing = [
       ...(check?.errors ?? []).map((e) => e.message),
-      ...(form!.documentsRequired ? slots.filter((s) => s.required && !files[slotKey(s)]).map((s) => `${s.travelerIndex === null ? "" : `${who(s.travelerIndex)} — `}${requirementOf.get(s.requirementId)?.name}: ارفع الملف.`) : []),
-      ...(contact.name.trim().length < 2 ? ["اكتب اسمك."] : []),
-      ...(contact.phone.replace(/\D/g, "").length < 8 ? ["اكتب رقم هاتف صحيحًا."] : []),
+      ...(form!.documentsRequired ? slots.filter((s) => s.required && !files[slotKey(s)]).map(missingFile) : []),
+      ...contactProblems(),
       ...(price && confirmed !== priceKey ? ["أكّد الإجمالي قبل الإرسال."] : []),
       ...(check?.priceUnavailable ? ["تعذّر تحديث السعر الآن. أعد المحاولة بعد قليل."] : []),
       ...(!check || checking ? ["انتظر لحظة حتى يكتمل التحقق من البيانات."] : []),
     ];
     setProblems(missing);
-    if (missing.length) return summaryRef.current?.scrollIntoView({ block: "center" });
+    if (missing.length) return;
     setBusy(true);
     try {
       // The same application after a reload keeps its key too.
@@ -347,62 +441,102 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     );
   };
 
-  const caseSlots = slots.filter((s) => s.travelerIndex === null);
+  const index = who1;
+  const traveler = travelers[index];
+  const visible = shownFields(index);
+  const many = travelers.length > 1;
+  const shownValue = (field: FormField, value: string) => (field.type === "YES_NO" ? ({ true: "نعم", false: "لا" } as Values)[value] : field.options?.find((o) => o.value === value)?.label) || value || "—";
+  const block = (key: StepKey, title: string, rows: [string, string][]) => (
+    <section className="rounded-2xl border border-border p-4" data-review={key}>
+      <div className="flex items-center justify-between gap-2"><h3 className="font-extrabold text-navy">{title}</h3><button type="button" className="min-h-12 rounded-lg px-3 font-bold text-primary underline-offset-4 hover:underline dark:text-secondary" onClick={() => goTo(key)}>تعديل<span className="sr-only"> {title}</span></button></div>
+      <dl className="grid gap-1.5">{rows.map(([term, value], n) => <div key={`${term}${n}`} className="flex justify-between gap-3"><dt className="text-muted-foreground">{term}</dt><dd className="text-end font-bold [overflow-wrap:anywhere]"><bdi>{value}</bdi></dd></div>)}</dl>
+    </section>
+  );
+  const nextTitle = current === "travelers" && index < travelers.length - 1 ? `المسافر ${arabicNumber(index + 2)}` : steps[at + 1]?.title;
   return (
-    <form onSubmit={submit} noValidate className="mx-auto grid max-w-3xl gap-6" data-testid="application-form" data-kind={form.kind}>
-      {restored ? <p className="flex flex-wrap items-center gap-2 rounded-2xl border border-border p-3 text-sm" role="status" data-testid="application-draft">استعدنا ما كتبته سابقًا. الملفات تُختار من جديد.<button type="button" className="min-h-10 font-bold text-primary underline" onClick={startOver}>ابدأ من جديد</button></p> : null}
-      {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
-
-      <section className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2">
-        {form.fields.filter((f) => f.scope !== "TRAVELER" && f.type !== "HIDDEN" && shown(f, caseValues)).map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => withValue(form.fields, v, f.key, value))} />)}
-      </section>
-
-      {travelers.map((traveler, index) => {
-        const values = { ...caseValues, ...traveler.values };
-        const visible = travelerFields.filter((f) => shown(f, values) && (index === 0 || !f.shared || traveler.own));
-        return (
-          <fieldset key={index} className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2" data-testid="application-traveler">
-            <legend className="px-2 font-extrabold">المسافر {index + 1}</legend>
+    <form onSubmit={submit} noValidate className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8" data-testid="application-form" data-kind={form.kind} data-flow-step={current}>
+      <div className="nx-flow">
+        <StepRail steps={steps} current={current} done={visited} onGo={goTo} disabled={busy} />
+        <div className="grid min-w-0 gap-5">
+          <StepHead steps={steps} current={current} focusKey={`${current}:${index}`}
+            title={current === "travelers" && many ? `بيانات المسافر ${arabicNumber(index + 1)}` : undefined} sub={current === "travelers" && many ? `المسافر ${arabicNumber(index + 1)} من ${arabicNumber(travelers.length)}` : undefined}
+            hint={current === "travelers" ? "اكتب البيانات كما تظهر في الجواز تمامًا." : current === "review" ? "راجع كل شيء، ثم أرسل. يمكنك تعديل أي جزء." : undefined} />
+          {restored ? <p className="flex flex-wrap items-center gap-2 rounded-2xl border border-border p-3 text-sm" role="status" data-testid="application-draft">استعدنا ما كتبته سابقًا. الملفات تُختار من جديد، ورقم الجواز وتاريخ الميلاد يُحفظان حتى إغلاق المتصفح فقط.<button type="button" className="min-h-12 font-bold text-primary underline dark:text-secondary" onClick={startOver}>ابدأ من جديد</button></p> : null}
+          {at === 0 && index === 0 ? <SignInHint /> : null}
+          <div key={`${current}:${index}`} className="nx-step-in grid min-w-0 gap-5">
+            {current === "choice" ? (
+              <>
+                {form.notices.length ? <ul className="grid gap-1 rounded-2xl bg-primary/5 p-4 text-sm text-muted-foreground">{form.notices.map((n) => <li key={n}>{n}</li>)}</ul> : null}
+                <div className="grid gap-5 sm:grid-cols-2">
+                  {caseFields.map((f) => <FieldInput key={f.key} id={`case-${f.key}`} field={f} value={caseValues[f.key] ?? ""} onChange={(value) => setCaseValues((v) => withValue(form.fields, v, f.key, value))} />)}
+                </div>
+                {form.maxTravelers > 1 ? <Counter label="عدد المسافرين" value={travelers.length} max={form.maxTravelers} onChange={setCount} /> : null}
+              </>
+            ) : null}
+            {current === "travelers" ? (
+              <div role="group" aria-label={`المسافر ${index + 1}`} className="grid gap-5 sm:grid-cols-2" data-testid="application-traveler" data-traveler={index}>
             {form.basics.passportNo || !form.basics.arabicFourNames ? <PassportReader itemId={itemId} index={index} onRead={(file, read) => applyPassport(index, file, read)} /> : null}
-            <label className="text-sm font-bold sm:col-span-2">{form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
-            {form.basics.passportNo ? <label className="text-sm font-bold">رقم الجواز *<input dir="ltr" value={traveler.passportNo} onChange={(e) => setTraveler(index, { passportNo: e.target.value.toUpperCase() })} className={input} /></label> : null}
-            {form.basics.birthDate ? <label className="text-sm font-bold">تاريخ الميلاد *<input type="date" max={todayText()} value={traveler.birthDate} onChange={(e) => setTraveler(index, { birthDate: e.target.value })} className={input} /></label> : null}
-            {form.basics.nationality ? <label className="text-sm font-bold">الجنسية *<input value={traveler.nationality} onChange={(e) => setTraveler(index, { nationality: e.target.value })} className={input} /></label> : null}
+            <label className="text-base font-bold sm:col-span-2">{form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
+            {form.basics.passportNo ? <label className="text-base font-bold">رقم الجواز *<input dir="ltr" value={traveler.passportNo} onChange={(e) => setTraveler(index, { passportNo: e.target.value.toUpperCase() })} className={input} /></label> : null}
+            {form.basics.birthDate ? <label className="text-base font-bold">تاريخ الميلاد *<input type="date" max={todayText()} value={traveler.birthDate} onChange={(e) => setTraveler(index, { birthDate: e.target.value })} className={input} /></label> : null}
+            {form.basics.nationality ? <label className="text-base font-bold">الجنسية *<input value={traveler.nationality} onChange={(e) => setTraveler(index, { nationality: e.target.value })} className={input} /></label> : null}
             {index > 0 && hasShared ? <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" className="size-4 accent-primary" checked={traveler.own} onChange={(e) => setTraveler(index, { own: e.target.checked })} />رحلته تختلف عن المسافر الأول</label> : null}
             {visible.map((f) => <FieldInput key={f.key} id={`t${index}-${f.key}`} field={f} value={traveler.values[f.key] ?? ""} onChange={(value) => setTraveler(index, { values: withValue(travelerFields, traveler.values, f.key, value) })} />)}
             {slots.filter((s) => s.travelerIndex === index).map(slotRow)}
-            {travelers.length > 1 ? <Button type="button" variant="ghost" size="sm" className="w-fit" onClick={() => removeTraveler(index)}><Trash2 className="size-4" />حذف المسافر {index + 1}</Button> : null}
-          </fieldset>
-        );
-      })}
-      {travelers.length < form.maxTravelers ? <Button type="button" variant="outline" className="w-fit" onClick={() => setTravelers((list) => [...list, emptyTraveler()])}><Plus className="size-4" />إضافة مسافر</Button> : null}
-
-      {caseSlots.length ? <section className="grid gap-3 rounded-3xl border border-border bg-card p-5"><h3 className="font-extrabold">مستندات الطلب</h3>{caseSlots.map(slotRow)}</section> : null}
-
-      <section className="grid gap-4 rounded-3xl border border-border bg-card p-5 sm:grid-cols-2">
-        <h3 className="font-extrabold sm:col-span-2">للتواصل معك</h3>
-        <label className="text-sm font-bold">اسمك *<input autoComplete="name" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} className={input} /></label>
-        <label className="text-sm font-bold">رقم الهاتف (واتساب) *<input type="tel" dir="ltr" autoComplete="tel" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className={input} /></label>
-        <label className="text-sm font-bold sm:col-span-2">البريد الإلكتروني <span className="font-normal text-muted-foreground">(اختياري)</span><input type="email" dir="ltr" autoComplete="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className={input} /></label>
-      </section>
-
-      <div ref={summaryRef} className="grid gap-3 rounded-3xl border border-accent/40 bg-accent/5 p-5" data-testid="application-summary">
+                {many ? <Button type="button" variant="ghost" size="sm" className="w-fit text-destructive" onClick={() => { removeTraveler(index); setPerson(Math.max(0, index - 1)); }}><Trash2 className="size-4" />حذف المسافر {index + 1}</Button> : null}
+                {index === travelers.length - 1 && travelers.length < form.maxTravelers ? <Button type="button" variant="outline" className="w-fit rounded-xl" onClick={() => setTravelers((list) => [...list, emptyTraveler()])}><Plus className="size-4" />إضافة مسافر</Button> : null}
+              </div>
+            ) : null}
+            {current === "documents" ? <div className="grid gap-3">{caseSlots.map(slotRow)}</div> : null}
+            {current === "contact" ? <div className="grid gap-5 sm:grid-cols-2">
+        <label className="text-base font-bold">اسمك *<input autoComplete="name" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} className={input} /></label>
+        <label className="text-base font-bold">رقم الهاتف (واتساب) *<input type="tel" dir="ltr" autoComplete="tel" value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value })} className={input} /></label>
+        <label className="text-base font-bold sm:col-span-2">البريد الإلكتروني <span className="font-normal text-muted-foreground">(اختياري)</span><input type="email" dir="ltr" autoComplete="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} className={input} /></label>
+            </div> : null}
+            {current === "review" ? (
+              <>
+                {steps.some((s) => s.key === "choice") && caseFields.length ? block("choice", "الاختيار", caseFields.map((f) => [f.label, shownValue(f, caseValues[f.key] ?? "")])) : null}
+                {block("travelers", `المسافرون (${arabicNumber(travelers.length)})`, travelers.flatMap((t, n) => [[`المسافر ${arabicNumber(n + 1)}`, [t.fullName, t.passportNo].filter(Boolean).join(" · ") || "—"] as [string, string], ...slots.filter((s) => s.travelerIndex === n && (s.required || files[slotKey(s)])).map((s) => [requirementOf.get(s.requirementId)?.name ?? "مستند", files[slotKey(s)]?.name ?? "لم يُرفق"] as [string, string])]))}
+                {caseSlots.length ? block("documents", STEP_TITLES.documents, caseSlots.map((s) => [requirementOf.get(s.requirementId)?.name ?? "مستند", files[slotKey(s)]?.name ?? "لم يُرفق"])) : null}
+                {block("contact", "التواصل", [["الاسم", contact.name || "—"], ["الهاتف", contact.phone || "—"]])}
+                <div className="grid gap-3 rounded-2xl border-2 border-accent p-5" data-testid="application-summary">
         {check?.warnings.map((warning) => <p key={warning} className="flex items-start gap-2 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200" role="status"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{warning}</p>)}
         {check?.summary?.length ? <dl className="grid gap-1 text-sm">{check.summary.map((row) => <div key={row.label + row.value} className="flex flex-wrap justify-between gap-2"><dt className="text-muted-foreground">{row.label}</dt><dd className="font-bold">{row.value}</dd></div>)}</dl> : null}
         {check?.target?.completesAt ? <p className="text-sm text-muted-foreground">الموعد المستهدف للإنجاز إذا أُكد السداد اليوم: <bdi dir="ltr">{check.target.completesAt.slice(0, 10)}</bdi> (غير مضمون).</p> : null}
         {price ? (
           <>
             <ul className="grid gap-1 text-sm">{price.lines.map((line) => <li key={line.label} className="flex justify-between gap-3"><span>{line.label} × {line.quantity}</span><bdi dir="ltr">{amount(line.total, price.currency)}</bdi></li>)}</ul>
-            <p className="flex justify-between gap-3 border-t border-border pt-2 font-extrabold"><span>الإجمالي</span><bdi dir="ltr" data-testid="application-total">{amount(price.total, price.currency)}</bdi></p>
+            <p className="flex justify-between gap-3 border-t border-border pt-3 text-lg font-extrabold text-navy"><span>الإجمالي</span><bdi dir="ltr" data-testid="application-total">{amount(price.total, price.currency)}</bdi></p>
             {price.amountSdg ? <p className="text-xs text-muted-foreground">يعادل <bdi dir="ltr">{amount(price.amountSdg, "SDG")}</bdi> بسعر الصرف الحالي.</p> : null}
-            <label className="flex items-start gap-2 text-sm font-semibold"><input type="checkbox" className="mt-1 size-4 accent-primary" checked={confirmed === priceKey} onChange={(e) => setConfirmed(e.target.checked ? priceKey : "")} />أؤكد الإجمالي وعملته</label>
+            <label className="flex min-h-12 items-center gap-3 font-semibold"><input type="checkbox" className="size-6 shrink-0 accent-primary" checked={confirmed === priceKey} onChange={(e) => setConfirmed(e.target.checked ? priceKey : "")} />أؤكد الإجمالي وعملته</label>
           </>
         ) : (
           <p className="text-sm font-semibold" data-testid="application-quote">{check?.priceUnavailable ? "تعذّر تحديث السعر الآن؛ الإرسال متوقف مؤقتًا." : "السعر بعد المراجعة: ترسل لك الوكالة السعر، ولا دفع قبل موافقتك."}{check?.extras.map((extra) => <span key={extra.key} className="mt-1 block font-normal">{extra.label}: <bdi dir="ltr">{amount(extra.amount, extra.currency)}</bdi></span>)}</p>
         )}
-        {problems.length ? <ul role="alert" className="list-inside list-disc rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
-        <Button type="submit" variant="gold" size="lg" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : null}{price ? "تأكيد الطلب والانتقال للدفع" : "إرسال الطلب"}</Button>
+                </div>
+              </>
+            ) : null}
+          </div>
+          <StepActions type="submit" busy={busy || moving} problems={problems} onBack={at > 0 || (current === "travelers" && index > 0) ? back : undefined}
+            nextLabel={current === "review" ? (price ? "تأكيد الطلب والانتقال للدفع" : "إرسال الطلب") : <>التالي<span className="hidden font-semibold sm:inline">: {nextTitle}</span></>} note="يُحفظ ما تكتبه في هذا المتصفح. الملفات لا تُحفظ." />
+        </div>
       </div>
     </form>
+  );
+}
+
+/** Two large buttons around the number. */
+export function Counter({ label, value, min = 1, max, onChange, hint }: { label: string; value: number; min?: number; max: number; onChange: (value: number) => void; hint?: string }) {
+  const button = "grid size-14 shrink-0 place-items-center rounded-xl border-[1.5px] border-primary text-2xl font-bold text-primary transition hover:bg-primary/5 disabled:border-border disabled:text-muted-foreground dark:text-secondary";
+  return (
+    <div role="group" aria-label={label} className="grid gap-2">
+      <span className="text-base font-bold">{label}</span>
+      <div className="flex max-w-sm items-center justify-between rounded-2xl border-[1.5px] border-[#b9c7d6] p-2 dark:border-border">
+        <button type="button" className={button} aria-label="أقل" disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
+        <output aria-live="polite" className="text-2xl font-extrabold text-navy" data-testid="count-value">{arabicNumber(value)}</output>
+        <button type="button" className={button} aria-label="أكثر" disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+      </div>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
+    </div>
   );
 }

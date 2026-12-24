@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, type Browser, type Page } from "@playwright/test";
+import { webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // One two-pilgrim visa-only request on the website, signed in, one reference
@@ -61,10 +62,14 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
     await expect(page).toHaveURL(/\/account$/, { timeout: 15_000 });
 
     await page.goto(`/umrah?package=${code}`);
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 1 من 3: اختيار الباقة", { timeout: 15_000 });
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ١ من ٦: اختيار الباقة", { timeout: 15_000 });
     await page.getByRole("button", { name: "التالي" }).click();
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 2 من 3: المعتمرون والضامن");
-    await page.locator('input[type="number"]').fill("2");
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٢ من ٦: العدد والموعد");
+    await webCount(page, 2);
+    await webNext(page);
+    await page.getByPlaceholder("اسم المسافر 1").fill(names[0]);
+    await page.getByPlaceholder("اسم المسافر 2").fill(names[1]);
+    await webNext(page);
     await page.getByPlaceholder("اسمك الكامل").fill(customer);
     await page.getByPlaceholder("+249 9XX XXX XXX").fill(phone);
     await page.getByTestId("umrah-guarantor-phone").fill("+966 50 444 5555");
@@ -72,8 +77,7 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
     await page.getByTestId("umrah-guarantor-name-0").fill("ضامن اختبار");
     await page.getByTestId("umrah-guarantor-iqama-0").fill(`23${stamp}`);
     await page.getByTestId("umrah-guarantor-expiry-0").fill(new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10));
-    await page.getByPlaceholder("اسم المسافر 1").fill(names[0]);
-    await page.getByPlaceholder("اسم المسافر 2").fill(names[1]);
+    await webNext(page);
 
     // Passport 1 uploads; passport 2 is cut off before it reaches the server.
     let posts = 0;
@@ -98,15 +102,18 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
     await page.getByRole("button", { name: "متابعة الطلب", exact: true }).click();
     await expect(page.locator('[data-testid="draft-doc"][data-status="uploaded"]')).toHaveCount(1, { timeout: 15_000 });
     await expect(page.locator('[data-testid="draft-doc"][data-status="uploaded"]')).toHaveAttribute("data-document-id", firstUploadId!);
-    await expect(page.getByPlaceholder("اسم المسافر 2")).toHaveValue(names[1]);
+    await expect(page.locator("[data-flow-step]")).toHaveAttribute("data-flow-step", "documents");
     await expect(page.getByRole("button", { name: "التالي" })).toBeDisabled();
+    await page.locator('.nx-rail [data-rail="details"] button').click();
+    await expect(page.getByPlaceholder("اسم المسافر 2")).toHaveValue(names[1]);
+    await webNextUntil(page, "documents");
     // Passport 2 again, then the guarantor's residence.
     for (let i = 0; i < 2; i += 1) {
       await pick().setInputFiles(FIXTURE);
       await expect(page.locator('[data-testid="draft-doc"][data-status="uploaded"]')).toHaveCount(2 + i, { timeout: 15_000 });
     }
     await page.getByRole("button", { name: "التالي" }).click();
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 3 من 3: المراجعة والإرسال");
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٦ من ٦: المراجعة والإرسال");
     await expect(page.getByTestId("fixed-total")).toHaveText("1,400 SAR");
     await page.getByTestId("confirm-fixed-total").check();
 

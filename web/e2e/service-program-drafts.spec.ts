@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { backTo, expectStep, fillApplication, openAppHome, pressNext } from "./app-steps";
+import { backTo, expectStep, fillApplication, openAppHome, pressNext, webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // What was typed survives a reload in the application forms (owner brief
@@ -12,24 +12,40 @@ const shots = process.env.SHOT_DIR || "test-results";
 test("website: a reload keeps what was typed for two travelers; «ابدأ من جديد» clears it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/services/ethiopia", { waitUntil: "networkidle" });
-  const travelers = page.getByTestId("application-traveler");
+  const traveler = page.getByTestId("application-traveler");
+  const image = { name: "doc.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+  const photos = async () => { for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image, { timeout: 15_000 }); };
   await page.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });
-  await travelers.first().getByLabel("الاسم كما في الجواز *").fill("TEST الأول");
-  await page.getByRole("button", { name: "إضافة مسافر" }).click();
-  await travelers.nth(1).getByLabel("الاسم كما في الجواز *").fill("TEST الثاني");
+  await webCount(page, 2);
+  await webNext(page);
+  await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST الأول");
+  await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
+  await traveler.getByLabel("مطار الوصول *").fill("أديس أبابا (ADD)");
+  await traveler.getByLabel("تاريخ السفر *").fill(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
+  await photos();
+  await webNext(page);
+  await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST الثاني");
+  await photos();
+  await webNextUntil(page, "contact");
   await page.getByLabel("اسمك *").fill("TEST صاحب المسودة");
   await page.waitForTimeout(500);
-  await page.reload({ waitUntil: "networkidle" });
+  // Home offers to finish it, and it opens where it was left.
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.getByTestId("home-tasks").getByRole("link", { name: /أكمل طلب/ }).click();
   await expect(page.getByTestId("application-draft")).toContainText("الملفات تُختار من جديد", { timeout: 20_000 });
-  await expect(page.getByRole("radio", { name: "تأشيرة فقط" })).toBeChecked();
-  await expect(travelers.nth(1).getByLabel("الاسم كما في الجواز *")).toHaveValue("TEST الثاني");
   await expect(page.getByLabel("اسمك *")).toHaveValue("TEST صاحب المسودة");
   await page.screenshot({ path: `${shots}/draft-web.png` });
+  await page.getByRole("button", { name: "رجوع" }).click();
+  await expect(traveler).toHaveAttribute("data-traveler", "1");
+  await expect(traveler.getByLabel("الاسم كما في الجواز *")).toHaveValue("TEST الثاني");
+  await page.getByRole("button", { name: "رجوع" }).click();
+  await page.getByRole("button", { name: "رجوع" }).click();
+  await expect(page.getByRole("radio", { name: "تأشيرة فقط" })).toBeChecked();
   await page.getByRole("button", { name: "ابدأ من جديد" }).click();
-  await expect(travelers).toHaveCount(1);
+  await expect(page.getByTestId("count-value")).toHaveText("١");
   await page.waitForTimeout(500);
   await page.reload({ waitUntil: "networkidle" });
-  await expect(travelers.first().getByLabel("الاسم كما في الجواز *")).toHaveValue("", { timeout: 20_000 });
+  await expect(page.getByRole("radio", { name: "تأشيرة فقط" })).not.toBeChecked({ timeout: 20_000 });
 });
 
 test("app: closing and opening the app keeps what was typed; «ابدأ من جديد» clears it", async ({ browser }) => {
@@ -120,14 +136,17 @@ test("signed in without the API's cookie: a country visa request is filed under 
   await page.goto("/services/south-sudan", { waitUntil: "networkidle" });
   const form = page.getByTestId("application-form");
   await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });
+  await webNext(page);
   const traveler = form.getByTestId("application-traveler").first();
   await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST مسافر الحساب");
   await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
   await traveler.getByLabel("مطار الوصول *").fill("جوبا (JUB)");
   await traveler.getByLabel("تاريخ السفر *").fill(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
   for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+  await webNextUntil(page, "contact");
   await form.getByLabel("اسمك *").fill("TEST صاحب حساب");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${String(Date.now() + 1).slice(-8)}`);
+  await webNextUntil(page, "review");
   await form.getByRole("button", { name: /إرسال الطلب/ }).click();
   const reference = page.getByTestId("application-reference");
   await expect(reference).toBeVisible({ timeout: 20_000 });

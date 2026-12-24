@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { fillApplication } from "./app-steps";
+import { fillApplication, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Ethiopia, Uganda and South Sudan (owner brief 2026-12-22, section 12), each
@@ -26,14 +26,17 @@ async function fromWebsite(page: Page, country: (typeof COUNTRIES)[number], phon
   await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });
   const normal = form.getByRole("radio", { name: /معتاد/ });
   if (await normal.count()) await normal.check();
+  await webNext(page);
   const traveler = form.getByTestId("application-traveler").first();
   await traveler.getByLabel("الاسم كما في الجواز *").fill("TEST مسافر الموقع");
   await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
   await traveler.getByLabel("مطار الوصول *").fill(country.airport);
   await traveler.getByLabel("تاريخ السفر *").fill(inDays(30));
   for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image);
+  await webNextUntil(page, "contact");
   await form.getByLabel("اسمك *").fill("TEST عميل الدول الثلاث");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+${phone}`);
+  await webNextUntil(page, "review");
   await form.getByRole("button", { name: /إرسال الطلب/ }).click();
   await expect(page.getByTestId("application-reference")).toBeVisible({ timeout: 20_000 });
   return (await page.getByTestId("application-reference").innerText()).trim();

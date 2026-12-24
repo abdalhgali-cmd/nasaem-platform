@@ -1,5 +1,6 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // Umrah on the website with two guarantors (owner brief 2026-12-13): each
@@ -31,14 +32,23 @@ test("two guarantors: the 7-per-guarantor limit in the form, one permit each, st
     await page.locator("button").filter({ hasText: packageName }).click();
     await page.getByRole("button", { name: "التالي" }).click();
 
-    await page.locator('input[type="number"]').fill("8");
+    await webCount(page, 8);
+    await webNext(page);
+    for (let i = 0; i < 8; i += 1) await page.getByPlaceholder(`اسم المسافر ${i + 1}`).fill(`معتمر ${i + 1} ${stamp}`);
+    await webNext(page);
     await page.getByPlaceholder("اسمك الكامل").fill(customer);
     await page.getByPlaceholder("+249 9XX XXX XXX").fill(`+2499${stamp}`);
     await page.getByTestId("umrah-guarantor-phone").fill("+966 50 111 2222");
     await page.getByTestId("umrah-guarantor-name-0").fill("ضامن أول اختبار");
     await page.getByTestId("umrah-guarantor-iqama-0").fill(`21${stamp}`);
     await page.getByTestId("umrah-guarantor-expiry-0").fill(inAYear());
+    // Eight pilgrims need a second guarantor: the form says so and waits.
+    await expect(page.getByTestId("umrah-guarantor-assignment-error")).toBeVisible();
+    await expect(page.getByRole("button", { name: "التالي" })).toBeDisabled();
     await page.getByTestId("umrah-guarantor-add").click();
+    // The seven already entered stay with the first one; the eighth is offered to the new one.
+    await expect(page.getByTestId("traveler-guarantor-6")).toHaveValue("0");
+    await expect(page.getByTestId("traveler-guarantor-7")).toHaveValue("1");
     await page.getByTestId("umrah-guarantor-name-1").fill("ضامن ثان اختبار");
     // The same iqama number twice is refused in the form.
     await page.getByTestId("umrah-guarantor-iqama-1").fill(`21${stamp}`);
@@ -47,10 +57,7 @@ test("two guarantors: the 7-per-guarantor limit in the form, one permit each, st
     await page.getByTestId("umrah-guarantor-iqama-1").fill(`22${stamp}`);
     await expect(page.getByTestId("umrah-guarantor-error")).toHaveCount(0);
 
-    for (let i = 0; i < 8; i += 1) {
-      await page.getByPlaceholder(`اسم المسافر ${i + 1}`).fill(`معتمر ${i + 1} ${stamp}`);
-      await page.getByTestId(`traveler-guarantor-${i}`).selectOption("0");
-    }
+    for (let i = 0; i < 8; i += 1) await page.getByTestId(`traveler-guarantor-${i}`).selectOption("0");
     // Eight on one guarantor: the form says what to do and does not continue.
     await expect(page.getByTestId("umrah-guarantor-assignment-error")).toContainText("لا يمكن ربط أكثر من 7 معتمرين بضامن واحد");
     await expect(page.getByTestId("umrah-guarantor-counts")).toContainText("ضامن أول اختبار: 8 من 7 معتمرين");
@@ -58,6 +65,7 @@ test("two guarantors: the 7-per-guarantor limit in the form, one permit each, st
     await expect(page.getByTestId("umrah-guarantor-assignment-error")).toHaveCount(0);
     await expect(page.getByTestId("umrah-guarantor-counts")).toContainText("ضامن ثان اختبار: 1 من 7 معتمرين");
 
+    await webNext(page);
     // Eight passports + one residence permit per guarantor.
     await expect(page.getByText("إقامة الضامن — ضامن أول اختبار").first()).toBeVisible();
     await expect(page.getByText("إقامة الضامن — ضامن ثان اختبار").first()).toBeVisible();

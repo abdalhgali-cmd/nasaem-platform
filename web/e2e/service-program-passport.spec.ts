@@ -1,6 +1,6 @@
 import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { expectStep, nextUntil, pressNext } from "./app-steps";
+import { expectStep, nextUntil, pressNext, webNext } from "./app-steps";
 
 // «املأ البيانات من صورة الجواز» in the application forms (owner brief
 // 2026-12-22): a synthetic passport picture fills what is empty and becomes the
@@ -13,6 +13,8 @@ const shots = process.env.SHOT_DIR || "test-results";
 test("website: Ethiopia's form is filled from the passport picture", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/services/ethiopia", { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });
+  await webNext(page);
   const traveler = page.getByTestId("application-traveler").first();
   await expect(traveler.locator("[data-slot]").first()).toBeVisible({ timeout: 20_000 });
   const reader = page.getByTestId("passport-reader-0");

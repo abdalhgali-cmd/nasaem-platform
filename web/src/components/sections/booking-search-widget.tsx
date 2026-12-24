@@ -140,10 +140,10 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
   const requirementsFailed = requirementResult.key === requirementKey && requirementResult.failed === true;
 
   return (
-    <div id="start-request" className="bg-glass w-full max-w-5xl scroll-mt-24 rounded-[2rem] border border-white/20 p-3 text-right shadow-2xl shadow-primary/20 sm:p-5">
+    <div className="w-full rounded-3xl border border-border bg-card p-3 text-start sm:p-5">
       <div className="px-2 pb-4 sm:px-3">
-        <p className="text-lg font-extrabold text-foreground">ابدأ طلبك من هنا</p>
-        <p className="mt-1 text-sm text-muted-foreground">الأسعار والمستندات تأتي من كتالوج نسائم الحرمين مباشرة.</p>
+        <h2 className="text-xl font-extrabold text-navy sm:text-2xl">اعرف السعر والمستندات قبل أن تبدأ</h2>
+        <p className="mt-1 text-sm text-muted-foreground">اختر الخدمة لترى سعرها المنشور وما تحتاج إلى تجهيزه.</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist" aria-label="اختيار مسار الخدمة">
@@ -200,18 +200,18 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
 
               <div className={cn("flex items-start justify-between gap-4", choices.length > 1 && "mt-5")}>
                 <div>
-                  <h2 className="text-xl font-extrabold text-foreground">{selected.name}</h2>
+                  <h3 className="text-xl font-extrabold text-foreground">{selected.name}</h3>
                   {selected.description ? <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted-foreground">{selected.description}</p> : null}
                 </div>
                 <div className="shrink-0 rounded-2xl bg-primary/5 px-3 py-2 text-left">
-                  <span className="block text-[11px] font-bold text-muted-foreground">السعر</span>
+                  <span className="block text-xs font-bold text-muted-foreground">السعر</span>
                   <strong className={cn("mt-0.5 block text-sm", fixedPriceUnavailable ? "text-destructive" : "text-primary dark:text-secondary")} dir="ltr">
                     {selected.pricingMode === "FIXED"
                       ? (fixedPriceUnavailable ? "غير متاح للحجز" : formatPrice(selected.basePrice, selected.currency))
                       : "بعد مراجعة الطلب"}
                   </strong>
                   {selected.pricingMode === "FIXED" && selected.priceUnit === "PER_TRAVELER" ? (
-                    <span className="mt-0.5 block text-[11px] text-muted-foreground">لكل مسافر</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">لكل مسافر</span>
                   ) : null}
                 </div>
               </div>

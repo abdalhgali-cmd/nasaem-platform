@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { fillApplication } from "./app-steps";
+import { fillApplication, webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Ferries, from the staff timetable to a refunded ticket, on the website and
@@ -69,16 +69,21 @@ test.describe.serial("ferry", () => {
     if (await sailing.count()) await sailing.check();
     else await form.getByLabel("الرحلة *").selectOption({ label: await form.getByLabel("الرحلة *").locator("option", { hasText: inDays(day) }).innerText() });
     await form.getByRole("radio", { name: /درجة أولى بسرير — بالغ 300/ }).check();
-    await form.getByRole("button", { name: "إضافة مسافر" }).click();
+    await webCount(customer, 2);
+    await webNext(customer);
+    const card = form.getByTestId("application-traveler");
     for (const [index, person] of [{ name: "أحمد محمد علي حسن", birth: "1988-02-02" }, { name: "سارة أحمد محمد علي", birth: "2020-02-02" }].entries()) {
-      const card = form.getByTestId("application-traveler").nth(index);
+      await expect(card).toHaveAttribute("data-traveler", String(index));
       await card.getByLabel("الاسم الرباعي بالعربية *").fill(person.name);
       await card.getByLabel("رقم الجواز *").fill(`SYNF${index}${phone.slice(-4)}`);
       await card.getByLabel("تاريخ الميلاد *").fill(person.birth);
       await card.getByLabel("الجنسية *").fill("سوداني");
+      await webNext(customer);
     }
+    await webNextUntil(customer, "contact");
     await form.getByLabel("اسمك *").fill("TEST عميل العبّارة");
     await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+${phone}`);
+    await webNextUntil(customer, "review");
     await expect(form.getByTestId("application-total")).toHaveText("500 SAR", { timeout: 15_000 });
     await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
     await form.screenshot({ path: `${shots}/ferry-form.png` });

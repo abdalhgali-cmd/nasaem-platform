@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { test, expect, type Browser } from "@playwright/test";
+import { webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // The Egypt circular after the approval (owner brief 2026-12-22, 11.8–11.9):
@@ -121,13 +122,11 @@ test("website form: two travelers and a bus ticket become one request with a lin
     await page.goto("/visas/egypt-security-approval", { waitUntil: "networkidle" });
     await page.locator('[data-code="VISA-EGYPT-CLEARANCE-BORDER"]').click();
     await expect(page.getByTestId("egypt-terms-validity")).toContainText("3 أشهر من تاريخ إصدارها");
-    await expect(page.getByTestId("egypt-payment-notice")).toContainText("غير قابلة للاسترداد");
     await page.getByRole("radio", { name: /تذكرة باص/ }).check();
+    await webNextUntil(page, "travelers");
     await page.getByPlaceholder("الاسم كما في الجواز").fill("TEST المسافر الأول");
-    await page.getByPlaceholder("+249...").fill(`+2499${String(Date.now()).slice(-8)}`);
     await page.getByPlaceholder("رقم الجواز").fill("TESTA1");
     await page.getByLabel("تاريخ الميلاد *").first().fill("1990-05-01");
-    await page.getByTestId("egypt-entry-port").fill("أرقين");
     await page.locator('input[type="file"]').first().setInputFiles(passport);
     await expect(page.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 60_000 });
     await page.getByRole("button", { name: "إضافة مسافر" }).click();
@@ -137,12 +136,20 @@ test("website form: two travelers and a bus ticket become one request with a lin
     await second.getByLabel("تاريخ الميلاد *").fill("1992-05-01");
     await second.locator('input[type="file"]').setInputFiles(passport);
     await expect(second.getByRole("status")).toContainText("تم رفع", { timeout: 60_000 });
-    await expect(page.getByTestId("egypt-total-amount")).toHaveText("160 USD");
-    await page.getByTestId("egypt-confirm-total").check();
-    await page.getByRole("button", { name: "إرسال طلب الموافقة" }).click();
-    await expect(page.getByText(/أدخل مدينة المغادرة/).first()).toBeVisible();
+    await webNextUntil(page, "route");
+    await page.getByTestId("egypt-entry-port").fill("أرقين");
+    // The bus ticket needs its city and date before going on.
+    await page.getByRole("button", { name: /^التالي/ }).click();
+    await expect(page.getByTestId("step-problems")).toContainText("أدخل مدينة المغادرة");
     await page.getByTestId("egypt-bus-city").fill("عطبرة");
     await page.getByTestId("egypt-travel-date").fill(inDays(30));
+    await webNext(page);
+    await page.getByPlaceholder("+249...").fill(`+2499${String(Date.now()).slice(-8)}`);
+    await webNextUntil(page, "review");
+    await expect(page.getByTestId("egypt-payment-notice")).toBeVisible();
+    await expect(page.getByTestId("egypt-payment-notice")).toContainText("غير قابلة للاسترداد");
+    await expect(page.getByTestId("egypt-total-amount")).toHaveText("160 USD");
+    await page.getByTestId("egypt-confirm-total").check();
     const submitted = page.waitForResponse((r) => /\/intake-drafts\/[^/]+\/submit$/.test(r.url()));
     await page.getByRole("button", { name: "إرسال طلب الموافقة" }).click();
     const answer = await submitted;

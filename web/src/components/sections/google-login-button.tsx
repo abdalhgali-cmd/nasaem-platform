@@ -5,6 +5,8 @@ import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { customerApi } from "@/lib/customer-api";
 import { saveCustomerToken } from "@/lib/customer-session";
+import { adoptGuestDrafts } from "@/lib/typed-draft";
+import { safeNext } from "@/lib/next-path";
 
 type Challenge = { enabled: boolean; clientId?: string; nonce?: string };
 type GoogleSdk = { accounts: { id: {
@@ -41,7 +43,8 @@ export function GoogleLoginButton() {
           const result = await customerApi<{ token: string }>("/customer-auth/google", { method: "POST", body: { credential } });
           if (!active) return;
           saveCustomerToken(result.token);
-          router.replace("/account");
+          adoptGuestDrafts();
+          router.replace(safeNext());
           router.refresh();
         } catch (cause) {
           if (active) setError(cause instanceof Error ? cause.message : "تعذّر تسجيل الدخول.");

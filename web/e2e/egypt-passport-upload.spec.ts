@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import path from "node:path";
+import { webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Website Egypt security approval (موافقة حربي), real backend. Booking is per
@@ -75,6 +76,7 @@ test.describe.serial("Egypt Security Approval on the website", () => {
       await expect(page.locator(`[data-code="${BORDER}"]`).getByTestId("egypt-variant-price")).toHaveText("45,000 SDG للطلب");
       await expect(page.getByText(/^ارفع صورة جواز السفر/)).toHaveCount(0);
       await page.locator(`[data-code="${AIR}"]`).click();
+      await webNextUntil(page, "travelers");
       await expect(page.getByText(/^ارفع صورة جواز السفر/)).toBeVisible();
       await expect(page.getByText("اختر صورة الجواز", { exact: true })).toBeVisible();
     });
@@ -83,6 +85,7 @@ test.describe.serial("Egypt Security Approval on the website", () => {
       test.setTimeout(90_000);
       await openFresh(page);
       await page.locator(`[data-code="${AIR}"]`).click();
+      await webNextUntil(page, "travelers");
       await page.locator('input[type="file"]').setInputFiles({ name: "passport.txt", mimeType: "text/plain", buffer: Buffer.from("not a passport image") });
       await expect(page.getByText("نوع الملف غير مدعوم. ارفع صورة JPG/PNG أو ملف PDF.")).toBeVisible();
       const draftRequests: string[] = [];
@@ -105,12 +108,13 @@ test.describe.serial("Egypt Security Approval on the website", () => {
         const name = `عميل مصر ${mode} ${stamp}`;
         await openFresh(page);
         await page.locator(`[data-code="${code}"]`).click();
+        await webNextUntil(page, "travelers");
         await page.getByPlaceholder("الاسم كما في الجواز").fill(name);
-        await page.getByPlaceholder("+249...").fill(`+${phone}`);
         await page.getByPlaceholder("رقم الجواز").fill(`P${stamp}`);
-        await page.locator('input[type="date"]').fill("1990-05-01");
+        await page.locator('input[type="date"]:visible').fill("1990-05-01");
         await page.locator('input[type="file"]').setInputFiles(DOCUMENT_FIXTURE);
         await expect(page.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 60_000 });
+        await webNextUntil(page, "route");
         // Route: by air Port Sudan → Cairo by default, editable; over land the entry point.
         if (mode === "AIR") {
           await expect(page.getByTestId("egypt-departure-city")).toHaveValue("بورتسودان");
@@ -121,6 +125,10 @@ test.describe.serial("Egypt Security Approval on the website", () => {
           await expect(page.getByTestId("egypt-departure-city")).toHaveCount(0);
           await page.getByTestId("egypt-entry-port").fill("أرقين");
         }
+        await webNextUntil(page, "contact");
+        await page.getByPlaceholder("+249...").fill(`+${phone}`);
+        await webNextUntil(page, "review");
+        await expect(page.getByTestId("egypt-review")).toBeVisible();
         await expect(page.getByTestId("egypt-review-route")).toContainText(mode === "AIR" ? "الخرطوم" : "أرقين");
 
         await expect(page.getByTestId("egypt-total-amount")).toHaveText(total);
@@ -233,13 +241,17 @@ test.describe.serial("Egypt Security Approval on the website", () => {
       const stamp = `${Date.now()}`.slice(-8);
       await openFresh(page);
       await page.locator(`[data-code="${BORDER}"]`).click();
+      await webNextUntil(page, "travelers");
       await page.getByPlaceholder("الاسم كما في الجواز").fill(`عميل تغيير السعر ${stamp}`);
-      await page.getByPlaceholder("+249...").fill(`+2499${stamp}`);
       await page.getByPlaceholder("رقم الجواز").fill(`R${stamp}`);
-      await page.locator('input[type="date"]').fill("1988-03-03");
-      await page.getByTestId("egypt-entry-port").fill("أرقين");
+      await page.locator('input[type="date"]:visible').fill("1988-03-03");
       await page.locator('input[type="file"]').setInputFiles(DOCUMENT_FIXTURE);
       await expect(page.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 60_000 });
+      await webNextUntil(page, "route");
+      await page.getByTestId("egypt-entry-port").fill("أرقين");
+      await webNextUntil(page, "contact");
+      await page.getByPlaceholder("+249...").fill(`+2499${stamp}`);
+      await webNextUntil(page, "review");
       await page.getByTestId("egypt-confirm-total").check();
       expect((await admin.patch(`${BACKEND}/api/visa-types/${ids.border}`, { data: { basePrice: 50000 } })).ok()).toBeTruthy();
       try {

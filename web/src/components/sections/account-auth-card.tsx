@@ -7,10 +7,12 @@ import { Loader2, LogIn, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { customerApi, CustomerApiError } from "@/lib/customer-api";
 import { saveCustomerToken } from "@/lib/customer-session";
+import { adoptGuestDrafts } from "@/lib/typed-draft";
+import { safeNext } from "@/lib/next-path";
 import { GoogleLoginButton } from "./google-login-button";
 
 const inputClass =
-  "h-12 rounded-xl border border-border bg-background px-4 text-end text-sm outline-none transition focus:border-primary";
+  "h-13 rounded-xl border-[1.5px] border-[#b9c7d6] bg-background px-4 text-base outline-none transition focus:border-primary focus:ring-3 focus:ring-primary/20 dark:border-border";
 
 type AuthResult = { token?: string; customer?: unknown };
 
@@ -27,6 +29,12 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
   const [notice, setNotice] = React.useState<string | null>(null);
   // One request at a time: a second tap never sends a second registration.
   const inFlight = React.useRef(false);
+
+  // The page to return to (a request being filled in), kept between sign-in and registration.
+  const [next, setNext] = React.useState("/account");
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the query string on mount.
+  React.useEffect(() => { setNext(safeNext()); }, []);
+  const keepNext = next === "/account" ? "" : `?next=${encodeURIComponent(next)}`;
 
   // Coming from «الحساب موجود» or an ended session (?identifier= / ?expired=1).
   React.useEffect(() => {
@@ -60,8 +68,9 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
       // The account exists and the server opened its session: keep the token
       // (the cross-site cookie may be blocked) and go straight to the account.
       saveCustomerToken(result?.token);
+      adoptGuestDrafts();
       signedIn = true;
-      router.replace("/account");
+      router.replace(safeNext());
       router.refresh();
     } catch (err) {
       if (err instanceof CustomerApiError && err.status === 409 && mode === "register") {
@@ -99,7 +108,6 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
         </div>
       ) : null}
 
-      <GoogleLoginButton />
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
         <div className="flex flex-col items-center gap-2 text-center">
           <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary dark:text-secondary">
@@ -196,7 +204,7 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
             placeholder="••••••••"
           />
           {mode === "login" ? (
-            <Link href="/account/forgot-password" className="mt-1 self-start text-xs font-semibold text-primary hover:underline">
+            <Link href="/account/forgot-password" className="inline-flex min-h-12 items-center self-start text-sm font-semibold text-primary hover:underline dark:text-secondary">
               نسيت كلمة المرور؟
             </Link>
           ) : null}
@@ -207,23 +215,25 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
           {submitting ? "جارٍ المعالجة..." : mode === "register" ? "إنشاء الحساب" : "تسجيل الدخول"}
         </Button>
 
+        <GoogleLoginButton />
         <p className="text-center text-sm text-muted-foreground">
           {mode === "register" ? (
             <>
               لديك حساب بالفعل؟{" "}
-              <Link href="/account/login" className="font-semibold text-primary hover:underline">
+              <Link href={`/account/login${keepNext}`} className="font-semibold text-primary hover:underline">
                 تسجيل الدخول
               </Link>
             </>
           ) : (
             <>
               ليس لديك حساب؟{" "}
-              <Link href="/account/register" className="font-semibold text-primary hover:underline">
+              <Link href={`/account/register${keepNext}`} className="font-semibold text-primary hover:underline">
                 إنشاء حساب جديد
               </Link>
             </>
           )}
         </p>
+        <p className="text-center text-sm"><Link href={next === "/account" ? "/" : next} className="inline-flex min-h-12 items-center font-semibold text-primary underline-offset-4 hover:underline dark:text-secondary">{next === "/account" ? "المتابعة كزائر" : "العودة إلى الطلب كزائر"}</Link></p>
       </form>
     </div>
   );

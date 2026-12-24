@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, Phone } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { AccountEntry } from "@/components/sections/account-entry";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,10 +43,10 @@ export function SiteHeader({
         "sticky top-0 z-40 w-full transition-all duration-300",
         scrolled
           ? "bg-glass border-b border-border/70 shadow-sm"
-          : "border-b border-transparent bg-background/0"
+          : "border-b border-transparent bg-background"
       )}
     >
-      <div className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10">
+      <div className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between gap-2 px-4 sm:px-8 lg:px-10">
         <Logo urls={logoUrls} />
 
         <nav
@@ -84,13 +85,15 @@ export function SiteHeader({
             <span dir="ltr">{contactPhone ?? siteConfig.phone}</span>
           </a>
           <ThemeToggle />
+          <AccountEntry />
           <Button asChild variant="gold" size="default">
             <Link href="/#start-request">ابدأ طلبك</Link>
           </Button>
         </div>
 
         <div className="flex items-center gap-1 xl:hidden">
-          <ThemeToggle />
+          <span className="hidden min-[400px]:block"><ThemeToggle /></span>
+          <AccountEntry />
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="فتح القائمة">

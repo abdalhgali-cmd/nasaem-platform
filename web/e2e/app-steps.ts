@@ -218,3 +218,28 @@ export async function chooseEgypt(app: Page, code: string) {
   if ((await card.getAttribute("aria-checked")) !== "true") await card.click();
   await expect(card).toHaveAttribute("aria-checked", "true");
 }
+
+// ---- the website's step-by-step forms (one [data-flow-step] at a time)
+const webFlow = (page: Page) => page.locator("[data-flow-step]").first();
+/** «التالي» on the website, and the next page is really there. */
+export async function webNext(page: Page) {
+  const at = async () => `${await webFlow(page).getAttribute("data-flow-step")}:${await page.locator("[data-traveler]").first().getAttribute("data-traveler", { timeout: 500 }).catch(() => "")}`;
+  const before = await at();
+  await webFlow(page).getByRole("button", { name: /^التالي/ }).click();
+  await expect(async () => {
+    if ((await at()) !== before) return;
+    throw new Error(`still at ${before}: ${(await page.getByTestId("step-problems").allInnerTexts()).join(" | ")}`);
+  }).toPass({ timeout: 15_000 });
+}
+export async function webNextUntil(page: Page, step: string) {
+  for (let i = 0; i < 40 && (await webFlow(page).getAttribute("data-flow-step")) !== step; i += 1) await webNext(page);
+  await expect(webFlow(page)).toHaveAttribute("data-flow-step", step, { timeout: 15_000 });
+}
+/** The number of people, with the two large buttons. */
+export async function webCount(page: Page, count: number) {
+  const value = page.getByTestId("count-value");
+  for (let now = latin(await value.innerText()); now < count; now += 1) {
+    await page.getByRole("button", { name: "أكثر", exact: true }).click();
+    await expect.poll(async () => latin(await value.innerText())).toBe(now + 1);
+  }
+}
