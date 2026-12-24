@@ -2,11 +2,13 @@
 // synthetic data, in one command:
 //   node web/ux-preview/start.mjs            a fresh preview database each time
 //   node web/ux-preview/start.mjs --keep     keep the one from last time
+//   … --as-production                        the real limits (5 new requests per
+//                                            15 minutes) and codes never on screen
 // Needs PostgreSQL on localhost and `npm install` done in backend/ and web/.
 // Only a local server and a database named nasaem_ux_preview are ever touched.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -35,7 +37,7 @@ const secrets = keep && existsSync(secretFile) ? JSON.parse(readFileSync(secretF
 writeFileSync(secretFile, JSON.stringify(secrets), { mode: 0o600 });
 
 const env = {
-  ...process.env, DATABASE_URL: databaseUrl, NODE_ENV: "production", DEPLOYMENT_ENVIRONMENT: "staging", QA_OTP_INBOX: "true",
+  ...process.env, DATABASE_URL: databaseUrl, NODE_ENV: process.argv.includes("--as-production") ? "production" : "development", DEPLOYMENT_ENVIRONMENT: "staging", QA_OTP_INBOX: "true",
   JWT_SECRET: secrets.jwt, ENVIRONMENT_ATTESTATION_KEY: secrets.attestation, SEED_ADMIN_PASSWORD: secrets.password, QA_TEST_ACCOUNTS_PASSWORD: secrets.password,
   CORS_ORIGIN: "http://localhost:3000,http://localhost:8081", UPLOAD_ROOT: path.join(home, "uploads"), PORT: "5000", PUBLIC_INTAKE_SCOPE: "ALL",
   API_RATE_LIMIT: "5000", API_SESSION_RATE_LIMIT: "8000", PUBLIC_CONTACT_RATE_LIMIT: "80",
@@ -43,21 +45,17 @@ const env = {
 // Nothing leaves this computer: no message, mail or provider account is used.
 for (const name of Object.keys(env)) if (/^(WHATSAPP|SMTP|RESEND|GOOGLE|TRIP|ANTHROPIC|FCM|FIREBASE|TWILIO|SMS)_/.test(name)) delete env[name];
 
+const children = [];
 const run = (label, command, args, options = {}) => {
   process.stdout.write(`… ${label}\n`);
   const done = spawnSync(command, args, { cwd: path.join(root, "backend"), env, encoding: "utf8", ...options });
-  if (done.status !== 0) stop(`${label}: ${(done.stderr || done.stdout || String(done.error)).trim().split("\n").slice(-8).join("\n")}`);
+  if (done.status !== 0) { for (const child of children) try { process.kill(-child.pid); } catch { /* closed */ } stop(`${label}: ${(done.stderr || done.stdout || String(done.error)).trim().split("\n").slice(-8).join("\n")}`); }
 };
 const sql = (text) => run(text, "npx", ["prisma", "db", "execute", "--stdin", "--url", server.toString()], { input: text });
 if (!keep) { sql(`DROP DATABASE IF EXISTS "${DB}"`); sql(`CREATE DATABASE "${DB}"`); }
 run("tables", "npx", ["prisma", "migrate", "deploy"]);
 if (!keep) { run("starting data", "node", ["prisma/seed.js"]); run("the eight services", "node", ["src/scripts/setup-qa-services.js", "--apply"]); }
 
-// The built website, as visitors get it (no development tools on the page).
-const webEnv = { ...env, PORT: "3000", NODE_ENV: "production", NEXT_PUBLIC_API_URL: "http://localhost:5000/api" };
-run("building the website (about a minute)", "npx", ["next", "build"], { cwd: path.join(root, "web"), env: webEnv });
-
-const children = [];
 const start = (cwd, command, args, extra = {}) => {
   const child = spawn(command, args, { cwd: path.join(root, cwd), env: { ...env, ...extra }, stdio: ["ignore", "ignore", "inherit"], detached: true });
   child.once("exit", (code) => { if (code) finish(code); });
@@ -70,12 +68,19 @@ function finish(code = 0) {
 process.on("SIGINT", () => finish());
 process.on("SIGTERM", () => finish());
 start("backend", "node", ["src/server.js"]);
-start("web", "npx", ["next", "start", "-p", "3000"], webEnv);
 start("web/e2e/support", "node", ["mobile-www-server.mjs"]);
 
 const up = async (url) => { for (let i = 0; i < 120; i += 1) { if (await fetch(url).then((r) => r.ok, () => false)) return; await new Promise((r) => setTimeout(r, 1000)); } finish(1); };
-await Promise.all(["http://localhost:5000/api/health", "http://localhost:3000/healthz", "http://localhost:8081/index.html"].map(up));
+// The server and its data first: the website's pages are built from them.
+await Promise.all(["http://localhost:5000/api/health", "http://localhost:8081/index.html"].map(up));
 if (!keep) run("example prices, accounts, sailings and flights (all named TEST)", "node", [path.join(root, "web/ux-preview/fixtures.mjs")], { env: { ...env, PREVIEW_ADMIN_PASSWORD: secrets.password } });
+// The built website, as visitors get it (no development tools on the page).
+const webEnv = { ...env, PORT: "3000", NODE_ENV: "production", NEXT_PUBLIC_API_URL: "http://localhost:5000/api" };
+// Answers saved by an earlier build belong to a database that is gone.
+rmSync(path.join(root, "web/.next/cache/fetch-cache"), { recursive: true, force: true });
+run("building the website (about a minute)", "npx", ["next", "build"], { cwd: path.join(root, "web"), env: webEnv });
+start("web", "npx", ["next", "start", "-p", "3000"], webEnv);
+await up("http://localhost:3000/healthz");
 
 console.log(`
 المعاينة جاهزة (بيانات تجريبية على هذا الجهاز فقط)
