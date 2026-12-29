@@ -43,7 +43,7 @@ export function StepHead({ steps, current, title, sub, hint, focusKey, testId }:
   }, [focusKey]);
   return (
     <header className="grid gap-1">
-      <p className="text-xs font-bold text-[#8a6420] dark:text-accent" data-testid={testId}>{stepCountText(index, steps.length)}{sub ? <span className="font-semibold text-muted-foreground"> · {sub}</span> : null}</p>
+      <p className="text-xs font-bold text-[#8a5f00] dark:text-accent" data-testid={testId}>{stepCountText(index, steps.length)}{sub ? <span className="font-semibold text-muted-foreground"> · {sub}</span> : null}</p>
       <h2 ref={heading} tabIndex={-1} className="text-xl font-extrabold leading-snug text-navy outline-none sm:text-2xl">{title || steps[index]?.title}</h2>
       {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </header>

@@ -117,7 +117,7 @@ export function DynamicUmrahPackages({ selectedPackageCode }: { selectedPackageC
       const features = pkg.included.length ? pkg.included : [pkg.duration, pkg.hotel, pkg.nights, pkg.transport, pkg.visa].filter(Boolean);
       const fixed = pkg.pricingMode === "FIXED";
       const publishedPrice = Number.isFinite(Number(pkg.basePrice)) && Number(pkg.basePrice) > 0;
-      return <article key={pkg.id} data-testid="travel-package-card" data-service-code={pkg.code} className={cn("relative flex h-full flex-col rounded-3xl border p-8 transition-all duration-300 hover:-translate-y-1.5", isHighlighted ? "border-accent bg-gradient-to-b from-primary to-[#0a2f70] text-white shadow-2xl shadow-primary/25" : "border-border bg-card shadow-sm hover:shadow-xl")}>
+      return <article key={pkg.id} data-testid="travel-package-card" data-service-code={pkg.code} className={cn("relative flex h-full flex-col rounded-3xl border p-8 transition-all duration-300 hover:-translate-y-1.5", isHighlighted ? "border-accent bg-gradient-to-b from-primary to-[#27307f] text-white shadow-2xl shadow-primary/25" : "border-border bg-card shadow-sm hover:shadow-xl")}>
         {isHighlighted ? <span className="absolute -top-3.5 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-1.5 text-xs font-bold text-accent-foreground shadow-lg"><Star className="size-3.5 fill-current" />باقة مميزة</span> : null}
         <div className="flex h-40 items-center justify-center overflow-hidden rounded-2xl bg-muted/60">
           {image ? <img src={image} alt={pkg.name} className="h-full w-full object-cover" /> : <ImageOff className="size-9 text-muted-foreground" />}

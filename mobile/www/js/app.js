@@ -22,6 +22,7 @@ import { renderSupportScreen } from "./screens/support.js";
 import { renderNotificationsScreen } from "./screens/notifications.js";
 import { renderAccountScreen, renderEditProfileScreen, renderChangePasswordScreen, renderMyDocumentsScreen, setOnLoggedOut, setOnReplayOnboarding } from "./screens/account.js";
 import { renderSecurityScreen } from "./screens/security.js";
+import { renderVisaServicesScreen } from "./screens/visa-services.js";
 import { renderOnboardingScreen, isOnboardingDone, markOnboardingDone } from "./screens/onboarding.js";
 import { renderAboutScreen } from "./screens/about.js";
 import { renderLegalScreen } from "./screens/legal.js";
@@ -36,6 +37,7 @@ const screenEl = document.getElementById("screen");
 const navEl = document.getElementById("bottomNav");
 
 function registerAllScreens() {
+  registerScreen("visaServices", renderVisaServicesScreen);
   registerScreen("onboarding", renderOnboardingScreen, { chrome: false });
   registerScreen("welcome", (ctx) => renderWelcomeScreen({
     ...ctx,
@@ -48,7 +50,7 @@ function registerAllScreens() {
   }), { chrome: false });
   registerScreen("about", renderAboutScreen);
   registerScreen("legal", renderLegalScreen);
-  registerScreen("login", renderLoginScreen);
+  registerScreen("login", renderLoginScreen, { chrome: false });
   registerScreen("register", renderRegisterScreen);
   registerScreen("forgotPassword", renderForgotPasswordScreen);
   registerScreen("resetPassword", renderResetPasswordScreen);
@@ -154,8 +156,8 @@ function wireAccountStateRefresh() {
 // from here wins over any default applied while the bridge started.
 function applySystemBarStyle() {
   const plugins = window.Capacitor?.Plugins || {};
-  plugins.SystemBars?.setStyle?.({ style: "DARK" })?.catch?.(() => {});
-  plugins.StatusBar?.setStyle?.({ style: "DARK" })?.catch?.(() => {});
+  plugins.SystemBars?.setStyle?.({ style: "LIGHT" })?.catch?.(() => {});
+  plugins.StatusBar?.setStyle?.({ style: "LIGHT" })?.catch?.(() => {});
 }
 
 function wireBottomNav() {

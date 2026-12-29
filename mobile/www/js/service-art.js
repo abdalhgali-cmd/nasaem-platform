@@ -1,16 +1,16 @@
 // The eight service pictures, drawn for Nasaem: navy shapes, a gold accent and
 // a pale shadow, one 48×48 family. The website uses an identical copy
 // (web/src/lib/service-art.js; mobile/tests/shared-with-website.test.mjs compares them).
-const N = "#102D50";
-const B = "#124B85";
-const G = "#D8AC55";
-const P = "#DCE7F3";
+const N = "#101d49";
+const B = "#2e3791";
+const G = "#fab60d";
+const P = "#dcdff3";
 const W = "#FFFFFF";
 const shadow = `<ellipse cx="24" cy="42.5" rx="16" ry="2.5" fill="${P}"/>`;
 const visaPage = `<rect x="8" y="6" width="32" height="35" rx="4.5" fill="${N}"/><rect x="11" y="9" width="26" height="29" rx="2.5" fill="${W}"/>`;
 
 export const SERVICE_ART = {
-  umrah: `${shadow}<path d="M8 15.5 24 8l16 7.5V36L24 42 8 36Z" fill="${N}"/><path d="M24 22.5V42l16-6V15.5Z" fill="${B}"/><path d="M8 15.5 24 8l16 7.5-16 7Z" fill="#2A5F9B"/><path d="M8 20.2 24 27v3.6L8 23.9Zm32 0L24 27v3.6l16-6.7Z" fill="${G}"/><path d="M29.5 32.2l5-1.9v8.1l-5 1.9Z" fill="${G}"/>`,
+  umrah: `${shadow}<path d="M8 15.5 24 8l16 7.5V36L24 42 8 36Z" fill="${N}"/><path d="M24 22.5V42l16-6V15.5Z" fill="${B}"/><path d="M8 15.5 24 8l16 7.5-16 7Z" fill="#4a53ad"/><path d="M8 20.2 24 27v3.6L8 23.9Zm32 0L24 27v3.6l16-6.7Z" fill="${G}"/><path d="M29.5 32.2l5-1.9v8.1l-5 1.9Z" fill="${G}"/>`,
   egypt: `${shadow}<path d="M24 5 40 10.5V22c0 10.4-6.6 16.7-16 20.5C14.600 38.700 8 32.400 8 22V10.500Z" fill="${N}"/><path d="M24 9v29.300C16.600 35 11.500 30 11.500 22v-9Z" fill="${B}"/><circle cx="31.500" cy="15.500" r="2.800" fill="${G}"/><path d="m12.500 30 8.500-13 8.500 13Z" fill="${G}"/><path d="M21 17l8.500 13H24Z" fill="#B98A35"/><path d="m25.500 30 5-7.500 5 7.500Z" fill="${W}"/>`,
   ethiopia: `${shadow}${visaPage}<path d="M20.500 33.500 22 14.500c.2-2 3.800-2 4 0l1.500 19Z" fill="${B}"/><path d="M24 13v20.500h3.500L26 14.500C25.900 13.500 25 13 24 13Z" fill="${N}"/><path d="M22.300 18h3.400M22 22h4M21.700 26h4.600" stroke="${G}" stroke-width="1.400"/><rect x="16" y="33" width="16" height="2.600" rx="1" fill="${G}"/>`,
   uganda: `${shadow}${visaPage}<circle cx="24" cy="19" r="5" fill="${G}"/><path d="M12.500 31 20 20.500l5 6.500 3.500-4.500 7 8.500Z" fill="${B}"/><path d="m20 20.500 2.300 3L20 25.200l-2-1.800Z" fill="${W}"/><path d="M12.500 31h23v4.500h-23Z" fill="${N}"/><path d="M15 33.300c1.500-1 3-1 4.500 0s3 1 4.500 0 3-1 4.500 0 3 1 4.500 0" fill="none" stroke="${G}" stroke-width="1.200"/>`,

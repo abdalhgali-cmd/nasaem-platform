@@ -76,10 +76,11 @@ export function setLoading(button, loading, label) {
   button.disabled = loading;
   button.dataset.loading = loading ? "1" : "0";
   if (loading) {
-    button.dataset.originalText = button.dataset.originalText || button.textContent;
+    button.dataset.originalHtml = button.dataset.originalHtml || button.innerHTML;
     button.textContent = label || "جارٍ المعالجة…";
   } else {
-    button.textContent = button.dataset.originalText || button.textContent;
+    if (button.dataset.originalHtml) button.innerHTML = button.dataset.originalHtml;
+    delete button.dataset.originalHtml;
   }
 }
 

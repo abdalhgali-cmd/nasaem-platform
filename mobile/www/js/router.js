@@ -58,9 +58,8 @@ async function render(entry, { isRoot = false, direction = "fade" } = {}) {
   screenEl.innerHTML = definition.chrome
     ? `
     <header class="screen-head ${isRoot ? "screen-head-root" : ""}">
-      ${isRoot ? "" : `<button class="icon-btn back-btn" aria-label="رجوع">${icon("chevron-start", { size: 24 })}</button>`}
       <h1>${esc(entry.title || "")}</h1>
-      <span class="screen-head-spacer"></span>
+      ${isRoot ? "" : `<button class="icon-btn back-btn" aria-label="رجوع">${icon("arrow-left", { size: 28 })}</button>`}
     </header>
     <div class="screen-body screen-enter screen-enter-${direction}" id="screenBody"></div>
   `

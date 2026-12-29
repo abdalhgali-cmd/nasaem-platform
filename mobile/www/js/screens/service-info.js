@@ -25,7 +25,7 @@ import {
 import { fixedPricing } from "../pricing-view.js";
 
 const START_TITLES = {
-  umrah: "العمرة",
+  umrah: "طلب العمرة",
   flights: "تذاكر الطيران",
   ferries: "العبّارات",
   hotels: "حجز الفنادق",

@@ -122,7 +122,7 @@ function GroupProgram({ group }: { group: UmrahGroup }) {
         <div><dt className="text-xs text-muted-foreground">المغادرة</dt><dd className="font-bold" data-testid="umrah-group-departure">{groupTime(group.departureAt)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">العودة</dt><dd className="font-bold">{groupTime(group.returnAt)}</dd></div>
       </dl>
-      <ol className="space-y-3 border-s-2 border-[#d6aa4b] ps-4">
+      <ol className="space-y-3 border-s-2 border-[#fab60d] ps-4">
         {group.events.map((event, index) => (
           <li key={`${event.startsAt}-${index}`} className="text-sm">
             <time dateTime={event.startsAt} className="text-xs text-muted-foreground">{groupTime(event.startsAt)}</time>
@@ -300,12 +300,12 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
   return (
     <section className="mt-3 grid gap-4 rounded-2xl border border-border bg-background p-4" aria-labelledby={`umrah-title-${requestId}`} data-testid="umrah-journey">
       <header className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-[#d6aa4b]" aria-hidden>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-[#fab60d]" aria-hidden>
           <Landmark className="size-5" />
         </span>
         <div>
           <h3 id={`umrah-title-${requestId}`} className="text-base font-bold text-primary">{journey.title}</h3>
-          <p className="text-sm font-semibold text-[#b88a2a]" role="status" data-testid="umrah-status">{journey.status}</p>
+          <p className="text-sm font-semibold text-[#8a5f00]" role="status" data-testid="umrah-status">{journey.status}</p>
         </div>
       </header>
 
@@ -325,7 +325,7 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
             hidden
             type="button"
             onClick={runAction}
-            className="min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground outline-none transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-[#d6aa4b]"
+            className="min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground outline-none transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-[#fab60d]"
             data-testid="umrah-action"
             data-action={journey.primaryAction.key}
           >
@@ -400,11 +400,11 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
             data-state={stage.state}
           >
             {index < journey.stages.length - 1 ? (
-              <span aria-hidden className={`absolute top-6 bottom-0.5 w-0.5 start-[10px] ${stage.state === "done" ? "bg-[#d6aa4b]" : "bg-border"}`} />
+              <span aria-hidden className={`absolute top-6 bottom-0.5 w-0.5 start-[10px] ${stage.state === "done" ? "bg-[#fab60d]" : "bg-border"}`} />
             ) : null}
             <span
               aria-hidden
-              className={`grid size-[22px] shrink-0 place-items-center rounded-full border-2 ${stage.state === "done" ? "border-[#d6aa4b] bg-[#d6aa4b] text-white" : stage.state === "current" ? "border-primary bg-background ring-4 ring-primary/10" : "border-border bg-background"}`}
+              className={`grid size-[22px] shrink-0 place-items-center rounded-full border-2 ${stage.state === "done" ? "border-[#fab60d] bg-[#fab60d] text-white" : stage.state === "current" ? "border-primary bg-background ring-4 ring-primary/10" : "border-border bg-background"}`}
             >
               {stage.state === "done" ? <Check className="size-3" /> : null}
             </span>

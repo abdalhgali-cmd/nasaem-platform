@@ -56,7 +56,7 @@ export function EgyptClearanceHero({
   const mobileImage = heroImageMobileUrl || desktopImage;
 
   return (
-    <section className="relative isolate min-h-[680px] overflow-hidden bg-[#071d45] text-white sm:min-h-[720px] lg:min-h-[650px]">
+    <section className="relative isolate min-h-[680px] overflow-hidden bg-[#0f1b45] text-white sm:min-h-[720px] lg:min-h-[650px]">
       <div
         aria-hidden
         className="absolute inset-0 bg-cover bg-[position:35%_center] sm:hidden"
@@ -80,7 +80,7 @@ export function EgyptClearanceHero({
       ) : null}
       <div
         aria-hidden
-        className="absolute inset-0 bg-gradient-to-b from-[#061b42]/35 via-[#071d45]/58 to-[#061a3e]/95 lg:bg-gradient-to-l lg:from-[#061b42]/95 lg:via-[#071d45]/72 lg:to-[#071d45]/14"
+        className="absolute inset-0 bg-gradient-to-b from-[#061b42]/35 via-[#0f1b45]/58 to-[#061a3e]/95 lg:bg-gradient-to-l lg:from-[#061b42]/95 lg:via-[#0f1b45]/72 lg:to-[#0f1b45]/14"
       />
       <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-l from-[#ce1126] via-white to-[#171717]" />
 
@@ -101,7 +101,7 @@ export function EgyptClearanceHero({
       <Container className="relative flex min-h-[680px] items-center py-14 sm:min-h-[720px] sm:py-9 lg:min-h-[650px]">
         <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)]">
           <FadeIn className="order-2 lg:order-1">
-            <div className="mx-auto max-w-xl rounded-[2rem] border border-white/15 bg-[#071d45]/74 p-5 shadow-2xl shadow-black/20 backdrop-blur-md sm:p-7 lg:mx-0">
+            <div className="mx-auto max-w-xl rounded-[2rem] border border-white/15 bg-[#0f1b45]/74 p-5 shadow-2xl shadow-black/20 backdrop-blur-md sm:p-7 lg:mx-0">
               <div className="flex items-center gap-3 border-b border-white/10 pb-4">
                 <span className="flex size-11 items-center justify-center rounded-2xl bg-accent/15 text-accent">
                   <MapPin className="size-5" />
@@ -159,7 +159,7 @@ export function EgyptClearanceHero({
               <span className="text-white/90">الموافقة الأمنية لمصر</span>
             </nav>
 
-            <span className="mt-6 inline-flex items-center gap-2 rounded-full border border-accent/45 bg-[#071d45]/55 px-4 py-2 text-xs font-bold text-accent backdrop-blur-sm">
+            <span className="mt-6 inline-flex items-center gap-2 rounded-full border border-accent/45 bg-[#0f1b45]/55 px-4 py-2 text-xs font-bold text-accent backdrop-blur-sm">
               <EgyptFlagAccent />
               خدمة السفر إلى مصر
             </span>
@@ -180,7 +180,7 @@ export function EgyptClearanceHero({
                 asChild
                 variant="outline"
                 size="lg"
-                className="min-w-40 border-white/35 bg-[#071d45]/25 text-white backdrop-blur-sm hover:border-white hover:bg-white/10"
+                className="min-w-40 border-white/35 bg-[#0f1b45]/25 text-white backdrop-blur-sm hover:border-white hover:bg-white/10"
               >
                 <Link href="/track">تتبع طلبك</Link>
               </Button>
@@ -195,7 +195,7 @@ export function EgyptClearanceHero({
 
       <div
         aria-hidden
-        className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#071d45]/45 to-transparent"
+        className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#0f1b45]/45 to-transparent"
       />
     </section>
   );

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 const LOGO_CLASS =
-  "h-16 max-h-[72px] w-auto shrink-0 sm:h-[4.5rem]";
+  "h-13 max-h-[60px] w-auto shrink-0 rounded-lg dark:bg-white dark:p-1 sm:h-14";
 
 const LOGO_ALT = "نسائم الحرمين للسفر والسياحة";
 
@@ -27,36 +27,18 @@ export function Logo({
       )}
       aria-label={`${LOGO_ALT} — الصفحة الرئيسية`}
     >
-      {/* Two color variants swapped by theme, not filters: the logo's navy
-          wordmark reads fine on light surfaces but loses contrast against
-          the dark theme's near-black background, so the dark variant has
-          that text recolored to white (icon artwork unchanged in both). */}
+      {/* The agency's own file, never recoloured: on the dark theme it sits
+          on white instead. */}
       {urls?.light ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={urls.light} alt={LOGO_ALT} className={cn(LOGO_CLASS, "block dark:hidden")} />
+        <img src={urls.light} alt={LOGO_ALT} className={cn(LOGO_CLASS, urls.dark && "dark:hidden")} />
       ) : (
-        <Image
-          src="/logo.png"
-          alt={LOGO_ALT}
-          width={1536}
-          height={1024}
-          priority
-          className={cn(LOGO_CLASS, "block dark:hidden")}
-        />
+        <Image src="/brand/logo.png" alt={LOGO_ALT} width={1200} height={439} sizes="200px" priority className={cn(LOGO_CLASS, urls?.dark && "dark:hidden")} />
       )}
       {urls?.dark ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={urls.dark} alt={LOGO_ALT} className={cn(LOGO_CLASS, "hidden dark:block")} />
-      ) : (
-        <Image
-          src="/logo-dark.png"
-          alt={LOGO_ALT}
-          width={1536}
-          height={1024}
-          priority
-          className={cn(LOGO_CLASS, "hidden dark:block")}
-        />
-      )}
+      ) : null}
     </Link>
   );
 }

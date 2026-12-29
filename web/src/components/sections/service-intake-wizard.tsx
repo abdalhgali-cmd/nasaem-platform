@@ -1950,7 +1950,7 @@ export function ServiceIntakeWizard({
       <div className="nx-flow">
       <StepRail steps={flowSteps} current={current} onGo={goToSection} disabled={submitting} />
       <div className="min-w-0">
-      <p className="mb-1 text-sm font-bold text-[#8a6420] dark:text-accent" data-testid="wizard-step-label">{stepCountText(stepIndex, steps.length)}: {stepNames[current] ?? ""}</p>
+      <p className="mb-1 text-sm font-bold text-[#8a5f00] dark:text-accent" data-testid="wizard-step-label">{stepCountText(stepIndex, steps.length)}: {stepNames[current] ?? ""}</p>
       {/* Release B — autosave is worth showing only once it has actually
           happened. "idle" renders nothing rather than promising a save the
           customer hasn't got yet, and a failed save says so plainly

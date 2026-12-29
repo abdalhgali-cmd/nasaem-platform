@@ -4,19 +4,19 @@
 
 :root {
   --color-background: #ffffff;
-  --color-section: #f5f7fa;
-  --color-foreground: #15243a;
+  --color-section: #f5f7fb;
+  --color-foreground: #14213d;
   --color-muted: #5b687c;
   --color-muted-foreground: #475569;
   --color-border: #dfe6ee;
   --color-card: #ffffff;
 
-  --color-primary: #124b85;
+  --color-primary: #2e3791;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #1b68a8;
+  --color-secondary: #3a44a8;
   --color-secondary-foreground: #ffffff;
-  --color-accent: #d8ac55;
-  --color-accent-foreground: #102d50;
+  --color-accent: #fab60d;
+  --color-accent-foreground: #101d49;
 
   /* Defaults to the same values as --color-primary so it renders
      identically until an admin sets a distinct button color (Theme
@@ -25,10 +25,10 @@
   --color-button-foreground: var(--color-primary-foreground);
 
   --color-success: #16a34a;
-  --color-ring: #124b85;
+  --color-ring: #2e3791;
 
   /* The brand navy: headings, the banner and finished steps. */
-  --color-navy: #102d50;
+  --color-navy: #101d49;
 }
 
 .dark {
@@ -40,19 +40,19 @@
   --color-border: #1c2740;
   --color-card: #0e162a;
 
-  --color-primary: #2f7bdb;
+  --color-primary: #5f68d6;
   --color-primary-foreground: #ffffff;
-  --color-secondary: #4aa0ec;
+  --color-secondary: #9aa2f0;
   --color-secondary-foreground: #06132a;
-  --color-accent: #e2bf55;
+  --color-accent: #fcc33a;
   --color-accent-foreground: #1a1405;
 
   /* Action surfaces need 4.5:1 against white; text accents stay lighter. */
-  --color-button: #2369c1;
+  --color-button: #3a44a8;
   --color-button-foreground: var(--color-primary-foreground);
 
   --color-success: #22c55e;
-  --color-ring: #4aa0ec;
+  --color-ring: #9aa2f0;
   --color-navy: #dbe7f7;
 }
 

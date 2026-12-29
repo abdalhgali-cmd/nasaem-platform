@@ -33,7 +33,7 @@ export function HomeTasks() {
     <div className="grid gap-3" data-testid="home-tasks">
       {open.map(({ request, turn }) => (
         <Link key={request.id} href="/account" className={`${card} ${turn.kind === "action" ? "border-2 border-accent" : "border border-border"}`} data-kind={turn.kind}>
-          <span className="grid flex-1"><span className="text-xs font-bold text-[#8a6420] dark:text-accent">{turn.kind === "action" ? `مطلوب منك — ${nameOf(request)}` : nameOf(request)}</span><b className="text-navy">{turn.title}</b>
+          <span className="grid flex-1"><span className="text-xs font-bold text-[#8a5f00] dark:text-accent">{turn.kind === "action" ? `مطلوب منك — ${nameOf(request)}` : nameOf(request)}</span><b className="text-navy">{turn.title}</b>
             {turn.kind === "waiting" ? <span className="text-xs text-muted-foreground">{[turn.detail, formatRequestUpdatedAt(request.latestUpdateAt || request.updatedAt || request.createdAt)].filter(Boolean).join(" · آخر تحديث ")}</span> : null}</span>
           <ArrowLeft className="size-5 shrink-0 text-primary dark:text-secondary" aria-hidden="true" />
         </Link>

@@ -2,7 +2,8 @@ import { api } from "../api.js";
 import { esc } from "../ui.js";
 import { icon } from "../icons.js";
 import { serviceArt } from "../service-art.js";
-import { EIGHT_SERVICES, searchServices, withPublished } from "../service-finder.js";
+import { EIGHT_SERVICES, HOME_GROUPS, searchServices, withPublished } from "../service-finder.js";
+import { photoHtml } from "../photos.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
 import { loadCatalog } from "../catalog.js";
 import { catalogDisplayMode } from "../catalog-display-policy.js";
@@ -24,49 +25,41 @@ export async function renderHomeScreen({ bodyEl }) {
   const name = signedIn ? firstName(getCustomer()?.fullName) : "";
   bodyEl.innerHTML = `
     <header class="hc-top nx-top">
-      <h1 class="nx-brand">
-        <img src="assets/brand/logo-mark.png" alt="" width="48" height="48">
-        <span><b>نسائم الحرمين</b><small>${signedIn && name ? `أهلًا ${esc(name)}` : "للسفر والسياحة"}</small></span>
-      </h1>
-      ${signedIn
-        ? `<button class="icon-btn home-bell" id="homeBell" aria-label="الإشعارات">${icon("bell", { size: 22 })}<span class="home-bell-dot" id="homeBellDot" hidden></span></button>
-           <button class="nx-enter" id="homeAccountBtn">${icon("user", { size: 18 })}<span>حسابي</span></button>`
-        : `<button class="nx-enter" id="homeLoginBtn">تسجيل الدخول</button>`}
+      <h1 class="nx-brand"><img src="assets/brand/logo.webp" alt="نسائم الحرمين للسفر والسياحة" width="760" height="278"></h1>
+      <button class="icon-btn home-bell" id="homeBell" aria-label="الإشعارات">${icon("bell", { size: 26 })}<span class="home-bell-dot" id="homeBellDot" hidden></span></button>
     </header>
     <div class="nx-home">
+      <section class="nx-hero" aria-labelledby="homeBannerTitle" id="homeHero">
+        ${photoHtml("home", { eager: true })}
+        <div class="nx-hero-copy"><h2 id="homeBannerTitle">رحلتك تبدأ هنا</h2>${signedIn && name ? `<p>أهلًا ${esc(name)}</p>` : ""}</div>
+      </section>
+
       <div class="nx-stack" id="homeTasks" aria-label="طلباتك"></div>
 
-      <section class="nx-banner" aria-labelledby="homeBannerTitle">
-        <img src="assets/art/makkah.svg" alt="" width="720" height="360">
-        <div class="nx-banner-copy">
-          <h2 id="homeBannerTitle">عمرتك من التأشيرة إلى العودة</h2>
-          <p>تأشيرة فقط، أو برنامج كامل يتابعه موظف مخصص.</p>
-          <button type="button" class="nx-cta" id="homeUmrahBtn">ابدأ طلب العمرة</button>
-        </div>
+      <label class="nx-search">${icon("search", { size: 26 })}<span class="sr-only">ابحث عن خدمة</span>
+        <input id="homeSearch" type="search" enterkeyhint="search" autocomplete="off" placeholder="ابحث عن خدمة"></label>
+      <div class="nx-results" id="homeResults" role="status" hidden></div>
+      <p class="field-hint stale-note" id="catalogStale" hidden>${icon("wifi-off", { size: 16 })} تعذّر تحديث الخدمات. افتح الخدمة لتحديث سعرها.</p>
+
+      <section class="nx-stack" aria-labelledby="homeServicesTitle" id="homeServicesSection">
+        <h2 id="homeServicesTitle" class="nx-gold-line">خدماتنا</h2>
+        <ul class="nx-cards" id="homeServices">${HOME_GROUPS.map((group) => groupCard(group)).join("")}</ul>
       </section>
 
       <button class="nx-track" id="homeTrackBtn">
-        ${icon("requests", { size: 24 })}
-        <span><b>تتبّع طلبك</b><small>${signedIn ? "كل طلباتك في مكان واحد" : "برقم هاتفك، دون حساب"}</small></span>
-        ${icon("chevron-start", { size: 18 })}
+        ${icon("route", { size: 34 })}<b>تتبّع طلبك</b>${icon("chevron-end", { size: 24 })}
       </button>
-
-      <section class="nx-stack" aria-labelledby="homeServicesTitle">
-        <h2 id="homeServicesTitle">خدماتنا</h2>
-        <label class="nx-search">${icon("search", { size: 22 })}<span class="sr-only">ابحث عن خدمة</span>
-          <input id="homeSearch" type="search" enterkeyhint="search" autocomplete="off" placeholder="مثلًا: باخرة، مصر، زيارة"></label>
-        <div class="nx-results" id="homeResults" role="status" hidden></div>
-        <p class="field-hint stale-note" id="catalogStale" hidden>${icon("wifi-off", { size: 16 })} تعذّر تحديث الخدمات. افتح الخدمة لتحديث سعرها.</p>
-        <div class="nx-services-wrap"><ul class="nx-services" id="homeServices">${EIGHT_SERVICES.map((service) => tile(service)).join("")}</ul></div>
+      <div class="nx-more">
         <button type="button" class="nx-quiet" id="homeSmartGuideBtn"><span>محتاج مساعدة في الاختيار؟</span>${icon("chevron-start", { size: 18 })}</button>
         <button type="button" class="nx-quiet" id="homeAllServicesBtn"><span>خدمات الوكالة الأخرى</span>${icon("chevron-start", { size: 18 })}</button>
-      </section>
+      </div>
     </div>`;
 
   let services = EIGHT_SERVICES.map((service) => ({ ...service, item: null }));
   let catalogReady = false;
   const open = async (key) => {
     tapFeedback();
+    if (key === "visas") return go("visaServices", {}, { title: "التأشيرات والموافقات", tab: "home" });
     // A tap before the catalog arrived waits for it instead of doing nothing.
     if (!catalogReady) await catalogLoad;
     const service = services.find((candidate) => candidate.key === key);
@@ -83,16 +76,18 @@ export async function renderHomeScreen({ bodyEl }) {
     const button = event.target.closest("[data-service]");
     if (button) open(button.dataset.service);
   });
-  bodyEl.querySelector("#homeUmrahBtn").addEventListener("click", () => open("umrah"));
   bodyEl.querySelector("#homeTrackBtn").addEventListener("click", () => goToTab("requests", "requests", { title: "طلباتي" }));
   bodyEl.querySelector("#homeSmartGuideBtn").addEventListener("click", () => go("smartGuide", {}, { title: "اختيار الخدمة", tab: "home" }));
   bodyEl.querySelector("#homeAllServicesBtn").addEventListener("click", () => go("services", {}, { title: "كل الخدمات", tab: "home" }));
-  bodyEl.querySelector("#homeLoginBtn")?.addEventListener("click", () => go("login", {}, { title: "تسجيل الدخول", tab: "account" }));
-  bodyEl.querySelector("#homeAccountBtn")?.addEventListener("click", () => goToTab("account", "account", { title: "حسابي" }));
-  bodyEl.querySelector("#homeBell")?.addEventListener("click", () => { tapFeedback(); go("notifications", {}, { title: "الإشعارات", tab: "home" }); });
+  // Notifications belong to an account; a guest is told so and may sign in.
+  bodyEl.querySelector("#homeBell").addEventListener("click", () => {
+    tapFeedback();
+    if (signedIn) go("notifications", {}, { title: "الإشعارات", tab: "home" });
+    else go("login", { notice: "سجّل الدخول لتصلك إشعارات طلباتك هنا. طلبات الزائر تتابعها من «تتبّع طلبك»." }, { title: "تسجيل الدخول", tab: "account" });
+  });
 
   const search = bodyEl.querySelector("#homeSearch");
-  const grid = bodyEl.querySelector(".nx-services-wrap");
+  const grid = bodyEl.querySelector("#homeServicesSection");
   search.addEventListener("input", () => {
     const query = search.value;
     const found = searchServices(query).slice(0, 4);
@@ -114,7 +109,7 @@ export async function renderHomeScreen({ bodyEl }) {
     if (!bodyEl.isConnected) return;
     // An old copy still finds the service; its own page refuses an old price.
     bodyEl.querySelector("#catalogStale").hidden = catalogDisplayMode(catalog) !== "REFRESH_REQUIRED";
-    bodyEl.querySelector("#homeServices").innerHTML = services.map((service) => tile(service, !service.item)).join("");
+    bodyEl.querySelector("#homeServices").innerHTML = HOME_GROUPS.map((group) => groupCard(group, !group.services.some((key) => services.find((service) => service.key === key)?.item))).join("");
   }).catch(() => {
     if (!bodyEl.isConnected) return;
     results.hidden = false;
@@ -126,8 +121,11 @@ export async function renderHomeScreen({ bodyEl }) {
   return { cleanup: () => {} };
 }
 
-function tile(service, unavailable = false) {
-  return `<li><button type="button" class="nx-service" data-service="${esc(service.key)}" ${unavailable ? "disabled" : ""}>${serviceArt(service.key, 48)}<span>${esc(service.short || service.label)}</span>${unavailable ? "<small>غير متاحة الآن</small>" : ""}</button></li>`;
+// A photograph with the service's name on it; the brand's own drawing where
+// there is no licensed photograph.
+function groupCard(group, unavailable = false) {
+  const photo = photoHtml(`card-${group.key}`, { sizes: "50vw" });
+  return `<li><button type="button" class="nx-card" data-service="${esc(group.key)}" ${unavailable ? "disabled" : ""}>${photo || serviceArt(group.key === "visas" ? "egypt" : group.key, 64)}<span>${esc(group.label)}</span>${unavailable ? "<small>غير متاحة الآن</small>" : ""}</button></li>`;
 }
 
 const task = ({ id, kind, small, title, text = "", art = "", data = "" }) => `

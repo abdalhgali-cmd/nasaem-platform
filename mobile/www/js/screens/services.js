@@ -59,11 +59,11 @@ export function openServiceItem(item, extra = {}) {
   const decided = Boolean(extra.resume || extra.packageId || extra.variantCode);
   if (isUmrahPackage(item)) {
     // The Umrah screen resolves the Umrah service itself when it is not cached.
-    go("umrah", { item: umrahService(), packageId: item.id, ...extra }, { title: "العمرة", tab: "home" });
+    go("umrah", { item: umrahService(), packageId: item.id, ...extra }, { title: "طلب العمرة", tab: "home" });
     return;
   }
   if (isUmrahEntry(item) && decided) {
-    go("umrah", { item, ...extra }, { title: "العمرة", tab: "home" });
+    go("umrah", { item, ...extra }, { title: "طلب العمرة", tab: "home" });
     return;
   }
   if (isEgyptClearanceItem(item) && decided) {

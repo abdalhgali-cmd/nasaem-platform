@@ -36,7 +36,7 @@ export function PageHero({
   const mobileImage = mobileImageUrl || desktopImage;
 
   return (
-    <section className="relative isolate overflow-hidden bg-gradient-to-b from-[#102d50] to-[#124b85] py-9 text-white sm:py-14">
+    <section className="relative isolate overflow-hidden bg-gradient-to-b from-[#101d49] to-[#2e3791] py-9 text-white sm:py-14">
       {mobileImage ? (
         <div
           aria-hidden
@@ -52,7 +52,7 @@ export function PageHero({
         />
       ) : null}
       {desktopImage ? (
-        <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-primary/80 to-[#0a2f70]/90" />
+        <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-primary/80 to-[#27307f]/90" />
       ) : null}
       {motionEnabled && motionVideoUrl ? (
         <video

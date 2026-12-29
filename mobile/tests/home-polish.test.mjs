@@ -1,3 +1,4 @@
+import { EIGHT_SERVICES, HOME_GROUPS } from "../www/js/service-finder.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -7,11 +8,14 @@ const helpSource = await readFile(new URL("../www/js/screens/help.js", import.me
 const shellSource = await readFile(new URL("../www/index.html", import.meta.url), "utf8");
 const accountSource = await readFile(new URL("../www/js/screens/account.js", import.meta.url), "utf8");
 
-test("home leads with what waits for the customer, then Umrah, tracking and the services", () => {
-  const order = ['id="homeTasks"', 'id="homeUmrahBtn"', 'id="homeTrackBtn"', 'id="homeServices"', 'id="homeSmartGuideBtn"'].map((part) => homeSource.indexOf(part));
+test("home follows the approved order: photograph, what waits for the customer, search, the four doors, tracking", () => {
+  const order = ['id="homeHero"', 'id="homeTasks"', 'id="homeSearch"', 'id="homeServices"', 'id="homeTrackBtn"', 'id="homeSmartGuideBtn"'].map((part) => homeSource.indexOf(part));
   assert.ok(order.every((at) => at > 0), order.join());
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.match(homeSource, /برقم هاتفك، دون حساب/);
+  assert.match(homeSource, /رحلتك تبدأ هنا/);
+  assert.deepEqual(HOME_GROUPS.map((group) => group.label), ["العمرة", "الطيران", "التأشيرات", "العبّارات"]);
+  // Every one of the eight services is behind exactly one of the four doors.
+  assert.deepEqual(HOME_GROUPS.flatMap((group) => group.services).sort(), EIGHT_SERVICES.map((service) => service.key).sort());
 });
 
 test("the tabs are home, requests, help and account; every service stays reachable from home", () => {

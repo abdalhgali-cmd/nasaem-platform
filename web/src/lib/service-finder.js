@@ -14,6 +14,14 @@ export const EIGHT_SERVICES = Object.freeze([
   { key: "flight", label: "تذاكر الطيران", short: "الطيران", start: "ابحث عن رحلة", codes: ["SVC-FLIGHT"], href: "/flights", place: "other", purpose: "transport", words: ["طيران", "تذكره", "تذاكر", "طياره", "رحله", "حجز طيران", "تاركو", "بدر"] },
 ]);
 
+// The four doors of the home screen; «التأشيرات» opens the five visas and approvals.
+export const HOME_GROUPS = Object.freeze([
+  { key: "umrah", label: "العمرة", services: ["umrah"], href: "/umrah" },
+  { key: "flight", label: "الطيران", services: ["flight"], href: "/flights" },
+  { key: "visas", label: "التأشيرات", services: ["egypt", "ethiopia", "uganda", "south-sudan", "family"], href: "/visas" },
+  { key: "ferry", label: "العبّارات", services: ["ferry"], href: "/ferries" },
+]);
+
 export function serviceByKey(key) {
   return EIGHT_SERVICES.find((service) => service.key === key) || null;
 }

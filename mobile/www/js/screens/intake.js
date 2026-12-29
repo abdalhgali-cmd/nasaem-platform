@@ -2,7 +2,7 @@ import { api, ApiError } from "../api.js";
 import { esc, toast, setLoading, confirmDialog } from "../ui.js";
 import { icon } from "../icons.js";
 import { go, goToTab, setBackInterceptor, setFlowMode } from "../router.js";
-import { countHtml, enterStep, savedText } from "../flow-view.js";
+import { stepPhotoHtml, tipHtml, countHtml, enterStep, savedText } from "../flow-view.js";
 import { arabicNumber, railHtml, stepHeadHtml } from "../step-rail.js";
 import { clearDraft, draftOwner, loadDraft, saveDraft as storeDraft } from "../drafts.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
@@ -246,6 +246,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
 
   bodyEl.innerHTML = `
     <div class="intake intake-single">
+      <div id="stepPhoto" hidden></div>
       <div class="nx-flow">
         <div id="railMount" class="nx-rail-mount"></div>
         <div class="nx-flow-main">
@@ -452,7 +453,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
         </section>` : "";
     stepBody.innerHTML = `
       ${questionsFirst ? questionsHtml : ""}
-      ${maxTravelers > 1 ? `<section class="form-section" id="countSection" data-step="count">${countHtml({ label: needsGuarantor ? "عدد المعتمرين" : "عدد المسافرين", value: v.travelers.length, min: 1, max: maxTravelers, esc, hint: needsGuarantor ? `كل ضامن يكفل حتى ${arabicNumber(MAX_PILGRIMS_PER_GUARANTOR)} معتمرين.` : "" })}</section>` : ""}
+      ${maxTravelers > 1 ? `<section class="form-section" id="countSection" data-step="count">${countHtml({ label: needsGuarantor ? "عدد المعتمرين" : "عدد المسافرين", value: v.travelers.length, min: 1, max: maxTravelers, esc, hint: needsGuarantor ? `كل ضامن يكفل حتى ${arabicNumber(MAX_PILGRIMS_PER_GUARANTOR)} معتمرين.` : "" })}${tipHtml(needsGuarantor ? "جهّز جواز سفر لكل معتمر." : "جهّز جواز سفر لكل مسافر.")}</section>` : ""}
       <section class="form-section" id="travelersSection" data-step="travelers">
         <div id="travelersBox">${v.travelers.map((traveler, index) => travelerCard(traveler, index, list)).join("")}</div>
         <p class="document-privacy-note">${icon("shield-check", { size: 18 })}<span>نستخدم المستندات لتنفيذ هذا الطلب، ويقتصر الوصول عليها على الموظفين المخولين.</span></p>
@@ -602,6 +603,10 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       hint: step === "review" ? "راجع كل شيء، ثم أرسل. يمكنك تعديل أي جزء." : "",
     });
     bodyEl.querySelector("#stepIntro").hidden = step !== firstStep();
+    // The photograph belongs to the light pages; a page of fields needs the room.
+    const photo = bodyEl.querySelector("#stepPhoto");
+    if (step === "count" && !photo.innerHTML) photo.innerHTML = stepPhotoHtml(needsGuarantor ? "step-umrah" : egyptMode ? "place-egypt" : "card-visas");
+    photo.hidden = step !== "count" || !photo.innerHTML;
     stepBody.dataset.step = step;
     stepBody.querySelectorAll(":scope > [data-step]").forEach((section) => { section.hidden = section.dataset.step !== step; });
     stepBody.querySelectorAll("[data-traveler]").forEach((card) => { card.hidden = Number(card.dataset.traveler) !== person; });
@@ -679,11 +684,13 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
     onBusyChange?.(busy);
     const list = steps();
     const at = list.findIndex((s) => s.key === step);
-    const extra = `<button type="button" class="nx-later" id="saveLaterBtn" ${busy ? "disabled" : ""}>حفظ ومتابعة لاحقًا</button><p class="nx-saved" id="savedNote" role="status">${esc(savedText(savedAt))}</p>`;
-    const back = at > 0 ? `<button type="button" class="secondary" id="prevStepBtn" ${busy ? "disabled" : ""}>رجوع</button>` : "";
+    // Pages with fields keep the room: the two quieter actions share one line.
+    stepActions.dataset.compact = ["count", "review"].includes(step) ? "0" : "1";
+    const back = at > 0 ? `<button type="button" class="link-btn nx-prev" id="prevStepBtn" ${busy ? "disabled" : ""}>الخطوة السابقة</button>` : "";
+    const extra = `<button type="button" class="secondary nx-later" id="saveLaterBtn" ${busy ? "disabled" : ""}>حفظ ومتابعة لاحقًا</button>${back}<p class="nx-saved" id="savedNote" role="status">${esc(savedText(savedAt))}</p>`;
     if (step !== "review") {
       const title = step === "travelers" && person < state.values.travelers.length - 1 ? `${travelerWord} ${arabicNumber(person + 2)}` : list[at + 1]?.title;
-      stepActions.innerHTML = `${back}<button type="button" class="primary" id="nextStepBtn" ${busy ? "disabled" : ""}>التالي: ${esc(title)}</button>${extra}`;
+      stepActions.innerHTML = `<button type="button" class="primary" id="nextStepBtn" ${busy ? "disabled" : ""}>${icon("arrow-right", { size: 26 })}<span>التالي: ${esc(title)}</span></button>${extra}`;
       stepActions.querySelector("#nextStepBtn").addEventListener("click", next);
     } else {
       const current = pricing();
@@ -698,7 +705,6 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
         unavailable: "السعر الثابت لم يعد متاحًا لهذا الخيار.",
       };
       stepActions.innerHTML = `
-        ${back}
         <button type="button" class="primary" id="nextStepBtn" ${canConfirm ? "" : 'disabled aria-disabled="true"'}>${label}</button>
         ${needsPriceCheck && priceCheckState !== "verified" ? `<p class="nx-saved" role="status" aria-live="polite">${esc(messages[priceCheckState] || "")}</p>` : ""}
         ${needsPriceCheck && (priceCheckState === "failed" || priceCheckState === "changed") && !pricingBlocked ? `<button type="button" class="nx-later" id="retryPriceBtn" ${busy ? "disabled" : ""}>إعادة المحاولة لتحديث السعر</button>` : ""}

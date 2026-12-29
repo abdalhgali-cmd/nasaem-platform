@@ -96,7 +96,7 @@ function PublishConfirm({ pending, detail, busy, onConfirm, onCancel }: { pendin
   if (whole && detail.travelers.length <= 1) detail.travelers.forEach((t) => covered.add(t.id));
   const remaining = detail.travelers.filter((t) => !covered.has(t.id));
   return (
-    <div role="dialog" aria-modal="false" aria-labelledby="publish-confirm-title" className="mt-3 rounded-xl border-2 border-[#d6aa4b] bg-[#d6aa4b]/5 p-3" data-testid="publish-confirm">
+    <div role="dialog" aria-modal="false" aria-labelledby="publish-confirm-title" className="mt-3 rounded-xl border-2 border-[#fab60d] bg-[#fab60d]/5 p-3" data-testid="publish-confirm">
       <p id="publish-confirm-title" className="font-black">تأكيد النشر للعميل</p>
       <p className="mt-1 text-sm"><b>{pending.label}</b>{visa ? " — تأشيرة" : ""}</p>
       <p className="text-sm" data-testid="publish-confirm-travelers">يخص: {whole ? (detail.travelers.length > 1 ? "غير مُسند" : "الطلب كاملًا") : pending.travelerIds.map(nameOf).join("، ")}</p>
@@ -375,7 +375,7 @@ export function CaseWorkflowPanel({ caseId, onChanged, only }: { caseId: string;
             {detail.deliverables.map((d) => (
               <li key={d.id} data-deliverable={d.id} className="flex flex-wrap items-center gap-2">
                 <a className="text-primary underline" href={`${API_URL}${base}/deliverables/${encodeURIComponent(d.id)}/file`} target="_blank" rel="noreferrer">{d.label}</a>
-                {detail.progress.umrah && d.kind ? <span className="rounded-full bg-[#d6aa4b]/15 px-2 py-0.5 text-[11px] font-black text-[#8a6417]" data-kind={d.kind}>{UMRAH_KIND_LABEL[d.kind] || d.kind}</span> : null}
+                {detail.progress.umrah && d.kind ? <span className="rounded-full bg-[#fab60d]/15 px-2 py-0.5 text-[11px] font-black text-[#8a6417]" data-kind={d.kind}>{UMRAH_KIND_LABEL[d.kind] || d.kind}</span> : null}
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-black ${d.publishedAt ? "bg-emerald-500/10 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{d.publishedAt ? "منشور للعميل" : "مسودة"}</span>
                 <span className="text-xs text-muted-foreground">يخص: {d.travelerIds.length ? d.travelerIds.map(nameOf).join("، ") : detail.travelers.length > 1 ? "غير مُسند" : "الطلب كاملًا"}</span>
                 {!d.publishedAt && can("PUBLISH_DELIVERABLE") ? <Button type="button" size="sm" variant="outline" disabled={busy || Boolean(pendingPublish)} data-testid="deliverable-publish" onClick={() => {

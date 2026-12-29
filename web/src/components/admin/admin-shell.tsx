@@ -270,7 +270,7 @@ export function AdminShell({ children, title, description }: { children: React.R
   const brand = (
     <Link href="/admin" className="block rounded-lg px-2 pb-4 pt-1">
       {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, fixed size */}
-      <img src="/brand/admin-logo-on-navy.png" alt="نسائم الحرمين للسفر والسياحة" width={216} height={79} className="h-auto w-[216px] max-w-full" />
+      <img src="/brand/logo.png" alt="نسائم الحرمين للسفر والسياحة" width={1200} height={439} className="h-auto w-[216px] max-w-full rounded-xl bg-white p-2" />
       <span className="mt-2 block text-[11.5px] font-bold text-[var(--nh-gold-300)]">مركز التحكم</span>
     </Link>
   );
@@ -310,7 +310,7 @@ export function AdminShell({ children, title, description }: { children: React.R
               </button>
               <Link href="/admin" className="flex shrink-0 items-center gap-2 lg:hidden" aria-label="نسائم الحرمين — مركز التحكم">
                 {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, fixed size */}
-                <img src="/brand/admin-emblem.png" alt="" width={36} height={33} className="h-8 w-auto" />
+                <img src="/brand/emblem.png" alt="" width={35} height={32} className="h-8 w-auto" />
               </Link>
               <nav aria-label="المسار" className="hidden min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground sm:flex">
                 <span className="shrink-0">مركز التحكم</span>

@@ -60,7 +60,7 @@ export default async function VisasPage({
         </Container>
       </section>
 
-      <section className="bg-gradient-to-b from-primary to-[#0a2f70] py-9 text-white">
+      <section className="bg-gradient-to-b from-primary to-[#27307f] py-9 text-white">
         <Container className="flex flex-col items-center gap-6 text-center">
           <h2 className="text-2xl font-extrabold sm:text-3xl">غير متأكد من المستندات المطلوبة لحالتك؟</h2>
           <p className="max-w-lg text-white/75">راسلنا على الواتساب وسيساعدك فريقنا في تحديد المستندات الدقيقة حسب جنسيتك ونوع طلبك.</p>
