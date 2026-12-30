@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { EIGHT_KEYS, openAppHome, openHomeService } from "./app-steps";
+import { EIGHT_KEYS, expectStep, openAppHome, openHomeService } from "./app-steps";
 import { assertNoHorizontalOverflow } from "./helpers";
 import { a11yProblems, largeText, smallTargets } from "./support/a11y";
 
@@ -43,4 +43,41 @@ test("text at twice the size still fits a small phone, step by step", async ({ p
   await expect(page.locator("#applicationForm")).toBeVisible({ timeout: 15_000 });
   expect.soft(await assertNoHorizontalOverflow(page), "first question").toBeLessThanOrEqual(0);
   await expect(page.locator("#nextStepBtn")).toBeVisible();
+});
+
+// The three screens the owner approved. A change here must be deliberate:
+// run this file with --update-snapshots and look at the new pictures.
+test("the approved screens keep their look", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const same = async (name: string) => {
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all([...document.images].map((image) => { image.loading = "eager"; return image.decode().catch(() => {}); }));
+    });
+    await expect(page).toHaveScreenshot(`${name}.png`, { animations: "disabled", maxDiffPixelRatio: 0.03 });
+  };
+  // A picture test only: a test price opens the count page, nothing is sent,
+  // the only package is chosen by itself, and the hour written under the form does not move.
+  await page.route("**/services/public/packages", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const visaOnly = (row: { code?: string }) => row.code === "SVC-UMRAH-VISA";
+    const priced = (row: Record<string, unknown>) => ({ ...row, pricingMode: "FIXED", basePrice: 450, currency: "SAR", priceUnit: "PER_TRAVELER" });
+    const data = Array.isArray(body.data) ? body.data.filter(visaOnly).map(priced) : { ...body.data, packages: body.data.packages.filter(visaOnly).map(priced) };
+    await route.fulfill({ response, json: { ...body, data } });
+  });
+  await page.clock.setFixedTime(new Date("2027-01-15T09:00:00Z"));
+  await page.goto("/index.html");
+  await expect(page.locator("#continueAsGuest")).toBeVisible({ timeout: 15_000 });
+  await same("sign-in");
+  await openAppHome(page);
+  await expect(page.locator("#homeServices [data-service]:not([disabled])")).toHaveCount(4);
+  await same("home");
+  await openHomeService(page, "umrah");
+  await page.locator("#startRequestBtn").click();
+  await expectStep(page, "count");
+  await page.locator('[data-count="1"]').click();
+  await expect(page.locator("#stepPhoto img")).toBeVisible();
+  await same("umrah-count");
 });

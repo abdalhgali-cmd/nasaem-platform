@@ -240,6 +240,7 @@ body[data-flow="1"] .nx-flow, body[data-flow="1"] .nx-brief { margin-bottom: 24p
 .nx-flow .package-kind { display: none; }
 .nx-flow .package-price { grid-column: 2; font-size: 1.125rem; color: var(--navy); display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; border: 0; padding: 0; background: none; text-align: start; }
 .nx-flow .package-price small { font-size: .9375rem; font-weight: 400; color: var(--text-muted); }
+.nx-flow .package-card .pending-price { grid-column: 2; font-size: .9375rem; text-align: start; color: var(--text-muted); }
 .nx-flow .package-included, .nx-flow .package-excluded { background: none; border: 0; padding: 0; display: flex; gap: 8px; font-size: .9375rem; line-height: 1.7; color: var(--text); }
 .nx-flow .package-excluded { color: var(--text-muted); }
 .nx-flow .variant-card { flex-direction: row; align-items: center; text-align: start; padding: 16px; min-height: 84px; }
@@ -469,7 +470,6 @@ button.nx-cal-day[aria-pressed="true"] i { color: #fab60d; }
 .stepper li.done .step-dot { background: var(--royal); border-color: var(--royal); color: #fff; }
 .stepper li.done::before { background: var(--royal); }
 .stepper li.current .step-dot { background: var(--royal); border-color: #fff; color: #fff; box-shadow: 0 0 0 3px var(--gold); }
-.progress-node-current .progress-circle { animation: none; }
 
 /* «رحلاتي», «وثائقي» and saved travelers */
 .nx-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 10px; margin-bottom: 18px; }
