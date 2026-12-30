@@ -30,6 +30,15 @@ for (const path of PAGES) {
   });
 }
 
+test("the photograph fills each service card of the home page", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/", { waitUntil: "networkidle" });
+  const cards = page.getByTestId("home-service-card");
+  expect(await cards.count()).toBeGreaterThan(0);
+  const uncovered = await cards.evaluateAll((all) => all.filter((card) => { const image = card.querySelector("img"); return image && (image.offsetHeight < card.clientHeight || image.offsetWidth < card.clientWidth); }).length);
+  expect(uncovered).toBe(0);
+});
+
 test("text at twice the size still fits a phone", async ({ page }) => {
   test.setTimeout(180_000);
   for (const path of ["/", "/umrah", "/ferries", "/flights", "/visas", "/visas/egypt-security-approval", "/visas/saudi-family-visit", "/about", "/track", "/account/login"]) {

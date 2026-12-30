@@ -18,7 +18,7 @@ export function AccountEntry() {
   const signedIn = useSignedIn(usePathname());
   return (
     <Link href={signedIn ? "/account" : "/account/login"} className="inline-flex min-h-[48px] min-w-0 items-center gap-2 rounded-xl border-[1.5px] border-primary px-[12px] text-sm font-bold leading-snug text-primary transition hover:bg-primary/5 dark:text-secondary" data-testid="header-account">
-      <UserRound className="size-[20px] shrink-0" aria-hidden="true" />{signedIn ? "حسابي" : "تسجيل الدخول"}
+      <UserRound className="size-[20px] shrink-0" aria-hidden="true" />{signedIn ? "حسابي" : <span className="whitespace-nowrap"><span className="max-[26rem]:sr-only">تسجيل </span>الدخول</span>}
     </Link>
   );
 }
