@@ -131,3 +131,104 @@ test("the website on a computer and a phone", async ({ browser }) => {
     await context.close();
   }
 });
+
+test("a flight, its place in «رحلاتي», and a service asked for after booking", async ({ browser }) => {
+  const phone = `090000${String(Date.now() + 1).slice(-4)}`;
+  const serial = String(Date.now()).slice(-6);
+  const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "ar", timezoneId: "Africa/Khartoum", storageState: await admin.storageState() });
+  const staff = await desk.newPage();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar", timezoneId: "Africa/Khartoum" });
+  const customer = await context.newPage();
+  const day = new Date(Date.now() + 15 * 86_400_000).toISOString().slice(0, 10);
+  await customer.goto(`${WEB}/flights`, { waitUntil: "networkidle" });
+  await customer.getByLabel("من", { exact: true }).fill("PZU");
+  await customer.getByLabel("إلى", { exact: true }).fill("JED");
+  await customer.getByLabel("تاريخ السفر").fill(day);
+  await customer.getByRole("button", { name: "بحث عن الرحلات" }).click();
+  const flight = customer.locator("article", { hasText: "TEST101" });
+  await flight.waitFor({ timeout: 30_000 });
+  await flight.scrollIntoViewIfNeeded();
+  await shot(customer, "50-flight-results");
+  await flight.getByRole("button", { name: "اختيار الرحلة" }).click();
+  await customer.getByRole("button", { name: "متابعة إلى بيانات المسافرين" }).click();
+  await customer.getByPlaceholder("الاسم الكامل").fill("خالد عثمان (تجريبي)");
+  await customer.getByPlaceholder("رقم الهاتف / واتساب").fill(phone);
+  await customer.getByPlaceholder("الاسم الأول حسب الجواز").fill("KHALID TEST");
+  await customer.getByPlaceholder("اسم العائلة حسب الجواز").fill("OSMAN");
+  await customer.getByPlaceholder("الجنسية").fill("سوداني");
+  await customer.getByPlaceholder("رقم الجواز").fill(`SYNT${serial}`);
+  await customer.locator('input[type="date"]').nth(-3).fill("1990-01-01");
+  await customer.getByRole("button", { name: "إرسال طلب الحجز" }).click();
+  await expect(customer.getByTestId("flight-request-sent")).toBeVisible({ timeout: 30_000 });
+  const id = (await customer.getByTestId("flight-request-reference").innerText()).trim();
+
+  const origin = { headers: { Origin: WEB } };
+  expect((await context.request.post(`${API}/tracking/request-code`, { ...origin, data: { phone } })).ok()).toBeTruthy();
+  let code = "";
+  await expect.poll(async () => { code = ((await data(await admin.get(`${API}/qa/otp-inbox`))) as { phone: string; code: string }[]).find((row) => row.phone === `+249${phone.slice(1)}`)?.code || ""; return code; }, { timeout: 20_000 }).toMatch(/^\d{6}$/);
+  expect((await context.request.post(`${API}/tracking/verify-code`, { ...origin, data: { phone, code } })).ok()).toBeTruthy();
+
+  await staff.goto(`${WEB}/admin/cases?requestId=${id}&tab=flight`, { waitUntil: "networkidle" });
+  const panel = staff.getByTestId("flight-case");
+  await panel.getByLabel("PNR *").fill(`P${serial}`);
+  await panel.getByLabel("آخر يوم للدفع *").fill(new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10));
+  await panel.getByLabel("الساعة (الخرطوم) *").fill("12:00");
+  await panel.getByLabel("الإجمالي المؤكد لكل المسافرين *").fill("120000");
+  await panel.getByRole("checkbox", { name: "تحققت من المقاعد والسعر لدى الشركة" }).check();
+  await shot(staff, "27-case-flight");
+  await panel.getByRole("button", { name: "تسجيل الحجز" }).click();
+  await expect(panel).toHaveAttribute("data-state", "RESERVED", { timeout: 15_000 });
+  await customer.goto(`${WEB}/track`, { waitUntil: "networkidle" });
+  const card = customer.getByTestId("flight-reservation");
+  const agree = customer.getByRole("button", { name: "موافقة على السعر", exact: true });
+  await agree.or(customer.getByRole("button", { name: "تم تحويل المبلغ" })).first().waitFor({ timeout: 30_000 });
+  await card.scrollIntoViewIfNeeded();
+  await shot(customer, "51-flight-price-to-accept");
+  if (await agree.isVisible()) await agree.click();
+  await expect(card).toHaveAttribute("data-state", "AWAITING_PAYMENT", { timeout: 15_000 });
+  await customer.getByRole("button", { name: "تم تحويل المبلغ" }).click();
+  await expect(card).toHaveAttribute("data-state", "PAYMENT_REVIEW", { timeout: 15_000 });
+  const base = `${API}/contact-requests/${id}`;
+  await data(await admin.post(`${base}/confirm-payment`, { data: { reason: "TEST مطابقة تجريبية" } }));
+  await data(await admin.post(`${base}/start-execution`, { data: {} }));
+  await staff.reload({ waitUntil: "networkidle" });
+  await panel.getByLabel("رقم التذكرة (13 رقمًا) *").fill(`906-${String(Date.now()).slice(-10)}`);
+  await panel.getByLabel("ملف التذكرة *").setInputFiles(PDF);
+  await panel.getByRole("button", { name: "نشر التذكرة" }).click();
+  await expect(panel).toHaveAttribute("data-state", "TICKETED", { timeout: 15_000 });
+
+  await data(await admin.put(`${API}/ticket-cases/services`, { data: Object.fromEntries(["CHECK_IN", "BAGGAGE", "SEAT", "ASSISTANCE", "RECEPTION"].map((kind) => [kind, { enabled: true, fee: null, currency: "SDG", terms: "" }])) }));
+  await staff.goto(`${WEB}/admin/features`, { waitUntil: "networkidle" });
+  await staff.getByTestId("after-booking-services").scrollIntoViewIfNeeded();
+  await shot(staff, "28-after-booking-services");
+  await customer.goto(`${WEB}/trips`, { waitUntil: "networkidle" });
+  await customer.getByTestId("trip-card").first().waitFor({ timeout: 30_000 });
+  await shot(customer, "52-trips");
+  await customer.getByTestId("trip-card").first().click();
+  await customer.getByTestId("trip-detail").waitFor();
+  await shot(customer, "53-trip", true);
+  await customer.goto(`${WEB}/track`, { waitUntil: "networkidle" });
+  await customer.getByTestId("after-booking").scrollIntoViewIfNeeded();
+  await customer.getByTestId("after-booking").getByRole("button").first().click();
+  await shot(customer, "54-after-booking");
+
+  // The app shows the same journey to the same phone.
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, locale: "ar", timezoneId: "Africa/Khartoum" });
+  const app = await phoneContext.newPage();
+  await openAppHome(app, APP);
+  await app.locator('#homeServices [data-service="visas"]').click();
+  await app.locator("#visaServices [data-service]").first().waitFor();
+  await shot(app, "31-visas");
+  await phoneContext.close();
+
+  for (const [name, url] of [["29-manager", "/admin/manager"], ["29-banners", "/admin/content"], ["29-ferries", "/admin/ferries"], ["29-prices", "/admin/service-prices"]]) {
+    await staff.goto(`${WEB}${url}`, { waitUntil: "networkidle" });
+    await shot(staff, name);
+  }
+  await customer.goto(`${WEB}/ferries`, { waitUntil: "networkidle" });
+  await customer.locator("[data-flow-step]").waitFor({ timeout: 30_000 });
+  await customer.locator("[data-flow-step]").scrollIntoViewIfNeeded();
+  await shot(customer, "55-ferry-calendar", true);
+  await context.close();
+  await desk.close();
+});

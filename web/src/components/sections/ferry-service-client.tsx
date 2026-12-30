@@ -108,7 +108,7 @@ export function FerryServiceClient() {
   const direct = !deciding && bookable && !special && Boolean(serviceId);
   return <>
     <PageHero eyebrow="الرحلات البحرية" breadcrumb="العبّارات" title="احجز رحلتك بالعبارة" description="بين سواكن وجدة. اختر الرحلة والدرجة، ثم أدخل بيانات كل مسافر." />
-    {deciding ? <section className="bg-section py-8"><Container><FormLoading /></Container></section> : null}
+    {deciding ? <section className="bg-section py-8"><Container><FormLoading photo="card-ferry" /></Container></section> : null}
     {direct ? <section className="bg-section py-8"><Container><div className="mx-auto max-w-4xl">
       <ApplicationForm visaTypeId={null} serviceId={serviceId} serviceName="حجز العبارات" photo="card-ferry" />
       <p className="mt-6 text-center text-sm text-muted-foreground">لا تجد رحلتك أو تريد ذهابًا وعودة؟ <button type="button" className="font-bold text-primary underline min-h-12 dark:text-secondary" onClick={() => setSpecial(true)}>أرسل طلبًا خاصًا</button></p>

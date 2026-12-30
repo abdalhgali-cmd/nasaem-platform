@@ -85,7 +85,7 @@ function SailingField({ options, label, value, onChange, id }: { options: { valu
         <div key={day} className="grid gap-2">
           <p className="font-bold text-navy">{dayText(day)}</p>
           {(rows as SailingRow[]).map((row) => (
-            <label key={row.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-4 py-3 text-base font-semibold ${value === row.value ? "border-primary bg-primary/5" : "border-[#9aa0b4] dark:border-border"}`}>
+            <label key={row.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] [overflow-wrap:anywhere] px-4 py-3 text-base font-semibold ${value === row.value ? "border-primary bg-primary/5" : "border-[#9aa0b4] dark:border-border"}`}>
               <input type="radio" name={id} aria-label={row.label} className="size-5 shrink-0 accent-primary" checked={value === row.value} onChange={() => onChange(row.value)} />
               <span className="grid gap-0.5"><b>{row.text}</b>{row.note ? <small className="text-sm font-normal text-muted-foreground">{row.note}</small> : null}</span>
             </label>
@@ -106,7 +106,7 @@ function FieldInput({ field, value, onChange, id }: { field: FormField; value: s
         <legend className="text-sm font-bold">{label}</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {options.map((option) => (
-            <label key={option.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-4 py-3 text-base font-semibold ${value === option.value ? "border-primary bg-primary/5" : "border-[#b9c7d6] dark:border-border"}`}>
+            <label key={option.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] [overflow-wrap:anywhere] px-4 py-3 text-base font-semibold ${value === option.value ? "border-primary bg-primary/5" : "border-[#b9c7d6] dark:border-border"}`}>
               <input type="radio" name={id} className="size-5 shrink-0 accent-primary" checked={value === option.value} onChange={() => onChange(option.value)} />{option.label}
             </label>
           ))}
@@ -168,9 +168,14 @@ const STEP_TITLES: Record<StepKey, string> = { choice: "تفاصيل الطلب"
 const CHOICE_TITLES: Record<string, string> = { COUNTRY_VISA: "نوع الطلب وعدد المسافرين", FAMILY_VISIT: "الدعوة وعدد الزوار", FERRY: "الرحلة وعدد المسافرين" };
 const blank = (value?: string) => !String(value ?? "").trim();
 
-/** Holds the form's place, so nothing below it jumps when it arrives. */
-export function FormLoading() {
-  return <p role="status" className="flex min-h-[80vh] items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="size-5 animate-spin" />جارٍ تحميل النموذج…</p>;
+/** Holds the form's place, photograph included, so nothing jumps when it arrives. */
+export function FormLoading({ photo }: { photo?: string }) {
+  return (
+    <div className="mx-auto min-h-[80vh] max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8">
+      {photo ? <StepPhoto name={photo} /> : null}
+      <p role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="size-5 animate-spin" />جارٍ تحميل النموذج…</p>
+    </div>
+  );
 }
 
 export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: { visaTypeId: string | null; serviceId: string | null; serviceName: string; photo?: string }) {
@@ -284,7 +289,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: {
     );
   }
   if (loadError) return <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center text-sm">{loadError}<Button type="button" variant="outline" size="sm" className="mx-auto mt-3" onClick={() => setReload((n) => n + 1)}>إعادة المحاولة</Button></div>;
-  if (!form) return <FormLoading />;
+  if (!form) return <FormLoading photo={photo} />;
 
   const requirementOf = new Map(form.requirements.map((r) => [r.id, r]));
   const slots = check?.documents ?? [];

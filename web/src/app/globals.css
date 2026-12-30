@@ -276,6 +276,8 @@
   .nx-site footer li + li { margin-top: 0; }
 }
 .nx-site a[href^="mailto:"] { overflow-wrap: anywhere; }
+/* A word longer than the line at a very large text size breaks instead of leaving the screen. */
+.nx-site :is(h1, h2, h3, h4, p, dt, dd, li) { overflow-wrap: break-word; }
 
 .nx-flow { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: start; }
 .nx-rail { position: sticky; top: 96px; margin: 0; padding: 0; list-style: none; display: grid; }

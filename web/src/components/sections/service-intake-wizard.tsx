@@ -1889,7 +1889,7 @@ export function ServiceIntakeWizard({
     );
   }
 
-  if (loadingCatalog) return <WizardSkeleton />;
+  if (loadingCatalog) return <WizardSkeleton photo={umrahFlow ? "step-umrah" : undefined} />;
 
   // A failed load is said as such, with a retry that keeps everything the
   // customer already entered (the wizard's state and saved draft are untouched).
@@ -1973,7 +1973,7 @@ export function ServiceIntakeWizard({
                 service === "package" ? item.id === effectiveServiceId : item.id === effectiveVisaTypeId;
               if ("applicationForm" in item && item.applicationForm) {
                 return (
-                  <Link key={item.id} href={resolveServiceHref(item as PublicVisaType)} className="flex items-center justify-between gap-3 rounded-2xl border border-border p-4 transition hover:border-primary/40">
+                  <Link key={item.id} href={resolveServiceHref(item as PublicVisaType)} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border p-4 transition hover:border-primary/40">
                     <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
                     <span className="text-xs font-bold text-primary">نموذج خاص</span>
                   </Link>
@@ -1990,7 +1990,7 @@ export function ServiceIntakeWizard({
                     isSelected ? "border-accent bg-accent/5" : "border-border hover:border-primary/40"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
                     {service !== "package" ? (
                       <span className="text-xs text-muted-foreground">{(item as PublicVisaType).country}</span>

@@ -31,8 +31,8 @@ for (const path of PAGES) {
 }
 
 test("text at twice the size still fits a phone", async ({ page }) => {
-  test.setTimeout(90_000);
-  for (const path of ["/", "/umrah", "/ferries", "/track", "/account/login"]) {
+  test.setTimeout(180_000);
+  for (const path of ["/", "/umrah", "/ferries", "/flights", "/visas", "/visas/egypt-security-approval", "/visas/saudi-family-visit", "/about", "/track", "/account/login"]) {
     await page.goto(path, { waitUntil: "networkidle" });
     await largeText(page);
     expect.soft(await assertNoHorizontalOverflow(page), path).toBeLessThanOrEqual(0);

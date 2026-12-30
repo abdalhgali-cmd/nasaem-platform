@@ -643,7 +643,11 @@ test("app · all eight services, each from the form to the file the customer ope
     await app.locator('#homeServices [data-service="visas"]').click();
     await app.locator('#visaServices [data-service="egypt"]').click({ timeout: 30_000 });
     await app.locator("#startRequestBtn").click();
-    await app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-BORDER"]').click({ timeout: 30_000 });
+    // The only open way in is chosen by itself; with two, the customer presses one.
+    const border = app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-BORDER"]');
+    const next = app.locator('#stepBody[data-step="count"]');
+    await border.or(next).filter({ visible: true }).first().waitFor({ timeout: 30_000 });
+    if (await border.isVisible()) await border.click();
     await intake("egypt");
   });
   await context.close();

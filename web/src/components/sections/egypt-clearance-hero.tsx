@@ -173,7 +173,7 @@ export function EgyptClearanceHero({
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
-              <Button asChild variant="gold" size="lg" className="min-w-44 shadow-lg shadow-black/15">
+              <Button asChild variant="gold" size="lg" className="shadow-lg sm:min-w-44 shadow-black/15">
                 <a href="#book">ابدأ طلب الموافقة</a>
               </Button>
               <Button
