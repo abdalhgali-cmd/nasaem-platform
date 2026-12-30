@@ -33,10 +33,10 @@ export async function Hero() {
             {hero.ctaLabel ? <Button asChild variant="gold" size="lg" className="mt-1 rounded-xl px-6 font-extrabold"><Link href={hero.ctaTarget || "/umrah"}>{hero.ctaLabel}</Link></Button> : null}
           </div>
         </div>
-        <div className="grid content-start gap-3 max-lg:has-[[data-testid=home-tasks]]:mt-4">
+        <div className="flex flex-col gap-3 max-lg:has-[[data-testid=home-tasks]]:mt-4">
           <HomeTasks />
-          <ul data-testid="homepage-trust-signals" aria-label="مزايا بدء الطلب من الموقع" className="hidden gap-4 rounded-2xl border border-border bg-card p-5 lg:grid">
-            {trustSignals.map(({ icon: Icon, label }) => <li key={label} className="flex items-center gap-3 text-sm"><Icon className="size-6 shrink-0 text-primary dark:text-secondary" aria-hidden="true" /><span>{label}</span></li>)}
+          <ul data-testid="homepage-trust-signals" aria-label="مزايا بدء الطلب من الموقع" className="hidden gap-4 rounded-2xl border border-border bg-card p-7 lg:grid lg:flex-1 lg:content-evenly">
+            {trustSignals.map(({ icon: Icon, label }) => <li key={label} className="flex items-center gap-4 text-base font-semibold"><Icon className="size-8 shrink-0 text-primary dark:text-secondary" aria-hidden="true" /><span>{label}</span></li>)}
           </ul>
         </div>
       </Container>

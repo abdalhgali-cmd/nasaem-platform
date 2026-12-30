@@ -70,7 +70,7 @@ export function FlightReservationCard({ requestId, flight, onActionComplete }: {
       {flight.previousPrice && flight.price ? <p className="mt-2 rounded-lg bg-amber-500/10 p-2 text-xs" data-testid="flight-price-change">تغيّر السعر عند الحجز: كان <bdi dir="ltr" className="line-through">{amount(flight.previousPrice)}</bdi> وأصبح <bdi dir="ltr" className="font-bold">{amount(flight.price)}</bdi>. وافق عليه أولًا ليُفتح الدفع.</p>
         : flight.price ? <p className="mt-2 text-xs">السعر المؤكد: <bdi dir="ltr" className="font-bold">{amount(flight.price)}</bdi></p>
           : flight.indicative ? <p className="mt-2 text-xs text-muted-foreground">السعر المبدئي <bdi dir="ltr">{amount(flight.indicative)}</bdi>، ويُؤكَّد قبل الدفع.</p> : null}
-      {clock ? <p className="mt-2 flex items-center gap-2 text-xs font-bold" data-testid="flight-countdown"><Timer className="size-4" />{clock.over ? "انتهت مهلة الدفع. حدّث الصفحة." : <>تنتهي مهلة الدفع بعد {clock.days ? `${clock.days} يوم و ` : ""}<bdi dir="ltr" className="font-mono">{clock.text}</bdi></>}</p> : null}
+      {clock ? <p className="mt-2 flex items-center gap-2 text-xs font-bold" data-testid="flight-countdown"><Timer className="size-4 shrink-0" />{clock.over ? "انتهت مهلة الدفع. حدّث الصفحة." : <span>تنتهي مهلة الدفع بعد {clock.days ? `${clock.days} يوم و ` : ""}<bdi dir="ltr" className="font-mono">{clock.text}</bdi></span>}</p> : null}
       {flight.paymentLock ? <p className="mt-2 text-xs text-muted-foreground">{flight.paymentLock}</p> : null}
       {flight.tickets.map((t) => <p key={t.number} className="mt-1 text-xs">تذكرة {t.travelers.join("، ")}: <bdi dir="ltr" className="font-mono font-bold">{t.number}</bdi></p>)}
       <div className="mt-3 flex flex-wrap gap-2">
