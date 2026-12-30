@@ -215,10 +215,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          cores: 4
-          ram-size: 4096M
+          cores: 3
           disable-animations: true
-          script: bash mobile/scripts/emulator-check.sh "$(find "$GITHUB_WORKSPACE/apk" -name '*.apk' | head -1)"
+          script: timeout 900 bash mobile/scripts/emulator-check.sh "$(find "$GITHUB_WORKSPACE/apk" -name '*.apk' | head -1)"
       - name: Keep the screens
         if: always()
         uses: actions/upload-artifact@v4
