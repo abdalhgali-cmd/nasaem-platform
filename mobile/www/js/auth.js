@@ -266,8 +266,9 @@ export async function requestPasswordReset(phone) {
   return api("/customer-auth/forgot-password", { method: "POST", body: JSON.stringify({ phone }) });
 }
 
+export const googleLoginSupported = () => Boolean(window.Capacitor?.Plugins?.GoogleIdentity);
 export async function googleLoginAvailable() {
-  if (!window.Capacitor?.Plugins?.GoogleIdentity) return false;
+  if (!googleLoginSupported()) return false;
   const response = await api("/customer-auth/google/challenge");
   return Boolean(response.data?.enabled);
 }

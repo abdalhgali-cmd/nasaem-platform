@@ -26,7 +26,7 @@ export function GoogleLoginButton() {
     let active = true;
     customerApi<Challenge>("/customer-auth/google/challenge")
       .then((value) => { if (active) setChallenge(value); })
-      .catch(() => { /* Password login remains available when configuration cannot load. */ });
+      .catch(() => { if (active) setChallenge({ enabled: false }); /* Password login remains available. */ });
     return () => { active = false; };
   }, [attempt]);
 
@@ -55,8 +55,10 @@ export function GoogleLoginButton() {
     return () => { active = false; };
   }, [ready, challenge, router]);
 
-  if (!challenge?.enabled) return null;
-  return <div className="mb-5 flex flex-col items-center gap-2">
+  // Its place is kept while the answer is on its way, so the links below do not move under the finger.
+  if (!challenge) return <div className="mb-5 min-h-11" />;
+  if (!challenge.enabled) return null;
+  return <div className="mb-5 flex min-h-11 flex-col items-center gap-2">
     <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive"
       onReady={() => setReady(true)} onError={() => setError("تعذّر تحميل Google؛ استخدم طريقة الدخول المعتادة أو أعد المحاولة.")} />
     <div ref={host} />

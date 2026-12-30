@@ -81,3 +81,19 @@ test("the approved screens keep their look", async ({ page }) => {
   await expect(page.locator("#stepPhoto img")).toBeVisible();
   await same("umrah-count");
 });
+
+test("Google's button arrives without moving what is under it", async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { Capacitor: unknown }).Capacitor = { Plugins: { GoogleIdentity: {} } }; });
+  let answer = () => {};
+  const asked = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route("**/customer-auth/google/challenge", async (route) => { await asked; await route.fulfill({ json: { success: true, data: { enabled: true, clientId: "test", nonce: "test" } } }); });
+  await page.goto("/index.html");
+  const guest = page.locator("#continueAsGuest");
+  await expect(guest).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator("#googleLogin")).toBeHidden();
+  const place = () => guest.evaluate((el) => (el as HTMLElement).offsetTop); // its place in the page, whatever the entrance animation is doing
+  const before = await place();
+  answer();
+  await expect(page.locator("#googleLogin")).toBeVisible();
+  expect(await place()).toBe(before);
+});

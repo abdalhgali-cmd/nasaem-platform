@@ -62,13 +62,13 @@ export function renderWelcomeScreen({ bodyEl, params = {} }) {
 // Google's own mark, in its own colours (Google's branding rules for sign-in).
 const GOOGLE_MARK = `<svg viewBox="0 0 48 48" width="26" height="26" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500Z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.300 5.500-4.800 7.200l7.700 6C44.400 38 47 31.900 47 24.600Z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-7.900-6.200a24 24 0 0 0 0 21.600l7.900-6.200Z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.500-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-7.900 6.200C6.500 42.600 14.600 48 24 48Z"/></svg>`;
 
+// The button keeps its place, unseen, until the server says whether Google
+// sign-in is on: appearing later it would push «إنشاء حساب» and «المتابعة
+// كزائر» down under the finger. A server that said no is remembered.
+const GOOGLE_OFF = "nh_google_off";
 async function wireGoogle(form, selector, returnTo) {
+  if (!auth.googleLoginSupported()) return;
   const submit = form.querySelector(selector);
-  try {
-    if (!(await auth.googleLoginAvailable()) || !form.isConnected) return;
-  } catch {
-    return;
-  }
   const button = document.createElement("button");
   button.type = "button";
   button.id = "googleLogin";
@@ -88,7 +88,16 @@ async function wireGoogle(form, selector, returnTo) {
       setLoading(button, false);
     }
   });
-  submit.after(button);
+  let wasOff = false;
+  try { wasOff = localStorage.getItem(GOOGLE_OFF) === "1"; } catch { /* asked again */ }
+  button.style.visibility = "hidden";
+  if (!wasOff) submit.after(button);
+  let available = null; // null: no answer, so nothing is learnt
+  try { available = await auth.googleLoginAvailable(); } catch { /* password sign-in remains */ }
+  try { if (available !== null) localStorage.setItem(GOOGLE_OFF, available ? "0" : "1"); } catch { /* not kept */ }
+  if (!available || !form.isConnected) { button.remove(); return; }
+  if (!button.isConnected) submit.after(button);
+  button.style.visibility = "";
 }
 
 export function renderLoginScreen({ bodyEl, params = {} }) {
