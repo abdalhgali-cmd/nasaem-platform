@@ -53,17 +53,21 @@ wait_for() { for _ in $(seq 1 45); do
   fi
   sleep 2; done; echo "::error::«$1» never appeared"; explain; return 1; }
 
+# Waits for $1 and presses it; a screen that changed in between is read again.
+press() { local n; for n in 1 2 3; do wait_for "$1" || return 1; tap "$1" && return 0; sleep 2; done
+  echo "::error::«$1» is written on the screen but could not be pressed"; explain; return 1; }
+
 wait_for "المتابعة كزائر"
 screen "1-start"
-tap "المتابعة كزائر"
+press "المتابعة كزائر"
 # The home screen shows a service as open only when the catalogue answers; the
 # country visas exist only in QA: opening one proves the app reached it.
 wait_for "خدماتنا"
 screen "2-home"
-tap "التأشيرات"
+press "التأشيرات"
 wait_for "تأشيرة أوغندا"
 screen "2-visas"
-tap "تأشيرة أوغندا"
+press "تأشيرة أوغندا"
 wait_for "المطلوب منك"
 screen "3-services-from-qa"
 if dump | grep -qF "لا يوجد اتصال بالإنترنت"; then echo "::error::the app says it is offline"; explain; exit 1; fi
