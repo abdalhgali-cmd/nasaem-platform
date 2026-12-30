@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import prisma from "../../config/database.js";
+import { dayRange, localOf } from "../../utils/airport-time.js";
 
 const FX_KEYS = {
   USD: "FX_USD_SDG",
@@ -97,6 +98,8 @@ function mapRow(row) {
     destination: { code: row.destination_code, name: row.destination_name },
     departureAt: row.departure_at,
     arrivalAt: row.arrival_at,
+    // Each time on its own airport's clock; null for an airport without a listed zone.
+    departureLocal: localOf(row.departure_at, row.origin_code || row.origin_name), arrivalLocal: localOf(row.arrival_at, row.destination_code || row.destination_name),
     durationMinutes: row.duration_minutes,
     stops: row.stops,
     baggage: row.baggage,
@@ -194,7 +197,9 @@ export async function deleteManualFlight(id) {
 
 function buildRouteWhere(leg) {
   const conditions = ["active = true", "departure_at >= $1", "departure_at < $2"];
-  const params = [normalizeDate(leg.departureDate), normalizeDate(leg.departureDate, true)];
+  // The day as the departure airport counts it.
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(leg.departureDate) ? dayRange(leg.departureDate, leg.from) : null;
+  const params = day ? [day.start, day.end] : [normalizeDate(leg.departureDate), normalizeDate(leg.departureDate, true)];
   if (leg.from) {
     conditions.push("(LOWER(origin_code) = LOWER($3) OR LOWER(origin_name) = LOWER($3))");
     params.push(normalizeText(leg.from));

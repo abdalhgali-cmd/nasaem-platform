@@ -4,7 +4,7 @@ import { EIGHT_SERVICES, FINDER_PLACES, FINDER_PURPOSES, finderResult, searchSer
 import { SERVICE_ART } from "../www/js/service-art.js";
 import { arabicNumber, railHtml, stepCountText } from "../www/js/step-rail.js";
 import { applicationSteps, emptyInStep, stepErrors, stepOfError } from "../www/js/application-steps.js";
-import { directionSwap, sailingDays } from "../www/js/ferry-choice.js";
+import { directionSwap, monthDay, sailingCalendar, sailingDays, sailingFieldHtml } from "../www/js/ferry-choice.js";
 import { groupRequests, NO_ACTION_NOW, requestTurn } from "../www/js/request-list-view.js";
 
 const esc = (value) => String(value ?? "");
@@ -82,6 +82,25 @@ test("sailings are grouped by day in order; the direction can be swapped", () =>
   const field = { options: [{ value: "A", label: "ذهاب" }, { value: "B", label: "إياب" }] };
   assert.match(directionSwap(field, "A", esc), /data-swap="B"/);
   assert.equal(directionSwap(field, "", esc), "");
+});
+
+test("the ferry calendar opens on the chosen or first sailing, counts each day and moves between months", () => {
+  const options = [["1", "2027-01-03"], ["2", "2027-01-03"], ["3", "2027-01-20"], ["4", "2027-03-01"]].map(([value, day]) => ({ value, label: `يوم ${day} — سفينة ${value}`, note: "الناقل: س" }));
+  const first = sailingCalendar(options);
+  assert.equal(first.day, "2027-01-03");
+  assert.deepEqual(first.months.map((month) => month.key), ["2027-01", "2027-03"]);
+  assert.deepEqual(first.months[0].cells.filter((cell) => cell.count).map((cell) => [cell.day, cell.count]), [["2027-01-03", 2], ["2027-01-20", 1]]);
+  assert.equal(first.months[0].cells.length, 31);
+  assert.equal(first.months[0].lead, 6); // 1 January 2027 is a Friday; the week starts on Saturday
+  assert.equal(monthDay(first, 1), "2027-03-01");
+  assert.equal(monthDay(first, -1), "");
+  assert.equal(sailingCalendar(options, "4").day, "2027-03-01");
+  assert.equal(sailingCalendar(options, "4", "2027-01-20").day, "2027-01-20");
+  const html = sailingFieldHtml({ key: "sailing", label: "الرحلة", options }, "", esc);
+  assert.equal((html.match(/type="radio"/g) || []).length, 4);
+  assert.equal((html.match(/data-cal-rows="[^"]+" hidden/g) || []).length, 2);
+  // An older server without a date in the label still lists its sailings.
+  assert.equal(sailingCalendar([{ value: "x", label: "رحلة خاصة" }]).months.length, 0);
 });
 
 test("whose turn it is comes from the server's own list", () => {

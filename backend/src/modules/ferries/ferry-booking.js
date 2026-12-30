@@ -17,6 +17,12 @@ export const FERRY_CODE = "SVC-FERRY";
 const WEEKDAY = new Intl.DateTimeFormat("ar-EG-u-nu-latn", { weekday: "long", timeZone: "UTC" });
 const fareText = (fare) => (fare ? ` — بالغ ${fare.adult}${fare.child === null ? "" : `، طفل ${fare.child}`}${fare.infant === null ? "" : `، رضيع ${fare.infant}`} ${fare.currency}` : " — السعر بعد المراجعة");
 const sailingText = (s) => `${WEEKDAY.format(s.travelDate)} ${day(s.travelDate)} — ${s.vessel.name}${s.departureTime ? ` — الإبحار ${s.departureTime}` : ""}${s.status === "POSTPONED" ? " (مؤجلة)" : ""}`;
+// Beside the ship: when to be at the port, when it arrives, who carries, and the lowest adult fare open on it.
+const sailingNote = (s) => {
+  const fares = s.open.map((c) => c.fare).filter(Boolean);
+  const least = fares.length ? fares.reduce((a, b) => (Number(b.adult) < Number(a.adult) ? b : a)) : null;
+  return [s.arriveBy && `الحضور ${s.arriveBy}`, s.arrivalTime && `الوصول ${s.arrivalTime}`, s.operator?.name && `الناقل: ${s.operator.name}`, least && new Set(fares.map((f) => f.currency)).size === 1 && `البالغ من ${least.adult} ${least.currency}`].filter(Boolean).join(" · ");
+};
 const refusal = (status, code, message) => ({ status, code, message });
 
 registerApplicationForm(FERRY_CODE, {
@@ -35,7 +41,7 @@ registerApplicationForm(FERRY_CODE, {
     const directions = Object.keys(DIRECTIONS).filter((key) => sailings.some((s) => s.direction === key));
     return [
       { key: "direction", label: "خط السير", scope: "CASE", type: "SELECT", required: true, options: directions.map((key) => ({ value: key, label: DIRECTIONS[key].label })) },
-      ...directions.map((key) => ({ key: "sailing", label: "الرحلة", scope: "CASE", type: "SELECT", required: true, list: true, showWhen: { direction: key }, options: sailings.filter((s) => s.direction === key).map((s) => ({ value: s.id, label: sailingText(s) })) })),
+      ...directions.map((key) => ({ key: "sailing", label: "الرحلة", scope: "CASE", type: "SELECT", required: true, list: true, showWhen: { direction: key }, options: sailings.filter((s) => s.direction === key).map((s) => ({ value: s.id, label: sailingText(s), note: sailingNote(s) })) })),
       ...sailings.map((s) => ({ key: "classKey", label: "الدرجة", scope: "CASE", type: "SELECT", required: true, showWhen: { sailing: s.id }, options: s.open.map(({ key, fare }) => ({ value: key, label: `${FERRY_CLASSES[key]}${fareText(fare)}` })) })),
     ];
   },

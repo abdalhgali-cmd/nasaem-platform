@@ -4,6 +4,7 @@ import { icon } from "../icons.js";
 import { setBackInterceptor } from "../router.js";
 import { renderApplicationForm } from "./application-form.js";
 import { attachAirportPicker } from "../airports.js";
+import { arrange, durationText, flightView, freshText, listTools, nextDay, stopsText } from "../flight-list.js";
 
 // Flights: the customer describes the trip (direction, cities, dates,
 // travelers), sees what the agency's inventory and provider offer, and sends a
@@ -99,9 +100,9 @@ export async function renderFlightsScreen({ bodyEl, params }) {
       // Only flights the agency published itself. External provider results
       // («trip») stay hidden while the airline integration is postponed: the
       // app never shows availability or fares the agency has not verified.
-      flights: [...(leg.manual || []), ...(stored[index]?.offers || []).filter((o) => o.source === "MONITOR").map((o) => ({ ...o, offerId: o.id, originCode: o.from, destinationCode: o.to, departureAt: `${o.date}${o.departTime ? ` ${o.departTime}` : " — الوقت يُؤكَّد مع الحجز"}`, price: o.prices.adult }))],
+      flights: [...(leg.manual || []), ...(stored[index]?.offers || []).filter((o) => o.source === "MONITOR").map((o) => ({ ...o, offerId: o.id }))],
       near: stored[index]?.alternatives || [],
-    }));
+    })).map((leg) => ({ ...leg, views: leg.flights.map(flightView), show: {} }));
     const chosen = new Map();
 
     const noResults = legs.every((leg) => !leg.flights.length);
@@ -109,7 +110,7 @@ export async function renderFlightsScreen({ bodyEl, params }) {
       ${noResults ? emptyState({ icon: "flight", title: "لا توجد رحلة مطابقة حالياً", hint: "يمكنك إرسال طلب حجز بهذه التفاصيل وسيتحقق فريقنا من البدائل المتاحة." }) : legs.map((leg) => `
         <section class="flight-leg" data-leg="${leg.index}">
           <h3>${esc(leg.title)}</h3>
-          ${leg.flights.length ? leg.flights.map((flight, i) => flightCard(flight, leg.index, i, search, res.currency)).join("") : `<p class="field-hint">لا توجد رحلات لهذا الاتجاه في التاريخ المحدد.</p>`}
+          ${leg.flights.length ? `${toolsHtml(leg)}<div class="flight-list" data-list="${leg.index}">${cardsHtml(leg, chosen)}</div><p class="field-hint">كل وقت بتوقيت مطاره.</p>` : `<p class="field-hint">لا توجد رحلات لهذا الاتجاه في التاريخ المحدد.</p>`}
         </section>`).join("")}
       ${legs.some((leg) => leg.near.length) ? `<div class="detail-block" id="nearDays"><b>أقرب الأيام المتاحة</b>${legs.filter((leg) => leg.near.length).map((leg) => `<p>${legs.length > 1 ? `${leg.index ? "العودة" : "الذهاب"}: ` : ""}${leg.near.map((d) => `<button type="button" class="chip-btn" data-near="${esc(d.date)}" data-leg="${leg.index}"><bdi>${esc(d.date)}</bdi> · من ${money(d.from, d.currency)}</button>`).join(" ")}</p>`).join("")}</div>` : ""}
       <div class="flight-actions">
@@ -117,6 +118,12 @@ export async function renderFlightsScreen({ bodyEl, params }) {
         <button class="${noResults ? "primary" : "link-btn"}" id="requestWithoutSelection">${noResults ? "إرسال طلب حجز بهذه التفاصيل" : "أرسل طلبًا دون اختيار رحلة محددة"}</button>
       </div>`;
 
+    resultsEl.querySelectorAll(".flight-tools").forEach((tools) => tools.addEventListener("change", () => {
+      const leg = legs[Number(tools.dataset.tools)];
+      const field = (name) => tools.querySelector(`[name="${name}"]`);
+      leg.show = { sort: field("sort")?.value, airline: field("airline")?.value || "", part: field("part")?.value || "", direct: Boolean(field("direct")?.checked), baggage: Boolean(field("baggage")?.checked) };
+      resultsEl.querySelector(`[data-list="${leg.index}"]`).innerHTML = cardsHtml(leg, chosen);
+    }));
     resultsEl.querySelectorAll("[data-near]").forEach((button) => button.addEventListener("click", () => {
       form.elements[button.dataset.leg === "1" ? "returnDate" : "date"].value = button.dataset.near;
       form.requestSubmit();
@@ -125,39 +132,52 @@ export async function renderFlightsScreen({ bodyEl, params }) {
     const refreshContinue = () => {
       if (continueBtn) continueBtn.disabled = !legs.filter((leg) => leg.flights.length).every((leg) => chosen.has(leg.index));
     };
-    resultsEl.querySelectorAll(".pick-flight-btn").forEach((button) => {
-      button.addEventListener("click", () => {
-        const legIndex = Number(button.dataset.leg);
-        const flight = legs[legIndex].flights[Number(button.dataset.index)];
-        chosen.set(legIndex, flight);
-        resultsEl.querySelectorAll(`.pick-flight-btn[data-leg="${legIndex}"]`).forEach((other) => {
-          const active = other === button;
-          other.classList.toggle("is-picked", active);
-          other.textContent = active ? "تم الاختيار" : "اختيار";
-          other.closest(".travel-card").classList.toggle("selected", active);
-        });
-        refreshContinue();
-      });
-    });
+    resultsEl.querySelectorAll(".flight-list").forEach((list) => list.addEventListener("click", (event) => {
+      const button = event.target.closest(".pick-flight-btn");
+      if (!button) return;
+      const leg = legs[Number(list.dataset.list)];
+      chosen.set(leg.index, leg.flights[Number(button.dataset.index)]);
+      list.innerHTML = cardsHtml(leg, chosen);
+      list.querySelector(".pick-flight-btn.is-picked")?.focus({ preventScroll: true });
+      refreshContinue();
+    }));
     continueBtn?.addEventListener("click", () => openIntake(bodyEl, item, { search, chosen }));
     resultsEl.querySelector("#requestWithoutSelection").addEventListener("click", () => openIntake(bodyEl, item, { search, chosen: new Map() }));
   }
 }
 
-// "2027-01-08T08:00:00.000Z" → the day and the local time; other text stays as given.
-function whenText(value) {
-  const at = /^\d{4}-\d{2}-\d{2}T/.test(String(value)) ? new Date(value) : null;
-  return at && !Number.isNaN(at.getTime()) ? new Intl.DateTimeFormat("ar-SD", { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "Africa/Khartoum" }).format(at) : String(value);
+// Orders and filters: only those the returned flights can answer.
+function toolsHtml(leg) {
+  const tools = listTools(leg.views);
+  if (leg.flights.length < 2) return "";
+  const select = (name, label, rows, all) => (rows.length > (all ? 0 : 1) ? `<label class="field"><span>${label}</span><select name="${name}">${all ? `<option value="">${all}</option>` : ""}${rows.map(([key, text]) => `<option value="${esc(key)}">${esc(text)}</option>`).join("")}</select></label>` : "");
+  const box = (name, label, shown) => (shown ? `<label class="nx-check"><input type="checkbox" name="${name}"><span>${label}</span></label>` : "");
+  const html = select("sort", "الترتيب", tools.sorts) + select("airline", "الشركة", tools.airlines.map((name) => [name, name]), "كل الشركات") + select("part", "وقت الإقلاع", tools.parts, "أي وقت") + box("direct", "المباشرة فقط", tools.direct) + box("baggage", "الأمتعة مذكورة", tools.baggage);
+  return html ? `<div class="flight-tools" data-tools="${leg.index}" role="group" aria-label="ترتيب الرحلات وتصفيتها">${html}</div>` : "";
 }
-function flightCard(flight, legIndex, index, search, fallbackCurrency) {
+function cardsHtml(leg, chosen) {
+  const order = arrange(leg.views, leg.show);
+  if (!order.length) return '<p class="info-note" role="status">لا رحلة بهذه التصفية. غيّرها لترى البقية.</p>';
+  return order.map((index) => flightCard(leg.views[index], leg.index, index, chosen.get(leg.index) === leg.flights[index])).join("");
+}
+const dayName = (date) => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat("ar-SD", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`)) : date);
+function flightCard(view, legIndex, index, picked) {
+  const middle = [durationText(view.minutes), stopsText(view.stops)].filter(Boolean);
+  const facts = [view.connection && `مدة التوقف ${durationText(view.connection)}`, view.cabin && `الدرجة: ${view.cabin}`, view.baggage && `الأمتعة: ${view.baggage}`, view.conditions && `الشروط: ${view.conditions}`].filter(Boolean);
   return `
-    <div class="travel-card">
-      <strong>${esc(flight.airline || flight.carrier || "رحلة")}</strong>
-      <span>${esc(flight.originCode || flight.from || search.from)} ← ${esc(flight.destinationCode || flight.to || search.to)}</span>
-      <small>${esc(whenText(flight.departureAt || flight.departureTime || search.date))}</small>
-      ${flight.price ? `<b>${money(flight.price, flight.currency || fallbackCurrency)}</b>` : ""}
-      <button type="button" class="secondary pick-flight-btn" data-leg="${legIndex}" data-index="${index}">اختيار</button>
-    </div>`;
+    <article class="travel-card flight-card ${picked ? "selected" : ""}">
+      <header><strong>${esc(view.airline || "رحلة")}</strong>${view.flightNumber ? `<bdi>${esc(view.flightNumber)}</bdi>` : ""}</header>
+      <p class="flight-day">${esc(dayName(view.date))}</p>
+      <div class="flight-line">
+        <span><b><bdi>${esc(view.departTime || "—")}</bdi></b><small>${esc(view.from)}</small></span>
+        <span class="flight-path"><small>${middle.map(esc).join(" · ")}</small><i aria-hidden="true"></i></span>
+        <span><b><bdi>${esc(view.arriveTime || "—")}</bdi>${nextDay(view) ? `<sup aria-label="يصل في يوم لاحق">${nextDay(view)}</sup>` : ""}</b><small>${esc(view.to)}</small></span>
+      </div>
+      ${view.departTime && view.arriveTime ? "" : `<p class="flight-fact">${view.departTime ? "وقت الوصول" : "الوقت"} يُؤكَّد مع الحجز.</p>`}
+      ${facts.map((fact) => `<p class="flight-fact">${esc(fact)}</p>`).join("")}
+      <footer><span class="flight-price">${view.price ? `<b>${money(view.price, "SDG")}</b><small>للبالغ، سعر مبدئي${freshText(view.updatedAt) ? ` · ${freshText(view.updatedAt)}` : ""}</small>` : "<small>السعر بعد مراجعة الموظف</small>"}</span>
+      <button type="button" class="secondary pick-flight-btn ${picked ? "is-picked" : ""}" data-leg="${legIndex}" data-index="${index}" aria-pressed="${picked}">${picked ? "تم الاختيار" : "اختيار"}</button></footer>
+    </article>`;
 }
 
 // The trip goes to the server's own form (application-forms/): it checks the

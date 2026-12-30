@@ -22,6 +22,8 @@ import {
   priceNote,
   FIXED_REQUEST_STEPS,
 } from "../service-view.js";
+import { stepPhotoHtml } from "../flow-view.js";
+import { servicePhoto } from "../photos.js";
 import { fixedPricing } from "../pricing-view.js";
 
 const START_TITLES = {
@@ -77,12 +79,14 @@ export async function renderServiceInfoScreen({ bodyEl, setTitle, params }) {
   const eight = eightOf(item);
   const [outcome, delivery] = OUTCOMES[eight?.key] || [item.description || item.name, "النتيجة داخل طلبك فور جاهزيتها."];
   setTitle?.(eight?.label || item.name);
+  const photo = eight ? servicePhoto(eight.key) : "";
   const duration = durationOf(item);
   const fixed = Boolean(fixedPricing(item));
   bodyEl.innerHTML = `
+    ${photo ? stepPhotoHtml(photo) : ""}
     <div class="nx-brief">
       <header class="nx-brief-head">
-        ${eight ? serviceArt(eight.key, 72) : `<span class="info-hero-icon">${icon(iconForService(item), { size: 34 })}</span>`}
+        ${photo ? "" : eight ? serviceArt(eight.key, 72) : `<span class="info-hero-icon">${icon(iconForService(item), { size: 34 })}</span>`}
         <h2>${esc(eight?.label || item.name)}</h2>
         ${item.description ? `<p>${esc(item.description)}</p>` : ""}
       </header>

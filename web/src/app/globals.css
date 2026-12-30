@@ -330,3 +330,27 @@ a.nx-card:hover > img { transform: scale(1.04); }
   .nx-auth-sheet { display: grid; align-content: center; margin: 0; border-radius: 0; padding-block: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .nx-photo-card > img { transition: none; } a.nx-card:hover > img { transform: none; } }
+
+/* The sailing calendar (the app and the website use the same names). */
+.nx-cal { border: 1.5px solid #d3d7e2; border-radius: 16px; padding: 10px; background: var(--color-card); }
+.nx-cal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nx-cal-head b { font-size: 1.125rem; color: var(--color-navy); text-align: center; }
+.nx-cal-head button { flex: none; width: 48px; height: 48px; border: 0; border-radius: 12px; background: none; color: var(--color-navy); font-size: 1.75rem; line-height: 1; }
+.nx-cal-head button:disabled { opacity: .35; }
+.nx-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; }
+.nx-cal-week { font-size: .8125rem; color: var(--color-muted-foreground); padding-block: 6px; overflow: hidden; }
+.nx-cal-day { position: relative; min-width: 0; min-height: 48px; padding: 0; display: grid; place-items: center; align-content: center; border: 0; border-radius: 12px; background: none; font: inherit; font-size: 1.0625rem; color: #6b7185; }
+button.nx-cal-day { background: #e6e9f7; color: #2e3791; font-weight: 800; cursor: pointer; }
+button.nx-cal-day[aria-pressed="true"] { background: #2e3791; color: #fff; }
+.nx-cal-day i { height: 8px; line-height: 8px; font-style: normal; font-size: .875rem; color: #8a5f00; }
+button.nx-cal-day[aria-pressed="true"] i { color: #fab60d; }
+.nx-cal-key { margin: 6px 4px 0; font-size: .9375rem; color: var(--color-muted-foreground); }
+.nx-cal-key i { font-style: normal; color: #8a5f00; }
+.dark .nx-cal-day { color: var(--color-muted-foreground); }
+.dark button.nx-cal-day { color: #2e3791; }
+.dark button.nx-cal-day[aria-pressed="true"] { color: #fff; }
+.nx-site button.nx-cal-day { min-width: 0; }
+.nx-flight-path { position: relative; height: 2px; background: #b4b9c6; }
+.nx-flight-path::before, .nx-flight-path::after { content: ""; position: absolute; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #2e3791; }
+.nx-flight-path::before { inset-inline-start: 0; }
+.nx-flight-path::after { inset-inline-end: 0; background: var(--color-accent); }

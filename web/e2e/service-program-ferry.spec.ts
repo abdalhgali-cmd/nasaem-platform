@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { fillApplication, webCount, webNext, webNextUntil } from "./app-steps";
+import { fillApplication, pickSailing, webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Ferries, from the staff timetable to a refunded ticket, on the website and
@@ -65,9 +65,7 @@ test.describe.serial("ferry", () => {
     const form = customer.getByTestId("application-form");
     await expect(form).toBeVisible({ timeout: 20_000 });
     await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check();
-    const sailing = form.getByRole("radio", { name: new RegExp(inDays(day)) });
-    if (await sailing.count()) await sailing.check();
-    else await form.getByLabel("الرحلة *").selectOption({ label: await form.getByLabel("الرحلة *").locator("option", { hasText: inDays(day) }).innerText() });
+    await pickSailing(form, inDays(day));
     await form.getByRole("radio", { name: /درجة أولى بسرير — بالغ 300/ }).check();
     await webCount(customer, 2);
     await webNext(customer);
@@ -175,7 +173,7 @@ test.describe.serial("ferry", () => {
       name: "TEST عميل العبّارة", phone: `09${String(Date.now()).slice(-8)}`, travelers: ["خالد عمر حسن علي"],
       choice: async () => {
         await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check();
-        await form.getByRole("radio", { name: new RegExp(inDays(day)) }).check({ timeout: 15_000 });
+        await pickSailing(form, inDays(day));
         await form.getByRole("radio", { name: /درجة أولى بسرير/ }).check();
       },
     });

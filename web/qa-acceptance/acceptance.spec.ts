@@ -1,6 +1,6 @@
 import path from "node:path";
 import { test, expect, request as newRequest, type APIRequestContext, type Browser, type Page } from "@playwright/test";
-import { fillApplication, fillIntake, webNext, webNextUntil } from "../e2e/app-steps";
+import { fillApplication, fillIntake, pickSailing, webNext, webNextUntil } from "../e2e/app-steps";
 
 // The eight services on a deployed QA, website and app, with synthetic people
 // and fixture prices named TEST (owner approval 2026-12-23). Each website
@@ -358,11 +358,7 @@ test("website · ferry: sailing, fare, payment, ticket", async () => {
   await p.goto(`${WEB}/ferries`, { waitUntil: "networkidle" });
   const form = p.getByTestId("application-form");
   await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check({ timeout: 30_000 });
-  const sailing = form.getByRole("radio", { name: new RegExp(inDays(sailDay)) });
-  const list = form.getByLabel("الرحلة *");
-  await expect(sailing.or(list).first()).toBeVisible();
-  if (await sailing.count()) await sailing.first().check();
-  else await list.selectOption({ label: await list.locator("option", { hasText: inDays(sailDay) }).first().innerText() });
+  await pickSailing(form, inDays(sailDay));
   await form.getByRole("radio", { name: /درجة أولى بسرير — بالغ 301/ }).check();
   await webNext(p);
   const card = form.getByTestId("application-traveler").first();
@@ -604,10 +600,7 @@ test("app · all eight services, each from the form to the file the customer ope
     const form = app.locator("#applicationForm");
     await fillApplication(app, { ...person, file: undefined, travelers: ["أحمد محمد علي حسن"], choice: async () => {
       await form.getByRole("radio", { name: "من سواكن إلى جدة" }).check({ timeout: 30_000 });
-      const sailing = form.locator('[name="c.sailing"]');
-      await sailing.first().waitFor();
-      if ((await sailing.first().evaluate((el) => el.tagName)) === "SELECT") await sailing.selectOption({ label: await sailing.locator("option", { hasText: inDays(sailDay) }).first().innerText() });
-      else await form.getByRole("radio", { name: new RegExp(inDays(sailDay)) }).first().check();
+      await pickSailing(form, inDays(sailDay));
       await form.getByRole("radio", { name: /درجة أولى بسرير/ }).check();
     } });
     await sendApplication("ferry");

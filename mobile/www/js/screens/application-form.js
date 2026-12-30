@@ -64,6 +64,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
   const steps = () => applicationSteps(form, check, values, { countGiven });
   let step = steps().some((s) => s.key === draft?.step) && restored ? draft.step : steps()[0].key;
   let person = 0;
+  let sailingDay = ""; // the day open on the ferry calendar
   if (restored) for (const s of steps()) { if (s.key === step) break; done.add(s.key); }
 
   const priceKey = () => (check?.price ? `${check.price.total} ${check.price.currency}` : "");
@@ -110,7 +111,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
   function choiceBody() {
     const fields = caseFields(form, values);
     return `
-      ${fields.map((f) => (f.key === "sailing" ? sailingFieldHtml(f, values.case[f.key], esc) : `${fieldHtml(f, `c.${f.key}`, values.case[f.key], esc)}${f.key === "direction" ? directionSwap(f, values.case[f.key], esc) : ""}`)).join("")}
+      ${fields.map((f) => (f.key === "sailing" ? sailingFieldHtml(f, values.case[f.key], esc, sailingDay) : `${fieldHtml(f, `c.${f.key}`, values.case[f.key], esc)}${f.key === "direction" ? directionSwap(f, values.case[f.key], esc) : ""}`)).join("")}
       ${countGiven ? "" : `<div class="nx-stack">${fields.length ? '<b class="field">كم عدد المسافرين؟</b>' : ""}${countHtml({ label: "عدد المسافرين", value: values.travelers.length, min: 1, max: form.maxTravelers, esc, hint: `حتى ${arabicNumber(form.maxTravelers)} في الطلب الواحد.` })}</div>`}`;
   }
 
@@ -380,8 +381,17 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     if (hit("#prevStepBtn")) { previous(); return; }
     const jump = hit("[data-go-step]");
     if (jump) { moveTo(jump.dataset.goStep); return; }
+    const calendarDay = hit("[data-cal]");
+    if (calendarDay) {
+      sailingDay = calendarDay.dataset.cal;
+      const box = calendarDay.closest("fieldset");
+      const field = caseFields(form, values).find((f) => f.key === "sailing");
+      box.outerHTML = sailingFieldHtml(field, values.case.sailing, esc, sailingDay);
+      bodyEl.querySelector(`.nx-cal-day[data-cal="${sailingDay}"]`)?.focus({ preventScroll: true });
+      return;
+    }
     const swap = hit("[data-swap]");
-    if (swap) { values.case = withValue(form.fields, values.case, "direction", swap.dataset.swap); saveSoon(); draw(); scheduleCheck(); return; }
+    if (swap) { values.case = withValue(form.fields, values.case, "direction", swap.dataset.swap); sailingDay = ""; saveSoon(); draw(); scheduleCheck(); return; }
     const count = hit("[data-count]");
     if (count) { setCount(values.travelers.length + Number(count.dataset.count)); return; }
     const gone = hit("[data-slot-remove]");

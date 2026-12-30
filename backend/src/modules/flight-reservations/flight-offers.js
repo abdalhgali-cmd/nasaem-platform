@@ -2,6 +2,7 @@
 // agency's own inventory and the fares the airline monitors sent. A search
 // never calls a supplier. A detail nobody recorded is null, never guessed.
 import prisma from "../../config/database.js";
+import { dayRange, localOf } from "../../utils/airport-time.js";
 import { money, sum } from "../../utils/money.js";
 import { parseDateOnly, todayInKhartoum } from "../egypt-clearance/egypt-approval-rules.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
@@ -31,10 +32,13 @@ async function inventoryRows({ from, to, start, end, id = null }) {
   return rows.filter((row) => new Date(row.departure_at) > new Date());
 }
 function inventoryOffer(row) {
+  // What the ticket says: each time on the clock of its own airport.
+  const leaves = localOf(row.departure_at, row.origin_code) || localOf(row.departure_at, "KRT");
+  const lands = localOf(row.arrival_at, row.destination_code);
   const seat = row.price_sdg === null ? null : String(money(row.price_sdg));
   return {
     id: `inv:${row.id}`, source: "AGENCY", airlineCode: null, airline: row.airline_name, flightNumber: row.flight_number, from: String(row.origin_code || "").toUpperCase(), to: String(row.destination_code || "").toUpperCase(),
-    date: dateOf(row.departure_at), departTime: new Date(row.departure_at).toISOString().slice(11, 16), arriveTime: new Date(row.arrival_at).toISOString().slice(11, 16), arriveDate: dateOf(row.arrival_at),
+    date: leaves.date, departTime: leaves.time, arriveTime: lands?.time ?? null, arriveDate: lands?.date ?? null,
     durationMinutes: row.duration_minutes, stops: row.stops, connectionMinutes: null, baggage: row.baggage, cabin: row.cabin, conditions: null, seats: row.available_seats,
     // The inventory holds one seat price; an infant's fare is confirmed by staff.
     prices: { adult: seat, child: seat, infant: null }, currency: "SDG", priceUpdatedAt: row.updated_at,
@@ -68,7 +72,7 @@ function monitorOffers(fares, { rates, rules, now, config }) {
 async function offersBetween({ from, to, start, days, now }) {
   const range = { start: at(start), end: at(addDays(start, days)) };
   const [rows, fares, context] = await Promise.all([
-    inventoryRows({ from, to, ...range }),
+    inventoryRows({ from, to, ...dayRange(start, from, days) }),
     prisma.supplierFare.findMany({ where: { origin: from, destination: to, departDate: { gte: range.start, lt: range.end } }, take: 3000 }),
     pricing(now),
   ]);

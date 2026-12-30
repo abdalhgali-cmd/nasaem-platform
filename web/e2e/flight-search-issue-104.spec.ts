@@ -28,6 +28,30 @@ const flight = (id: string, from: string, to: string, departureAt: string, arriv
 });
 
 test.describe("Issue #104 flight search", () => {
+  test("cards show each airport's own clock; order and filters come from the returned flights only", async ({ page }) => {
+    const at = (date: string, time: string) => ({ date, time });
+    await page.route("**/api/flights/booking/**", (route) => route.fulfill({ json: { success: true, data: { offers: [], alternatives: [], days: [] } } }));
+    await page.route("**/api/flights/search?**", (route) => route.fulfill({ json: { success: true, tripConfigured: false, legs: [{ leg: 1, trip: [], manual: [
+      { ...flight("3T301", "PZU", "JED", "2027-01-15T06:00:00Z", "2027-01-15T08:00:00Z", 250000), departureLocal: at("2027-01-15", "08:00"), arrivalLocal: at("2027-01-15", "11:00"), durationMinutes: 120 },
+      { ...flight("J4302", "PZU", "JED", "2027-01-15T20:00:00Z", "2027-01-15T23:30:00Z", 200000), airline: "BADR", stops: 1, departureLocal: at("2027-01-15", "22:00"), arrivalLocal: at("2027-01-16", "02:30"), durationMinutes: 210 },
+    ] }] } }));
+    await openFlights(page);
+    await page.getByLabel("تاريخ السفر").fill("2027-01-15");
+    await page.getByRole("button", { name: "بحث عن الرحلات" }).click();
+    const cards = page.getByTestId("flight-card");
+    await expect(cards).toHaveCount(2);
+    await expect(cards.first()).toContainText("J4302"); // the cheaper one first
+    await expect(cards.first()).toContainText("توقف واحد");
+    await expect(cards.first().getByLabel("يصل في يوم لاحق")).toBeVisible();
+    await expect(cards.last()).toContainText("11:00");
+    const tools = page.getByTestId("flight-tools");
+    await tools.getByLabel("الترتيب").selectOption("fastest");
+    await expect(cards.first()).toContainText("3T301");
+    await tools.getByLabel("المباشرة فقط").check();
+    await expect(cards).toHaveCount(1);
+    await expect(tools.getByLabel("الأمتعة مذكورة")).toHaveCount(0); // both state it: nothing to filter
+  });
+
   test("separates round-trip results and sends passenger categories", async ({ page }) => {
     let searchUrl = "";
     await page.route("**/api/flights/search?**", async (route) => {

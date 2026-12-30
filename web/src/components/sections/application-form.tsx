@@ -8,7 +8,7 @@ import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
 import { StepActions, StepHead, StepRail, StepTip } from "@/components/ui/step-rail";
 import { arabicNumber } from "@/lib/step-rail";
-import { sailingDays } from "@/lib/ferry-choice";
+import { WEEK, countText, dayText, monthDay, sailingCalendar } from "@/lib/ferry-choice";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
 import { API_URL } from "@/lib/api-url";
 import { customerAuthHeaders } from "@/lib/customer-api";
@@ -23,7 +23,7 @@ import { clearTypedDraft, readTypedDraft, saveTypedDraft } from "@/lib/typed-dra
 
 export type FormField = {
   key: string; label: string; scope: "CASE" | "TRAVELER"; type: "TEXT" | "NUMBER" | "DATE" | "SELECT" | "YES_NO" | "HIDDEN"; required?: boolean; shared?: boolean; hint?: string;
-  options?: { value: string; label: string }[]; suggestions?: string[]; showWhen?: Record<string, string | string[]>; minToday?: boolean; maxLength?: number;
+  options?: { value: string; label: string; note?: string }[]; suggestions?: string[]; showWhen?: Record<string, string | string[]>; minToday?: boolean; maxLength?: number;
 };
 type Requirement = { id: string; name: string; description: string | null; required: boolean; allowedMimeTypes: string[]; maxSizeBytes: number | null };
 type FormDescription = { kind: string; code: string; title: string; basics: { passportNo: boolean; birthDate: boolean; nationality?: boolean; arabicFourNames?: boolean }; maxTravelers: number; fields: FormField[]; notices: string[]; requirements: Requirement[]; documentsRequired: boolean };
@@ -55,26 +55,49 @@ function withValue(fields: FormField[], values: Values, key: string, value: stri
   return next;
 }
 
+type SailingRow = { value: string; label: string; text: string; note?: string };
+// The sailing: a month at a glance, the chosen day, then each ship on it.
+function SailingField({ options, label, value, onChange, id }: { options: { value: string; label: string; note?: string }[]; label: React.ReactNode; value: string; onChange: (value: string) => void; id: string }) {
+  const [wanted, setWanted] = React.useState("");
+  const calendar = sailingCalendar(options, value, wanted);
+  const month = calendar.months[calendar.index];
+  const move = (step: number, name: string, sign: string) => <button type="button" aria-label={name} disabled={!monthDay(calendar, step)} onClick={() => setWanted(monthDay(calendar, step))}>{sign}</button>;
+  return (
+    <fieldset className="grid gap-3 sm:col-span-2" data-field="sailing">
+      <legend className="mb-2 text-base font-bold">{label}</legend>
+      {month ? (
+        <div className="nx-cal" role="group" aria-label="أيام الرحلات">
+          <div className="nx-cal-head">{move(-1, "الشهر السابق", "‹")}<b aria-live="polite">{month.title}</b>{move(1, "الشهر التالي", "›")}</div>
+          <div className="nx-cal-grid">
+            {WEEK.map(([short]) => <span key={short} className="nx-cal-week" aria-hidden="true">{short}</span>)}
+            {month.cells.map((cell, index) => {
+              const style = index ? undefined : { gridColumnStart: month.lead + 1 };
+              return cell.count
+                ? <button key={cell.day} type="button" className="nx-cal-day" data-cal={cell.day} style={style} aria-pressed={cell.day === calendar.day} aria-label={`${dayText(cell.day)}، ${countText(cell.count)}`} onClick={() => setWanted(cell.day)}>{cell.text}<i aria-hidden="true">{"•".repeat(Math.min(cell.count, 3))}</i></button>
+                : <span key={cell.day} className="nx-cal-day" style={style} aria-hidden="true">{cell.text}</span>;
+            })}
+          </div>
+          <p className="nx-cal-key"><i aria-hidden="true">•</i> يوم فيه رحلة</p>
+        </div>
+      ) : null}
+      {calendar.days.filter(({ day }) => !day || day === calendar.day).map(({ day, rows }) => (
+        <div key={day} className="grid gap-2">
+          <p className="font-bold text-navy">{dayText(day)}</p>
+          {(rows as SailingRow[]).map((row) => (
+            <label key={row.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-4 py-3 text-base font-semibold ${value === row.value ? "border-primary bg-primary/5" : "border-[#9aa0b4] dark:border-border"}`}>
+              <input type="radio" name={id} aria-label={row.label} className="size-5 shrink-0 accent-primary" checked={value === row.value} onChange={() => onChange(row.value)} />
+              <span className="grid gap-0.5"><b>{row.text}</b>{row.note ? <small className="text-sm font-normal text-muted-foreground">{row.note}</small> : null}</span>
+            </label>
+          ))}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
 function FieldInput({ field, value, onChange, id }: { field: FormField; value: string; onChange: (value: string) => void; id: string }) {
   const label = <>{field.label}{field.required ? " *" : <span className="font-normal text-muted-foreground"> (اختياري)</span>}</>;
-  // Sailings: the days first, then each ship with its times and operator.
-  if (field.key === "sailing" && field.options?.length) {
-    return (
-      <fieldset className="grid gap-3 sm:col-span-2" data-field={field.key}>
-        <legend className="mb-2 text-base font-bold">{label}</legend>
-        {sailingDays(field.options).map(({ day, rows }) => (
-          <div key={day} className="grid gap-2">
-            <p className="font-bold text-navy">{day ? new Intl.DateTimeFormat("ar-SD-u-nu-arab", { weekday: "long", day: "numeric", month: "long" }).format(new Date(`${day}T12:00:00`)) : "رحلات أخرى"}</p>
-            {rows.map((row: { value: string; label: string; text: string }) => (
-              <label key={row.value} className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-4 py-3 text-base font-semibold ${value === row.value ? "border-primary bg-primary/5" : "border-[#b9c7d6] dark:border-border"}`}>
-                <input type="radio" name={id} aria-label={row.label} className="size-5 shrink-0 accent-primary" checked={value === row.value} onChange={() => onChange(row.value)} /><span aria-hidden="true">{row.text}</span>
-              </label>
-            ))}
-          </div>
-        ))}
-      </fieldset>
-    );
-  }
+  if (field.key === "sailing" && field.options?.length) return <SailingField key={field.options[0].value} options={field.options} label={label} value={value} onChange={onChange} id={id} />;
   const options = field.type === "YES_NO" ? [{ value: "true", label: "نعم" }, { value: "false", label: "لا" }] : field.options ?? [];
   if ((field.type === "SELECT" || field.type === "YES_NO") && options.length <= 4) {
     return (

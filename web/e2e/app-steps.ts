@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 // The customer app asks for a request one step at a time. These helpers walk
 // the steps the way a customer does: fill what the step shows, attach its
@@ -175,6 +175,15 @@ export async function fillApplication(app: Page, { name, phone, travelers, file,
   }
   await expectStep(app, until);
   return attached;
+}
+
+/** The sailing of this day (YYYY-MM-DD) on the ferry calendar, in the app or on the website. */
+export async function pickSailing(form: Locator, day: string) {
+  const cell = form.locator(`button.nx-cal-day[data-cal="${day}"]`);
+  await form.locator(".nx-cal").waitFor({ timeout: 15_000 });
+  for (let i = 0; i < 12 && !(await cell.count()); i += 1) await form.getByRole("button", { name: "الشهر التالي" }).click();
+  await cell.click();
+  await form.getByRole("radio", { name: new RegExp(day) }).first().check();
 }
 
 // ---- the ways in from the home screen
