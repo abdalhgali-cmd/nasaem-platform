@@ -34,8 +34,13 @@ adb logcat -b all -c || adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity"
 screen() { echo "at: $1"; adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml || true; }
-# bounds of the last element whose whole text is $1 (the tab bar comes last)
-where() { dump | tr '>' '\n' | grep -F -e "text=\"$1\"" -e "content-desc=\"$1\"" | tail -1 | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ' || true; }
+# Bounds of the last element whose whole text is $1 (the tab bar comes last),
+# or else of the one whose text begins with it (a card with a line under its name).
+where() {
+  local all found; all="$(dump | tr '>' '\n')"
+  found="$(grep -F -e "text=\"$1\"" -e "content-desc=\"$1\"" <<<"$all" || grep -F -e "text=\"$1 " <<<"$all" || true)"
+  tail -1 <<<"$found" | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ' || true
+}
 tap() { # its centre, once two readings agree: a screen still settling moves its buttons
   local b before=""
   for _ in 1 2 3 4 5 6; do b="$(where "$1")"; [ -n "$b" ] && [ "$b" = "$before" ] && break; before="$b"; sleep 1; done

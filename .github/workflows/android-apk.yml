@@ -185,13 +185,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: host, options: "-gpu swiftshader_indirect" }
-          - { name: novulkan, options: "-gpu swiftshader_indirect -feature -Vulkan" }
-          - { name: guest, options: "-gpu guest" }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -223,14 +216,16 @@ jobs:
           arch: x86_64
           profile: pixel_6
           cores: 3
-          emulator-options: -no-window ${{ matrix.options }} -no-snapshot -noaudio -no-boot-anim
+          # Drawn inside Android itself: the emulator's own renderer stops as a
+          # whole under a page of photographs on this machine without a GPU.
+          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: timeout 900 bash mobile/scripts/emulator-check.sh "$(find "$GITHUB_WORKSPACE/apk" -name '*.apk' | head -1)"
       - name: Keep the screens
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: emulator-screens-${{ matrix.name }}
+          name: emulator-screens
           path: emulator-screens
           if-no-files-found: ignore
           retention-days: 30
