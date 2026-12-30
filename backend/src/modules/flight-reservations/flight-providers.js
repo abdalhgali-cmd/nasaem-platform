@@ -28,4 +28,5 @@ const planned = (code, label, airlineCodes, requirements) => registerFlightProvi
 planned("TARCO", "تاركو للطيران", ["3T"], ["واجهة رسمية أو تفويض مكتوب من تاركو للحجز الآلي", "حساب وكالة مخصص للربط بصلاحيات محدودة", "بيئة اختبار من الشركة", "حدود الطلبات المسموحة ومهلة الحجز المبدئي"]);
 planned("BADR", "بدر للطيران", ["J4"], ["واجهة رسمية أو تفويض مكتوب من بدر للحجز الآلي", "حساب وكالة مخصص للربط", "بيئة اختبار من الشركة"]);
 planned("GNS", "نظام GNS", [], ["عقد وصول إلى GNS وشركات الطيران المتاحة فيه", "بيانات دخول للربط وبيئة اختبار"]);
+planned("TRIPSTACK", "نظام TripStack", [], ["عقد توزيع مع TripStack", "بيانات دخول للربط وبيئة اختبار", "شروط إعادة البيع والاسترداد"]);
 registerFlightProvider({ code: "MANUAL", label: "موظف حجز الطيران", connected: () => true, capabilities: { schedule: false, reserve: false, ticket: false }, requirements: [] });

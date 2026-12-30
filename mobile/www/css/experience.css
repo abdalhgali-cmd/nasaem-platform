@@ -511,3 +511,6 @@ p.nx-trip-warn { align-items: flex-start; margin: 0 0 14px; padding: 14px; borde
 .nx-file small { color: var(--text-muted); font-size: .9375rem; }
 .nx-file-group { margin-bottom: 24px; }
 .nx-file-group h2 { margin: 0; font-size: 1.375rem; color: var(--royal); }
+
+.nx-banner { aspect-ratio: auto; min-height: 140px; justify-items: start; text-align: start; padding: 16px; gap: 2px; }
+.nx-banner > small { font-size: 1rem; }

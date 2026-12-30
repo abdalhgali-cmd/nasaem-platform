@@ -21,6 +21,7 @@ export type HomepageSectionRecord = {
 export type HomepagePublicData = {
   hero: HomepageHero;
   sections: HomepageSectionRecord[];
+  banners?: { id: string; title: string; description: string | null; serviceCode: string; category: string; imageKey: string | null; version: number }[];
 };
 
 // Same resilience posture as getSiteAssetUrls(): server-side only, cached

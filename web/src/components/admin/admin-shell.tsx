@@ -76,6 +76,7 @@ const toolItem = (key: string, icon: NavItem["icon"]): NavItem => {
 export const navigationGroups: readonly { id: string; label: string; items: readonly NavItem[] }[] = [
   { id: "daily", label: "العمل اليومي", items: [
     { href: "/admin", label: "مركز العمليات", icon: Gauge },
+    { href: "/admin/manager", label: "نظرة المدير", icon: BarChart3, roles: MANAGERS },
     // Same roles as the backend Egypt endpoints (EGYPT_WORK in contact-requests.routes.js).
     { href: "/admin/egypt", label: "الموافقة الأمنية لمصر", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/flight-sources", label: "مصادر الطيران", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },

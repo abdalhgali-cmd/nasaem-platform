@@ -1,5 +1,6 @@
 import supportChatRoutes from "../modules/support-chat/support-chat.routes.js";
 import requestExpediteRoutes from "../modules/request-expedite/request-expedite.routes.js";
+import managerOverviewRoutes from "../modules/manager-overview/manager-overview.routes.js";
 import operationsOverviewRoutes from "../modules/operations-overview/operations-overview.routes.js";
 import servicePriceRoutes from "../modules/service-prices/service-prices.routes.js";
 import workingCalendarRoutes from "../modules/working-calendar/working-calendar.settings.js";
@@ -103,6 +104,7 @@ router.use("/staff-departments", staffDepartmentRoutes);
 router.use("/support-chat", supportChatRoutes);
 router.use("/request-expedite", requestExpediteRoutes);
 router.use("/operations-overview", operationsOverviewRoutes);
+router.use("/manager-overview", managerOverviewRoutes);
 router.use("/service-prices", servicePriceRoutes);
 router.use("/working-calendar", workingCalendarRoutes);
 router.use("/service-changes", serviceChangeRoutes);

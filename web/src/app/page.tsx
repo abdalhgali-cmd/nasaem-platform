@@ -1,5 +1,6 @@
 import { Hero } from "@/components/sections/hero";
 import { HomeServices } from "@/components/sections/home-services";
+import { HomeBanners } from "@/components/sections/home-banners";
 import { HomeContactCta } from "@/components/sections/home-contact-cta";
 import { BookingSearchWidget } from "@/components/sections/booking-search-widget";
 import { Container } from "@/components/container";
@@ -18,6 +19,7 @@ export default async function Home() {
           <BookingSearchWidget initialCatalog={catalog} pricesApproved={testData === false} />
         </Container>
       </section>
+      <HomeBanners />
       <HomeContactCta />
     </div>
   );

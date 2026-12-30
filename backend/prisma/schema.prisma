@@ -2942,3 +2942,22 @@ model SavedTraveler {
 
   @@index([customerId])
 }
+
+// A notice on the customer home page of the app and the website. It always
+// opens a published service (serviceCode is a Service or VisaType code); the
+// public list leaves out what is hidden, outside its dates or unpublished.
+model HomepageBanner {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  serviceCode String
+  imageKey    String?
+  visible     Boolean   @default(false)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([visible, sortOrder])
+}

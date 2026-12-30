@@ -5,7 +5,8 @@ import { serviceArt } from "../service-art.js";
 import { EIGHT_SERVICES, HOME_GROUPS, searchServices, withPublished } from "../service-finder.js";
 import { photoHtml } from "../photos.js";
 import { getCustomer, isAccountUnlocked } from "../auth.js";
-import { loadCatalog } from "../catalog.js";
+import { loadCatalog, loadHomepage } from "../catalog.js";
+import { CONFIG } from "../config.js";
 import { catalogDisplayMode } from "../catalog-display-policy.js";
 import { go, goToTab } from "../router.js";
 import { openServiceItem } from "./services.js";
@@ -50,6 +51,7 @@ export async function renderHomeScreen({ bodyEl }) {
       <button class="nx-track" id="homeTrackBtn">
         ${icon("route", { size: 34 })}<b>تتبّع طلبك</b>${icon("chevron-end", { size: 24 })}
       </button>
+      <section class="nx-stack" id="homeBanners" aria-labelledby="homeBannersTitle" hidden></section>
       <div class="nx-more">
         <button type="button" class="nx-quiet" id="homeSmartGuideBtn"><span>محتاج مساعدة في الاختيار؟</span>${icon("chevron-start", { size: 18 })}</button>
         <button type="button" class="nx-quiet" id="homeAllServicesBtn"><span>خدمات الوكالة الأخرى</span>${icon("chevron-start", { size: 18 })}</button>
@@ -119,6 +121,7 @@ export async function renderHomeScreen({ bodyEl }) {
   });
 
   showTasks(bodyEl, signedIn);
+  showBanners(bodyEl, open, () => catalogLoad);
   return { cleanup: () => {} };
 }
 
@@ -127,6 +130,27 @@ export async function renderHomeScreen({ bodyEl }) {
 function groupCard(group, unavailable = false) {
   const photo = photoHtml(`card-${group.key}`, { sizes: "50vw" });
   return `<li><button type="button" class="nx-card" data-service="${esc(group.key)}" ${unavailable ? "disabled" : ""}>${photo || serviceArt(group.key === "visas" ? "egypt" : group.key, 64)}<span>${esc(group.label)}</span>${unavailable ? "<small>غير متاحة الآن</small>" : ""}</button></li>`;
+}
+
+// What the agency announces now (admin «محتوى الرئيسية»). Nothing when there is none, or when it cannot be read.
+async function showBanners(bodyEl, open, ready) {
+  const { banners = [] } = await loadHomepage().catch(() => ({}));
+  const mount = bodyEl.querySelector("#homeBanners");
+  if (!mount || !banners.length) return;
+  mount.hidden = false;
+  mount.innerHTML = `<h2 id="homeBannersTitle" class="nx-gold-line">من الوكالة الآن</h2>${banners.map((banner, index) => `
+    <button type="button" class="nx-card nx-banner" data-banner="${index}">${banner.imageKey ? `<img src="${esc(`${CONFIG.apiBaseUrl}/site-assets/${banner.imageKey}/file?v=${banner.version}`)}" alt="" loading="lazy" decoding="async">` : ""}<span>${esc(banner.title)}</span>${banner.description ? `<small>${esc(banner.description)}</small>` : ""}</button>`).join("")}`;
+  mount.querySelectorAll("[data-banner]").forEach((button) => button.addEventListener("click", async () => {
+    tapFeedback();
+    const { serviceCode } = banners[Number(button.dataset.banner)];
+    const eight = EIGHT_SERVICES.find((service) => service.codes.includes(serviceCode));
+    if (eight) return open(eight.key);
+    await ready();
+    const catalog = await loadCatalog();
+    const item = [...(catalog.services || []), ...(catalog.visaTypes || [])].find((candidate) => candidate.code === serviceCode);
+    if (item) openServiceItem(item);
+    else go("services", {}, { title: "كل الخدمات", tab: "home" });
+  }));
 }
 
 async function nextTrip(signedIn) {
