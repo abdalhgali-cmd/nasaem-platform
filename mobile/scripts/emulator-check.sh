@@ -3,6 +3,17 @@
 set -euo pipefail
 APK="$1"
 PACKAGE=com.nasaemalharamain.app
+# The emulator can die under a page; adb then waits for it for ever. Say so,
+# with what the machine knows, instead of hanging.
+adb() {
+  if timeout 60 "$(type -P adb)" "$@"; then return 0; fi
+  local code=$?
+  if [ "$code" = 124 ] && ! timeout 5 "$(type -P adb)" get-state >/dev/null 2>&1; then
+    { echo "::error::the emulator itself stopped (adb $*)"; free -m; sudo dmesg | tail -15; pgrep -fa qemu-system | cut -c1-160 || echo "no emulator process"; ls -la /tmp/android-runner 2>/dev/null; } >&2
+    kill $$
+  fi
+  return "$code"
+}
 OUT="$GITHUB_WORKSPACE/emulator-screens"
 mkdir -p "$OUT"
 cd "$GITHUB_WORKSPACE/mobile/android"
@@ -11,7 +22,7 @@ cd "$GITHUB_WORKSPACE/mobile/android"
 ./gradlew --stop >/dev/null || true
 adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 
-adb install -r "$APK"
+timeout 240 "$(type -P adb)" install -r "$APK"
 adb shell dumpsys package "$PACKAGE" | grep -m1 versionName
 # The launcher re-reads its icons after an install and can hang on a small
 # machine: it gets time to finish, and its «isn't responding» window may not
@@ -21,7 +32,7 @@ adb shell input keyevent KEYCODE_HOME
 sleep 25
 adb logcat -b all -c || adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity"
-screen() { adb exec-out screencap -p > "$OUT/$1.png"; }
+screen() { echo "at: $1"; adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml || true; }
 # bounds of the last element whose whole text is $1 (the tab bar comes last)
 where() { dump | tr '>' '\n' | grep -F -e "text=\"$1\"" -e "content-desc=\"$1\"" | tail -1 | grep -oE 'bounds="\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]"' | head -1 | grep -oE '[0-9]+' | tr '\n' ' ' || true; }
