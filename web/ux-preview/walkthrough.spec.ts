@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, request as newRequest, test, type APIRequestContext, type Page } from "@playwright/test";
-import { fillIntake, openAppHome } from "../e2e/app-steps";
+import { EIGHT_KEYS, fillIntake, openAppHome, pressHomeService } from "../e2e/app-steps";
 
 // One Umrah request from the first screen to the issued file, the eight ways
 // in, and the staff side of the same request — photographed from the real
@@ -32,7 +32,7 @@ test("the app: from the first screen to the issued Umrah file", async ({ browser
   await openAppHome(app, APP);
   await expect(app.locator("#homeServices [data-service]:not([disabled])").first()).toBeVisible({ timeout: 30_000 });
   await shot(app, "02-home");
-  await app.locator("#homeUmrahBtn").click();
+  await app.locator('#homeServices [data-service="umrah"]').click();
   await expect(app.locator("#needsMount")).not.toContainText("جارٍ التحميل", { timeout: 15_000 });
   await shot(app, "03-umrah-brief");
   await app.locator("#startRequestBtn").click();
@@ -111,11 +111,9 @@ test("the eight ways in", async ({ browser }) => {
   const app = await context.newPage();
   await openAppHome(app, APP);
   await expect(app.locator("#homeServices [data-service]:not([disabled])").first()).toBeVisible({ timeout: 30_000 });
-  const keys = await app.locator("#homeServices [data-service]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.service || ""));
-  expect(keys).toHaveLength(8);
-  for (const [index, key] of keys.entries()) {
+  for (const [index, key] of EIGHT_KEYS.entries()) {
     await openAppHome(app, APP);
-    await app.locator(`#homeServices [data-service="${key}"]`).click();
+    await pressHomeService(app, key);
     await expect(app.locator("#needsMount")).not.toContainText("جارٍ التحميل", { timeout: 15_000 });
     await shot(app, `30-service-${index + 1}-${key}`);
   }

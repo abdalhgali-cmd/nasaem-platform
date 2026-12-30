@@ -6,6 +6,7 @@ import { icon } from "../icons.js";
 import { AGENCY, AGENCY_SERVICES, AGENCY_WORKFLOW, AGENCY_VALUES, loadAgency, whatsappLink, telLink } from "../agency.js";
 import { stagger } from "../motion.js";
 import { go } from "../router.js";
+import { PHOTO_CREDITS } from "../photos.js";
 import { LEGAL_DOCS } from "../legal-content.js";
 
 function contactRows(agency) {
@@ -34,7 +35,7 @@ function contactRows(agency) {
 export async function renderAboutScreen({ bodyEl }) {
   bodyEl.innerHTML = `
     <section class="about-hero">
-      <img src="assets/brand/logo-mark.png" alt="شعار نسائم الحرمين" width="76" height="76" class="pop-in">
+      <img src="assets/brand/logo.webp" alt="نسائم الحرمين للسفر والسياحة" width="760" height="278" class="about-logo">
       <h2>${esc(AGENCY.name)}</h2>
       <p class="about-tagline">${esc(AGENCY.tagline)}</p>
     </section>
@@ -76,6 +77,7 @@ export async function renderAboutScreen({ bodyEl }) {
         <p>استخدم هذه القنوات للتحقق من أي تعليمات تخص طلبك أو الدفع.</p>
         <div class="about-contacts" id="aboutContacts">${contactRows(AGENCY)}</div>
       </section>
+      ${PHOTO_CREDITS.length ? `<section class="about-card"><h3>${icon("image", { size: 18 })} حقوق الصور</h3><ul class="photo-credits">${PHOTO_CREDITS.map((c) => `<li>${esc(c.title)}: <bdi>${esc(c.author)}</bdi>، <a href="${esc(c.source)}" target="_blank" rel="noopener">المصدر</a>، <a href="${esc(c.licenseUrl)}" target="_blank" rel="noopener"><bdi>${esc(c.license)}</bdi></a>. قُصّت الصورة وصُغّرت.</li>`).join("")}</ul></section>` : ""}
       <nav class="legal-links" aria-label="معلومات قانونية">
         ${Object.entries(LEGAL_DOCS).map(([id, doc]) => `<button type="button" data-legal="${id}">${esc(doc.title)}</button>`).join("")}
       </nav>

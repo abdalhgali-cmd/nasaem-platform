@@ -205,7 +205,7 @@ export default async function GenericServicePage({ params }: { params: Promise<{
         <Container>
           <SectionHeading eyebrow="ابدأ الآن" title={`قدّم طلب ${item.name}`} />
           <div className="mt-6">
-            {item.kind === "visaType" && item.applicationForm ? <ApplicationForm visaTypeId={item.id} serviceId={item.serviceId} serviceName={item.name} /> : <ServiceIntakeWizard service={item.kind === "service" && !visaGroup ? "package" : "visa"} serviceCatalog="services" initialServiceCode={visaGroup ? undefined : item.code} visaServiceId={visaGroup ? item.id : undefined} />}
+            {item.kind === "visaType" && item.applicationForm ? <ApplicationForm visaTypeId={item.id} serviceId={item.serviceId} serviceName={item.name} photo={`place-${slug}`} /> : <ServiceIntakeWizard service={item.kind === "service" && !visaGroup ? "package" : "visa"} serviceCatalog="services" initialServiceCode={visaGroup ? undefined : item.code} visaServiceId={visaGroup ? item.id : undefined} />}
           </div>
         </Container>
       </section>

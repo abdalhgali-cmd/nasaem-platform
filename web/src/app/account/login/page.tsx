@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { Container } from "@/components/container";
-import { PageHero } from "@/components/sections/page-hero";
-import { AccountAuthCard } from "@/components/sections/account-auth-card";
+import { AuthPage } from "@/components/sections/auth-page";
 
 export const metadata: Metadata = {
   title: "تسجيل الدخول",
@@ -9,19 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function AccountLoginPage() {
-  return (
-    <>
-      <PageHero
-        eyebrow="حسابي"
-        breadcrumb="تسجيل الدخول"
-        title="سجّل الدخول إلى حسابك"
-        description="تابع طلباتك ومستنداتك، واستفد من كوبونات الخصم الخاصة بك."
-      />
-      <section className="py-12">
-        <Container>
-          <AccountAuthCard mode="login" />
-        </Container>
-      </section>
-    </>
-  );
+  return <AuthPage mode="login" />;
 }

@@ -4,6 +4,7 @@ import { Container } from "@/components/container";
 import { SectionHeading } from "@/components/section-heading";
 import { PageHero } from "@/components/sections/page-hero";
 import { FadeIn, Stagger } from "@/components/motion/fade-in";
+import { PHOTO_CREDITS } from "@/lib/photos";
 import { siteConfig } from "@/lib/site-config";
 import { buildPageMetadata } from "@/lib/seo";
 
@@ -90,6 +91,12 @@ export default function AboutPage() {
             <h2 className="mt-4 text-xl font-black">تحتاج إلى مساعدة؟</h2>
             <p className="mt-2 text-sm leading-7 text-muted-foreground">تواصل معنا قبل إرسال بياناتك إذا كنت تحتاج إلى معرفة المستندات أو الخطوة المناسبة لطلبك.</p>
           </FadeIn>
+          <div className="mx-auto mt-8 max-w-3xl text-sm text-muted-foreground" data-testid="photo-credits">
+            <h2 className="font-bold text-foreground">حقوق الصور</h2>
+            <ul className="mt-1 grid gap-1">
+              {PHOTO_CREDITS.map((credit) => <li key={credit.source}>{credit.title}: <bdi>{credit.author}</bdi>، <a className="underline" href={credit.source} target="_blank" rel="noopener noreferrer">المصدر</a>، <a className="underline" href={credit.licenseUrl} target="_blank" rel="noopener noreferrer"><bdi>{credit.license}</bdi></a>. قُصّت الصورة وصُغّرت.</li>)}
+            </ul>
+          </div>
         </Container>
       </section>
     </>

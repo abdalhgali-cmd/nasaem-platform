@@ -22,6 +22,7 @@ import {
   type PaymentAccess,
   type PaymentSummary,
 } from "@/components/sections/request-payment-step";
+import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
 import { StepActions, StepHead, StepRail } from "@/components/ui/step-rail";
 import { arabicNumber } from "@/lib/step-rail";
@@ -575,6 +576,7 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
 
   return (
     <div className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8" data-flow-step={step} data-testid="egypt-form">
+      {step === "choice" ? <StepPhoto name="place-egypt" /> : null}
       <div className="nx-flow">
         <StepRail steps={STEPS} current={step} done={visited} onGo={goTo} disabled={submitting} />
         <div className="grid min-w-0 gap-5">

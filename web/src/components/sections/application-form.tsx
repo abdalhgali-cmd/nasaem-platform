@@ -4,8 +4,9 @@ import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
-import { StepActions, StepHead, StepRail } from "@/components/ui/step-rail";
+import { StepActions, StepHead, StepRail, StepTip } from "@/components/ui/step-rail";
 import { arabicNumber } from "@/lib/step-rail";
 import { sailingDays } from "@/lib/ferry-choice";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
@@ -148,7 +149,7 @@ export function FormLoading() {
   return <p role="status" className="flex min-h-[80vh] items-center justify-center gap-2 p-10 text-sm text-muted-foreground"><Loader2 className="size-5 animate-spin" />جارٍ تحميل النموذج…</p>;
 }
 
-export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTypeId: string | null; serviceId: string | null; serviceName: string }) {
+export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: { visaTypeId: string | null; serviceId: string | null; serviceName: string; photo?: string }) {
   const itemId = visaTypeId || serviceId || "";
   const surface = `application:${itemId}`;
   const [form, setForm] = React.useState<FormDescription | null>(null);
@@ -195,6 +196,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
     }
     draftLoaded.current = false;
   }, [surface]);
+  const saveNow = () => saveTypedDraft(surface, { caseValues, travelers, contact, step }, { name: serviceName, href: window.location.pathname + window.location.search, stepTitle: STEP_TITLES[step] });
   React.useEffect(() => {
     // The first run sees the form as it was before the draft came back.
     if (!draftLoaded.current) { draftLoaded.current = true; return; }
@@ -481,6 +483,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
   const nextTitle = current === "travelers" && index < travelers.length - 1 ? `المسافر ${arabicNumber(index + 2)}` : steps[at + 1]?.title;
   return (
     <form onSubmit={submit} noValidate className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8" data-testid="application-form" data-kind={form.kind} data-flow-step={current}>
+      {at === 0 && index === 0 && photo ? <StepPhoto name={photo} /> : null}
       <div className="nx-flow">
         <StepRail steps={steps} current={current} done={visited} onGo={goTo} disabled={busy} />
         <div className="grid min-w-0 gap-5">
@@ -498,6 +501,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
                   {swapTo ? <Button type="button" variant="outline" className="w-fit rounded-xl" onClick={() => setCaseValues((v) => withValue(form.fields, v, "direction", swapTo.value))}><ArrowRightLeft className="size-5" />عكس الاتجاه</Button> : null}
                 </div>
                 {form.maxTravelers > 1 ? <Counter label="عدد المسافرين" value={travelers.length} max={form.maxTravelers} onChange={setCount} /> : null}
+                <StepTip>{form.maxTravelers > 1 ? "جهّز جواز سفر لكل مسافر." : "جهّز جواز السفر."}</StepTip>
               </>
             ) : null}
             {current === "travelers" ? (
@@ -544,7 +548,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
               </>
             ) : null}
           </div>
-          <StepActions type="submit" busy={busy || moving} problems={problems} onBack={at > 0 || (current === "travelers" && index > 0) ? back : undefined}
+          <StepActions type="submit" onLater={saveNow} busy={busy || moving} problems={problems} onBack={at > 0 || (current === "travelers" && index > 0) ? back : undefined}
             nextLabel={current === "review" ? (price ? "تأكيد الطلب والانتقال للدفع" : "إرسال الطلب") : <>التالي<span className="hidden font-semibold sm:inline">: {nextTitle}</span></>} note="يُحفظ ما تكتبه في هذا المتصفح. الملفات لا تُحفظ." />
         </div>
       </div>
@@ -554,14 +558,14 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName }: { visaTy
 
 /** Two large buttons around the number. */
 export function Counter({ label, value, min = 1, max, onChange, hint }: { label: string; value: number; min?: number; max: number; onChange: (value: number) => void; hint?: string }) {
-  const button = "grid size-[56px] shrink-0 place-items-center rounded-xl border-[1.5px] border-primary text-2xl font-bold text-primary transition hover:bg-primary/5 disabled:border-border disabled:text-muted-foreground dark:text-secondary";
+  const button = "grid min-h-19 flex-1 place-items-center bg-section text-3xl font-bold text-primary transition hover:bg-primary/10 disabled:text-muted-foreground dark:text-secondary";
   return (
     <div role="group" aria-label={label} className="grid gap-2">
       <span className="text-base font-bold">{label}</span>
-      <div className="flex max-w-sm items-center justify-between rounded-2xl border-[1.5px] border-[#b9c7d6] p-2 dark:border-border">
-        <button type="button" className={button} aria-label="أقل" disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
-        <output aria-live="polite" className="text-2xl font-extrabold text-navy" data-testid="count-value">{arabicNumber(value)}</output>
+      <div className="flex max-w-sm items-stretch overflow-hidden rounded-2xl border-[1.5px] border-[#9aa0b4] dark:border-border">
         <button type="button" className={button} aria-label="أكثر" disabled={value >= max} onClick={() => onChange(value + 1)}>+</button>
+        <output aria-live="polite" className="grid flex-[1.9] place-items-center border-x-[1.5px] border-[#d3d7e2] text-4xl font-extrabold text-navy dark:border-border" data-testid="count-value">{arabicNumber(value)}</output>
+        <button type="button" className={button} aria-label="أقل" disabled={value <= min} onClick={() => onChange(value - 1)}>−</button>
       </div>
       {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
-import { attachApplicationFiles, backTo, chooseEgypt, chooseUmrahPackage, expectStep, fillIntake, nextUntil, openAppHome, openDirectoryService, openHomeService, openUmrah, type IntakeOptions } from "./app-steps";
+import { attachApplicationFiles, backTo, chooseEgypt, chooseUmrahPackage, expectStep, fillIntake, nextUntil, openAppHome, openDirectoryService, openHomeService, openUmrah, pressHomeService, VISA_KEYS, type IntakeOptions } from "./app-steps";
 import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
 
 // The customer app (mobile/www) against the real backend and back-office:
@@ -229,14 +229,19 @@ test.describe.serial("customer app: requests, documents, price and payment", () 
 
   test("first launch offers sign-in and an obvious guest choice; home shows published services and no placeholder text", async ({ page }) => {
     await page.goto("/index.html");
-    await expect(page.locator("#goLogin")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator("#loginForm")).toBeVisible({ timeout: 15_000 });
     await expect(page.locator("#continueAsGuest")).toHaveText("المتابعة كزائر");
     await skipOnboarding(page);
-    // The eight services, by name.
-    await expect(page.locator("#homeServices [data-service]")).toHaveCount(8);
-    for (const key of ["umrah", "egypt", "ethiopia", "uganda", "south-sudan", "family", "ferry", "flight"]) await expect(page.locator(`#homeServices [data-service="${key}"]`)).toBeVisible();
+    // The approved home: four doors, and the five visas and approvals behind one of them.
+    await expect(page.locator("#homeServices [data-service]")).toHaveCount(4);
+    for (const key of ["umrah", "flight", "visas", "ferry"]) await expect(page.locator(`#homeServices [data-service="${key}"]`)).toBeEnabled();
     const text = await page.locator("body").innerText();
     expect(text).not.toMatch(/lorem|placeholder|undefined|NaN|\[object/i);
+    await page.locator('#homeServices [data-service="visas"]').click();
+    await expect(page.locator("#visaServices [data-service]")).toHaveCount(5);
+    for (const key of VISA_KEYS) await expect(page.locator(`#visaServices [data-service="${key}"]`)).toBeEnabled();
+    await page.locator(".back-btn:visible").first().click();
+    await expect(page.locator("#homeServices")).toBeVisible();
     // The agency's other services stay one tap away: the directory has the
     // hotel, Tasheel and the travel packages, and the hotel its stay form.
     await page.locator("#homeAllServicesBtn").click();
@@ -540,7 +545,7 @@ test.describe.serial("customer app: requests, documents, price and payment", () 
     expect((await api.patch(`${BACKEND}/api/services/${pkg.id}`, { data: { pricingMode: "FIXED", basePrice: 450, currency: "SAR", priceUnit: "PER_TRAVELER", active: true } })).ok()).toBeTruthy();
     try {
       await skipOnboarding(page);
-      await page.locator("#homeUmrahBtn").click();
+      await pressHomeService(page, "umrah");
       await expect(page.locator("#optionFees")).toBeVisible({ timeout: 15_000 });
       let failures = 0;
       await page.route("**/requirements/public", async (route) => {

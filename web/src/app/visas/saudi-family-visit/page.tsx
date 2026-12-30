@@ -319,7 +319,7 @@ export default async function SaudiFamilyVisitPage() {
         <Container>
           <SectionHeading eyebrow="ابدأ الآن" title="قدّم طلب الزيارة العائلية" />
           <div className="mt-12">
-            {visaType?.applicationForm ? <ApplicationForm visaTypeId={visaType.id} serviceId={visaType.serviceId} serviceName={visaType.name} /> : <ServiceIntakeWizard service="visa" initialServiceCode={VISA_CODE} />}
+            {visaType?.applicationForm ? <ApplicationForm visaTypeId={visaType.id} serviceId={visaType.serviceId} serviceName={visaType.name} photo="place-family" /> : <ServiceIntakeWizard service="visa" initialServiceCode={VISA_CODE} />}
           </div>
         </Container>
       </section>

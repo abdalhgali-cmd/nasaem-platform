@@ -401,3 +401,6 @@ body { background: #fff; }
 .nx-actions[data-compact="1"] .nx-later { border: 0; background: none; min-height: 48px; font-size: 1rem; padding: 0 4px; }
 .nx-actions[data-compact="1"] .nx-later:last-of-type { grid-column: 1 / -1; }
 .nx-actions[data-compact="1"] .nx-prev { margin: 0; min-width: 0; width: 100%; font-size: 1rem; }
+.about-logo { width: min(260px, 80%); height: auto; }
+.photo-credits { margin: 0; padding-inline-start: 18px; display: grid; gap: 6px; }
+.photo-credits a { display: inline-block; padding-block: 10px; }

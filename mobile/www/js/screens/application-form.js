@@ -191,7 +191,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
             ${customer ? "" : `<p class="field-hint">لديك حساب؟ <button type="button" class="link-btn" id="loginForDraftBtn">سجّل الدخول</button> أو أكمل كزائر.</p>`}` : ""}
             ${body}`,
         })}
-        <div class="nx-actions" id="stepActions">
+        <div class="nx-actions" id="stepActions" data-compact="${step === "review" ? 0 : 1}">
           ${step === "review"
             ? actionsHtml({ primary: check?.price ? "تأكيد الطلب والانتقال للدفع" : "إرسال الطلب", primaryId: "sendApplicationBtn", type: "submit" })
             : actionsHtml({ primary: `التالي: ${next}`, type: "submit", back: at > 0 || Boolean(onExit) })}

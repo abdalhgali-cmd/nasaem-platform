@@ -267,7 +267,6 @@
 /* With enlarged text a long button wraps instead of leaving the screen. */
 .nx-site a[data-slot="button"], .nx-site button[data-slot="button"] { height: auto; max-width: 100%; white-space: normal; text-align: center; }
 .nx-site .grid > * { min-width: 0; }
-@container (max-width: 9rem) { .nx-services { grid-template-columns: minmax(0, 1fr); } }
 /* On a touch screen everything that is pressed is at least 48px tall; with a
    mouse the page keeps its density. */
 @media (pointer: coarse) {
@@ -305,10 +304,29 @@ button.nx-rail-btn:hover .nx-dot { box-shadow: 0 0 0 4px color-mix(in srgb, var(
 .nx-step-in { animation: nx-step-in 200ms ease-out both; }
 @keyframes nx-step-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 
-.nx-services-wrap { container-type: inline-size; }
-.nx-services { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-@media (min-width: 640px) { .nx-services { gap: 16px; } }
-@container (max-width: 20rem) { .nx-services { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container (max-width: 15rem) { .nx-services { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 @media (prefers-reduced-motion: reduce) { .nx-step-in { animation: none; } .nx-dot { transition: none; } }
+
+/* ---- The approved design (2026-12-29): white pages, the agency's royal blue,
+   a thin gold accent, photographs. The app's experience.css says the same. */
+.nx-gold-line { position: relative; padding-bottom: 6px; justify-self: start; }
+.nx-gold-line::after { content: ""; position: absolute; inset-inline-start: 0; bottom: 0; width: 60px; max-width: 70%; height: 4px; border-radius: 2px; background: var(--color-accent); }
+.nx-photo-card { position: relative; isolation: isolate; overflow: hidden; background: linear-gradient(150deg, #3a44a8, #101d49); color: #fff; }
+.nx-photo-card > img { position: absolute; inset: 0; z-index: -2; transition: transform 300ms ease-out; }
+.nx-photo-card::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgb(10 16 48 / 0.8), rgb(10 16 48 / 0.2) 52%, transparent 78%); }
+.nx-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr)); gap: 10px; }
+.nx-card { display: grid; align-content: end; justify-items: center; width: 100%; height: 100%; min-height: 118px; aspect-ratio: 243 / 150; border-radius: 16px; }
+a.nx-card:hover > img { transform: scale(1.04); }
+@media (min-width: 768px) { .nx-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; } .nx-card { aspect-ratio: 4 / 3; border-radius: 20px; } }
+.nx-page-photo { height: clamp(130px, 26vh, 260px); margin: -20px -20px 20px; overflow: hidden; border-radius: 22px 22px 0 0; background: #e6e9f7; }
+@media (min-width: 640px) { .nx-page-photo { margin: -32px -32px 28px; } }
+.nx-tip { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 16px; background: #fff3e0; color: #2e3791; font-size: 1.0625rem; line-height: 1.6; }
+.nx-tip-icon { flex: none; display: grid; place-items: center; width: 44px; height: 54px; border-radius: 6px; background: #2e3791; color: #fff; }
+.nx-auth-photo { height: clamp(150px, 32vh, 320px); overflow: hidden; background: linear-gradient(160deg, #f3a254, #6b5a92 55%, #101d49); }
+.nx-auth-sheet { position: relative; margin-top: -32px; padding: 26px 20px 40px; border-radius: 40px 40px 0 0; background: var(--color-background); }
+@media (min-width: 1024px) {
+  .nx-auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); min-height: 680px; }
+  .nx-auth-photo { order: 2; height: auto; }
+  .nx-auth-sheet { display: grid; align-content: center; margin: 0; border-radius: 0; padding-block: 48px; }
+}
+@media (prefers-reduced-motion: reduce) { .nx-photo-card > img { transition: none; } a.nx-card:hover > img { transform: none; } }

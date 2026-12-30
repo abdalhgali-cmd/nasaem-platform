@@ -9,7 +9,7 @@ import { getTestDataFlag } from "@/lib/test-data-flag";
 export default async function Home() {
   const [catalog, testData] = await Promise.all([getPublicCatalog(), getTestDataFlag()]);
   return (
-    <div className="bg-section">
+    <div className="bg-background">
       <Hero />
       <section id="start-request" className="scroll-mt-24 pb-14">
         <Container className="grid gap-12">

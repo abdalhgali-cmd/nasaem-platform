@@ -35,11 +35,11 @@ test("website: a reload keeps what was typed for two travelers; «ابدأ من 
   await expect(page.getByTestId("application-draft")).toContainText("الملفات تُختار من جديد", { timeout: 20_000 });
   await expect(page.getByLabel("اسمك *")).toHaveValue("TEST صاحب المسودة");
   await page.screenshot({ path: `${shots}/draft-web.png` });
-  await page.getByRole("button", { name: "رجوع" }).click();
+  await page.getByRole("button", { name: "الخطوة السابقة" }).click();
   await expect(traveler).toHaveAttribute("data-traveler", "1");
   await expect(traveler.getByLabel("الاسم كما في الجواز *")).toHaveValue("TEST الثاني");
-  await page.getByRole("button", { name: "رجوع" }).click();
-  await page.getByRole("button", { name: "رجوع" }).click();
+  await page.getByRole("button", { name: "الخطوة السابقة" }).click();
+  await page.getByRole("button", { name: "الخطوة السابقة" }).click();
   await expect(page.getByRole("radio", { name: "تأشيرة فقط" })).toBeChecked();
   await page.getByRole("button", { name: "ابدأ من جديد" }).click();
   await expect(page.getByTestId("count-value")).toHaveText("١");

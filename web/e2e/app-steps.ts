@@ -187,9 +187,17 @@ export async function openAppHome(app: Page, url = "/index.html") {
   if (await guest.isVisible().catch(() => false)) await guest.click();
   await expect(app.locator(".hc-top")).toBeVisible();
 }
+export const VISA_KEYS = ["egypt", "ethiopia", "uganda", "south-sudan", "family"];
+export const EIGHT_KEYS = ["umrah", ...VISA_KEYS, "ferry", "flight"];
+/** The four doors of the home screen; the five visas and approvals are behind «التأشيرات». */
+export async function pressHomeService(app: Page, key: string) {
+  const visa = VISA_KEYS.includes(key);
+  await app.locator(`#homeServices [data-service="${visa ? "visas" : key}"]`).click();
+  if (visa) await app.locator(`#visaServices [data-service="${key}"]`).click({ timeout: 15_000 });
+}
 /** One of the eight services on the home screen: opens what it needs, its fees and how it is delivered. */
 export async function openHomeService(app: Page, key: string) {
-  await app.locator(`#homeServices [data-service="${key}"]`).click();
+  await pressHomeService(app, key);
   await expect(app.locator("#startRequestBtn")).toBeVisible({ timeout: 15_000 });
 }
 /** A service outside the eight (hotels, travel packages, Tasheel, …). */
@@ -199,7 +207,7 @@ export async function openDirectoryService(app: Page, id: string) {
 }
 /** Umrah up to its first question, «تأشيرة فقط أم برنامج عمرة؟». */
 export async function openUmrah(app: Page) {
-  await app.locator("#homeUmrahBtn").click();
+  await pressHomeService(app, "umrah");
   await app.locator("#startRequestBtn").click();
 }
 /** Picks a package; with one bookable package the app has already picked it. */

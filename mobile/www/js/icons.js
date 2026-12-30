@@ -27,6 +27,7 @@ const PATHS = {
   "map-pin": '<path d="M12 21s6.5-6.1 6.5-11A6.5 6.5 0 0 0 5.5 10c0 4.9 6.5 11 6.5 11Z"/><circle cx="12" cy="10" r="2.3"/>',
   phone: '<path d="M6 4.5h3l1.3 4L8.5 10a10 10 0 0 0 5.5 5.5l1.5-1.8 4 1.3v3a1.5 1.5 0 0 1-1.6 1.5C11.2 19 5 12.8 4.5 6.1A1.5 1.5 0 0 1 6 4.5Z"/>',
   mail: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4.5 6.5 7.5 6 7.5-6"/>',
+  image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 17 4.5-4 3 2.5L16 12l3.5 3.5"/>',
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8h.01"/>',
   chat: '<path d="M5 18.5 4 21l3.2-1.2A8.5 8.5 0 1 0 4.2 15"/><path d="M9 10.5h6M9 13.5h4"/>',
   lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',

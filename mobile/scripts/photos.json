@@ -1,0 +1,11 @@
+{
+  "home": { "file": "kaaba1.jpg", "quality": 56, "crop": [0, 100, 1280, 785], "title": "المسجد الحرام", "author": "Basheer Olakara", "license": "CC BY 2.0", "licenseUrl": "https://creativecommons.org/licenses/by/2.0", "source": "https://commons.wikimedia.org/wiki/File:Masjid_al-Haram,_Tawaf_20092012_1130PM_(8008466944).jpg" },
+  "card-umrah": { "file": "kaaba4.jpg", "crop": [120, 40, 1100, 733], "title": "الكعبة المشرفة", "author": "Tab59", "license": "Public domain", "source": "https://commons.wikimedia.org/wiki/File:Mosqu%C3%A9e_Masjid_el_Haram_%C3%A0_la_Mecque.jpg" },
+  "step-umrah": { "file": "madinah3.jpg", "crop": [0, 60, 1280, 800], "title": "المسجد النبوي", "author": "Bluemangoa2z", "license": "Public domain", "source": "https://commons.wikimedia.org/wiki/File:Madeena_masjid_nabavi_12122008230.jpg" },
+  "place-uganda": { "file": "uganda0.jpg", "crop": [340, 130, 920, 613], "title": "كمبالا", "author": "Todd Huffman", "license": "CC BY 2.0", "licenseUrl": "https://creativecommons.org/licenses/by/2.0", "source": "https://commons.wikimedia.org/wiki/File:Kampala_skyline.jpg" },
+  "auth": { "file": "wing.jpg", "title": "جناح طائرة", "generated": true },
+  "card-flight": { "file": "plane.jpg", "title": "طائرة", "generated": true },
+  "card-ferry": { "file": "ferry.jpg", "title": "عبّارة", "generated": true },
+  "card-visas": { "file": "passport.jpg", "title": "وثيقة سفر", "generated": true },
+  "place-family": { "file": "home-door.jpg", "title": "باب منزل", "generated": true }
+}

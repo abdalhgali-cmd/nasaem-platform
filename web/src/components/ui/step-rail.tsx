@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Check, Loader2 } from "lucide-react";
+import { ArrowRight, BookUser, Check, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { stepCountText } from "@/lib/step-rail";
 
@@ -42,16 +43,21 @@ export function StepHead({ steps, current, title, sub, hint, focusKey, testId }:
     if (flow) window.scrollTo({ top: Math.max(0, flow.getBoundingClientRect().top + window.scrollY - 104), behavior: "instant" });
   }, [focusKey]);
   return (
-    <header className="grid gap-1">
-      <p className="text-xs font-bold text-[#8a5f00] dark:text-accent" data-testid={testId}>{stepCountText(index, steps.length)}{sub ? <span className="font-semibold text-muted-foreground"> · {sub}</span> : null}</p>
-      <h2 ref={heading} tabIndex={-1} className="text-xl font-extrabold leading-snug text-navy outline-none sm:text-2xl">{title || steps[index]?.title}</h2>
+    <header className="grid gap-3">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid={testId}><span className="rounded-2xl bg-[#eceef4] px-5 py-1 font-bold text-primary dark:bg-section dark:text-navy">{stepCountText(index, steps.length)}</span>{sub ? <span className="font-semibold text-muted-foreground">{sub}</span> : null}</p>
+      <h2 ref={heading} tabIndex={-1} className="text-2xl font-extrabold leading-snug text-primary outline-none sm:text-3xl dark:text-navy">{title || steps[index]?.title}</h2>
       {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </header>
   );
 }
 
-/** What the step refuses, then «رجوع» and the one action, always in reach. */
-export function StepActions({ onBack, onNext, nextLabel = "التالي", type = "button", busy = false, disabled = false, problems = [], note, children }: { onBack?: () => void; onNext?: () => void; nextLabel?: React.ReactNode; type?: "button" | "submit"; busy?: boolean; disabled?: boolean; problems?: string[]; note?: React.ReactNode; children?: React.ReactNode }) {
+/** The approved cream note: one thing worth preparing now. */
+export function StepTip({ children }: { children: React.ReactNode }) {
+  return <p className="nx-tip"><span className="nx-tip-icon"><BookUser className="size-7" aria-hidden="true" /></span><b>{children}</b></p>;
+}
+
+/** What the step refuses, then the one action and «الخطوة السابقة», always in reach. */
+export function StepActions({ onBack, onNext, onLater, nextLabel = "التالي", type = "button", busy = false, disabled = false, problems = [], note, children }: { onBack?: () => void; onNext?: () => void; onLater?: () => void; nextLabel?: React.ReactNode; type?: "button" | "submit"; busy?: boolean; disabled?: boolean; problems?: string[]; note?: React.ReactNode; children?: React.ReactNode }) {
   const box = React.useRef<HTMLUListElement>(null);
   const text = problems.join("|");
   React.useEffect(() => { if (text) box.current?.scrollIntoView({ block: "center" }); }, [text]);
@@ -60,12 +66,20 @@ export function StepActions({ onBack, onNext, nextLabel = "التالي", type =
       {problems.length ? <ul ref={box} role="alert" data-testid="step-problems" className="grid list-inside list-disc gap-1 rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm font-semibold text-destructive">{problems.map((p) => <li key={p}>{p}</li>)}</ul> : null}
       <div className="nx-sticky-actions grid gap-2">
         {children}
-        <div className="flex gap-3">
-          {onBack ? <Button type="button" variant="outline" size="lg" className="rounded-xl px-6" disabled={busy} onClick={onBack}>رجوع</Button> : null}
-          <Button type={type} size="lg" className="min-w-0 flex-1 whitespace-normal rounded-xl px-4 text-base" disabled={disabled || busy} onClick={onNext}>{busy ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : null}{nextLabel}</Button>
-        </div>
+        <StepButtons onBack={onBack} onNext={onNext} onLater={onLater} nextLabel={nextLabel} type={type} busy={busy} disabled={disabled} />
         {note ? <p role="status" className="text-xs text-muted-foreground">{note}</p> : null}
       </div>
     </>
+  );
+}
+
+/** The one action, then «حفظ ومتابعة لاحقًا» (the home page offers the draft again) and the step before. */
+export function StepButtons({ onBack, onNext, onLater, nextLabel = "التالي", type = "button", busy = false, disabled = false }: { onBack?: () => void; onNext?: () => void; onLater?: () => void; nextLabel?: React.ReactNode; type?: "button" | "submit"; busy?: boolean; disabled?: boolean }) {
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+      <Button type={type} size="lg" className="col-span-2 min-h-14 min-w-0 whitespace-normal rounded-xl px-4 text-lg font-bold" disabled={disabled || busy} onClick={onNext}>{busy ? <Loader2 className="size-5 animate-spin" aria-hidden="true" /> : <ArrowRight className="size-5" aria-hidden="true" />}{nextLabel}</Button>
+      <Button asChild variant="ghost" size="lg" className={`${onBack ? "" : "col-span-2 "}min-h-12 min-w-0 rounded-xl px-2 text-base font-bold text-primary dark:text-navy`}><Link href="/" prefetch={false} onClick={onLater}>حفظ ومتابعة لاحقًا</Link></Button>
+      {onBack ? <Button type="button" variant="ghost" size="lg" className="min-h-12 min-w-0 rounded-xl px-2 text-base font-bold text-primary dark:text-navy" disabled={busy} onClick={onBack}>الخطوة السابقة</Button> : null}
+    </div>
   );
 }

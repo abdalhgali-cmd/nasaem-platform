@@ -9,7 +9,6 @@ import Link from "next/link";
 import {
   Check,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
   Loader2,
   Send,
@@ -27,8 +26,9 @@ import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
 import { emptyGuarantor, guarantorProblem, guarantorsPayload, MAX_PILGRIMS_PER_GUARANTOR, pilgrimCounts, type GuarantorForm } from "@/lib/umrah-guarantors";
 import { Counter } from "@/components/sections/application-form";
+import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
-import { StepRail } from "@/components/ui/step-rail";
+import { StepButtons, StepRail, StepTip } from "@/components/ui/step-rail";
 import { stepCountText } from "@/lib/step-rail";
 import { clearTypedDraft, draftStorageKey, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 import { WizardSkeleton } from "@/components/sections/wizard-skeleton";
@@ -250,7 +250,7 @@ function StepShell({
 }) {
   return (
     <div>
-      <h2 className="text-xl font-extrabold leading-snug text-navy sm:text-2xl">{title}</h2>
+      <h2 className="text-2xl font-extrabold leading-snug text-primary sm:text-3xl dark:text-navy">{title}</h2>
       {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       <div className="mt-6">{children}</div>
     </div>
@@ -285,16 +285,8 @@ function StepNav({
   loading?: boolean;
 }) {
   return (
-    <div className="nx-sticky-actions mt-8 flex gap-3">
-      {backDisabled ? null : <Button type="button" variant="outline" size="lg" className="rounded-xl px-5" onClick={onBack}>
-        <ChevronRight className="size-4" />
-        السابق
-      </Button>}
-      <Button type="button" size="lg" className="flex-1 rounded-xl text-base" onClick={onNext} disabled={nextDisabled || loading}>
-        {loading ? <Loader2 className="size-4 animate-spin" /> : null}
-        {nextLabel}
-        {!loading ? <ChevronLeft className="size-4" /> : null}
-      </Button>
+    <div className="nx-sticky-actions mt-8">
+      <StepButtons onBack={backDisabled ? undefined : onBack} onNext={onNext} nextLabel={nextLabel} busy={loading} disabled={nextDisabled} />
     </div>
   );
 }
@@ -1929,6 +1921,7 @@ export function ServiceIntakeWizard({
 
   return (
     <div className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8" data-flow-step={current}>
+      {stepIndex === 0 && forUmrah ? <StepPhoto name="step-umrah" /> : null}
       {draftAvailable ? (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent/5 p-4 text-sm">
           <span className="font-semibold text-foreground">لديك طلب غير مكتمل — هل تريد متابعته؟</span>
@@ -1950,7 +1943,7 @@ export function ServiceIntakeWizard({
       <div className="nx-flow">
       <StepRail steps={flowSteps} current={current} onGo={goToSection} disabled={submitting} />
       <div className="min-w-0">
-      <p className="mb-1 text-sm font-bold text-[#8a5f00] dark:text-accent" data-testid="wizard-step-label">{stepCountText(stepIndex, steps.length)}: {stepNames[current] ?? ""}</p>
+      <p className="mb-2 w-fit max-w-full rounded-2xl bg-[#eceef4] px-4 py-1 text-sm font-bold text-primary dark:bg-section dark:text-navy" data-testid="wizard-step-label">{stepCountText(stepIndex, steps.length)}: {stepNames[current] ?? ""}</p>
       {/* Release B — autosave is worth showing only once it has actually
           happened. "idle" renders nothing rather than promising a save the
           customer hasn't got yet, and a failed save says so plainly
@@ -2077,6 +2070,7 @@ export function ServiceIntakeWizard({
                 className={inputClass}
               />
             </div>}
+            <div className="sm:col-span-2"><StepTip>{needsGuarantor ? "جهّز جواز سفر لكل معتمر." : "جهّز جواز سفر لكل مسافر."}</StepTip></div>
           </div>
           {endsStep("trip") ? (
           <StepNav

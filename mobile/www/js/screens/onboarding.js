@@ -53,7 +53,7 @@ function welcomeArt() {
       </svg>
       <div class="ob-logo-wrap float-y">
         <div class="ob-orbit"><span class="orbit-plane">${icon("plane", { size: 22 })}</span></div>
-        <img src="assets/brand/logo-mark.png" alt="" width="112" height="112" class="ob-logo">
+        <img src="assets/brand/logo-mark.webp" alt="" width="112" height="112" class="ob-logo">
       </div>
     </div>`;
 }

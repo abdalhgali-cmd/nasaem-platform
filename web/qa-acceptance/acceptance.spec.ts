@@ -637,7 +637,7 @@ test("app · all eight services, each from the form to the file the customer ope
   };
   if (!only || only.split(",").includes("umrah")) await test.step("umrah", async () => {
     await home();
-    await app.locator("#homeUmrahBtn").click();
+    await app.locator('#homeServices [data-service="umrah"]').click();
     await app.locator("#startRequestBtn").click();
     const card = app.locator(".package-card", { hasText: "تأشيرة عمرة فقط" }).first();
     // With one bookable package the app picks it and moves on by itself.
@@ -647,7 +647,8 @@ test("app · all eight services, each from the form to the file the customer ope
   });
   if (!only || only.split(",").includes("egypt")) await test.step("egypt", async () => {
     await home();
-    await app.locator('#homeServices [data-service="egypt"]').click();
+    await app.locator('#homeServices [data-service="visas"]').click();
+    await app.locator('#visaServices [data-service="egypt"]').click({ timeout: 30_000 });
     await app.locator("#startRequestBtn").click();
     await app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-BORDER"]').click({ timeout: 30_000 });
     await intake("egypt");

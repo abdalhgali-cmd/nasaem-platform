@@ -46,10 +46,10 @@ test("reduced motion: nothing on the home page keeps moving", async ({ page }) =
   expect(moving).toBe(0);
 });
 
-test("home: eight services, the search knows everyday words, and the finder explains its answer", async ({ page }) => {
+test("home: four doors to the eight services, the search knows everyday words, and the finder explains its answer", async ({ page }) => {
   await page.goto("/", { waitUntil: "networkidle" });
   const services = page.getByTestId("home-services");
-  await expect(services.locator(".nx-services > li")).toHaveCount(8);
+  await expect(services.locator(".nx-cards > li")).toHaveCount(4);
   await services.getByRole("searchbox").fill("باخرة");
   const found = page.getByTestId("home-search-results").getByRole("link");
   await expect(found).toHaveCount(1);

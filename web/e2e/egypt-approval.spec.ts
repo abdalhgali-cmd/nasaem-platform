@@ -1,7 +1,7 @@
 import { devices, expect, request as playwrightRequest, test, type BrowserContext, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
-import { attachIntakeFiles, chooseEgypt, expectStep, fillIntake, openAppHome, pressNext } from "./app-steps";
+import { attachIntakeFiles, chooseEgypt, expectStep, fillIntake, openAppHome, pressHomeService, pressNext } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Egypt security approval, end to end in the browser against the real
@@ -96,7 +96,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     test.setTimeout(180_000);
     await home();
     // Step 1: entry method with its fixed USD price (and SDG when a rate exists).
-    await app.locator('#homeServices [data-service="egypt"]').click();
+    await pressHomeService(app, "egypt");
     await app.locator("#startRequestBtn").click();
     await expect(app.locator('.variant-card[data-code="VISA-EGYPT-CLEARANCE-AIR"] .variant-price')).toContainText("95");
     await home();
