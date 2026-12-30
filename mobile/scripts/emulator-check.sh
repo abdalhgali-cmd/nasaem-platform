@@ -11,7 +11,7 @@ adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 
 adb install -r "$APK"
 adb shell dumpsys package "$PACKAGE" | grep -m1 versionName
-adb logcat -c
+adb logcat -b all -c || adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity"
 screen() { adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml || true; }
@@ -29,15 +29,28 @@ explain() {
   echo "--- focus"; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
   echo "--- uiautomator"; adb shell uiautomator dump /sdcard/ui.xml 2>&1 || true
   echo "--- texts"; adb shell cat /sdcard/ui.xml 2>/dev/null | tee "$OUT/missing.xml" | grep -oE '(text|content-desc)="[^"]+"' | head -60 || true
-  echo "--- app log"; adb logcat -d | grep -E "Capacitor|chromium|AndroidRuntime" | tail -40 || true
-  if command -v convert >/dev/null; then echo "--- picture"; convert "$OUT/missing.png" -resize 300x -quality 45 jpg:- | base64 -w 0; echo; fi
+  echo "--- app process: $(adb shell pidof "$PACKAGE" || echo none)"
+  echo "--- crashes"; adb logcat -b crash -d | tail -60 || true
+  echo "--- what Android did with the app"
+  adb logcat -d | grep -E "$PACKAGE|Capacitor|chromium|ActivityTaskManager|lmkd|lowmemorykiller" | grep -vE "uiautomator|AndroidRuntime: (Calling|Using|Leaving)" | tail -80 | cut -c1-300 || true
 }
-# A slow emulator's own launcher can stop responding and cover the app. Only
-# that dialog is dismissed; the same one about our app still fails the check.
+crashed() { adb logcat -b crash -d | grep -qF "Process: $PACKAGE"; }
+# A slow emulator's own launcher can stop responding or restart and take the
+# screen. Its dialog is dismissed and the app, still running, is brought back
+# once (and that is said). A crash of the app, or the same dialog about it,
+# still fails the check.
+BROUGHT_BACK=0
 wait_for() { for _ in $(seq 1 45); do
   local ui; ui="$(dump)"
   grep -qF "$1" <<<"$ui" && return 0
+  if crashed; then echo "::error::the app crashed"; explain; return 1; fi
   if grep -qF "Pixel Launcher isn't responding" <<<"$ui"; then echo "emulator launcher dialog dismissed"; tap "Wait" || true; fi
+  if [ "$BROUGHT_BACK" = 0 ] && adb shell pidof "$PACKAGE" >/dev/null && adb shell dumpsys window | grep "mCurrentFocus" | grep -qF "NexusLauncherActivity"; then
+    BROUGHT_BACK=1
+    echo "::warning::the emulator's launcher took the screen while the app was running; the app is opened again once"
+    adb logcat -d | grep -E "ActivityTaskManager|ActivityManager" | tail -25 | cut -c1-260 || true
+    adb shell am start -n "$PACKAGE/.MainActivity" || true
+  fi
   sleep 2; done; echo "::error::«$1» never appeared"; explain; return 1; }
 
 wait_for "المتابعة كزائر"
@@ -54,5 +67,5 @@ tap "تأشيرة أوغندا"
 wait_for "المطلوب منك"
 screen "3-services-from-qa"
 if dump | grep -qF "لا يوجد اتصال بالإنترنت"; then echo "::error::the app says it is offline"; explain; exit 1; fi
-if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PACKAGE"; then echo "::error::the app crashed"; exit 1; fi
+if crashed || adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PACKAGE"; then echo "::error::the app crashed"; exit 1; fi
 echo "Release APK runs and shows the QA catalogue."

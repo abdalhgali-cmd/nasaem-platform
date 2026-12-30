@@ -239,6 +239,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Nasaem-AlHaramain-release-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-screens
+          path: emulator-screens
       - name: QA pre-release with a direct APK link
         env:
           GH_TOKEN: ${{ github.token }}
@@ -254,7 +258,7 @@ jobs:
             "- التثبيت: نزّل الملف من الهاتف واسمح بالتثبيت من هذا المصدر." \
             "- لا تُرقّى هذه النسخة إلى النسخة الرسمية: مفتاحا التوقيع مختلفان، فاحذفها قبل تثبيت الرسمية." > notes.md
           gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "QA Android $VERSION (اختبار فقط)" --notes-file notes.md "$FILE" SHA256SUMS.txt
+            --title "QA Android $VERSION (اختبار فقط)" --notes-file notes.md "$FILE" SHA256SUMS.txt emulator-screens/*.png
           URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$FILE"
           echo "Direct QA APK link: $URL"
           echo "### QA APK (direct link)" >> "$GITHUB_STEP_SUMMARY"
