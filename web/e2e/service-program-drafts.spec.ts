@@ -30,11 +30,16 @@ test("website: a reload keeps what was typed for two travelers; «ابدأ من 
   await page.getByLabel("اسمك *").fill("TEST صاحب المسودة");
   await page.waitForTimeout(500);
   // Home offers to finish it, and it opens where it was left.
+  // A slow answer about the documents must not hide their step on the way back.
+  await page.route("**/application-forms/*/check", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1_500)); await route.continue().catch(() => {}); });
   await page.goto("/", { waitUntil: "networkidle" });
   await page.getByTestId("home-tasks").getByRole("link", { name: /أكمل طلب/ }).click();
   await expect(page.getByTestId("application-draft")).toContainText("الملفات تُختار من جديد", { timeout: 20_000 });
   await expect(page.getByLabel("اسمك *")).toHaveValue("TEST صاحب المسودة");
   await page.screenshot({ path: `${shots}/draft-web.png` });
+  await page.getByRole("button", { name: "الخطوة السابقة" }).click();
+  await expect(page.locator("[data-flow-step]")).toHaveAttribute("data-flow-step", "documents");
+  await page.unroute("**/application-forms/*/check");
   await page.getByRole("button", { name: "الخطوة السابقة" }).click();
   await expect(traveler).toHaveAttribute("data-traveler", "1");
   await expect(traveler.getByLabel("الاسم كما في الجواز *")).toHaveValue("TEST الثاني");

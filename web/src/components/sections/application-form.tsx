@@ -192,6 +192,8 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: {
   const [files, setFiles] = React.useState<Record<string, File>>({});
   const [check, setCheck] = React.useState<Check | null>(null);
   const [checking, setChecking] = React.useState(false);
+  const [answered, setAnswered] = React.useState(false); // the first check came back, or failed
+  const firstCheck = React.useRef(true);
   const [confirmed, setConfirmed] = React.useState("");
   const [problems, setProblems] = React.useState<string[]>([]);
   const [busy, setBusy] = React.useState(false);
@@ -268,9 +270,9 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: {
       } catch {
         // The submission is checked again; a failed live check never blocks typing.
       } finally {
-        if (!controller.signal.aborted) setChecking(false);
+        if (!controller.signal.aborted) { firstCheck.current = false; setChecking(false); setAnswered(true); }
       }
-    }, 400);
+    }, firstCheck.current ? 0 : 400);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [form, itemId, checkBody]);
 
@@ -289,7 +291,9 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: {
     );
   }
   if (loadError) return <div role="alert" className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 text-center text-sm">{loadError}<Button type="button" variant="outline" size="sm" className="mx-auto mt-3" onClick={() => setReload((n) => n + 1)}>إعادة المحاولة</Button></div>;
-  if (!form) return <FormLoading photo={photo} />;
+  // Coming back to a later step: which documents are asked decides the steps,
+  // so the page waits for that answer instead of skipping one of them.
+  if (!form || (restored && !answered && step !== "choice" && step !== "travelers")) return <FormLoading photo={photo} />;
 
   const requirementOf = new Map(form.requirements.map((r) => [r.id, r]));
   const slots = check?.documents ?? [];
