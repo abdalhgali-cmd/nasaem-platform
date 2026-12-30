@@ -7,10 +7,18 @@ OUT="$GITHUB_WORKSPACE/emulator-screens"
 mkdir -p "$OUT"
 cd "$GITHUB_WORKSPACE/mobile/android"
 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.nasaemalharamain.app.FileViewerInstrumentedTest
+# The build's daemon would keep taking the processor the emulator needs.
+./gradlew --stop >/dev/null || true
 adb uninstall "$PACKAGE" >/dev/null 2>&1 || true
 
 adb install -r "$APK"
 adb shell dumpsys package "$PACKAGE" | grep -m1 versionName
+# The launcher re-reads its icons after an install and can hang on a small
+# machine: it gets time to finish, and its «isn't responding» window may not
+# cover the app. Our own app hanging or crashing is read from the log (failed).
+adb shell settings put global hide_error_dialogs 1
+adb shell input keyevent KEYCODE_HOME
+sleep 25
 adb logcat -b all -c || adb logcat -c
 adb shell am start -W -n "$PACKAGE/.MainActivity"
 screen() { adb exec-out screencap -p > "$OUT/$1.png"; }
@@ -36,7 +44,7 @@ explain() {
   echo "--- what Android did with the app"
   adb logcat -d | grep -E "$PACKAGE|Capacitor|chromium|ActivityTaskManager|lmkd|lowmemorykiller" | grep -vE "uiautomator|AndroidRuntime: (Calling|Using|Leaving)" | tail -80 | cut -c1-300 || true
 }
-crashed() { adb logcat -b crash -d | grep -qF "Process: $PACKAGE"; }
+crashed() { adb logcat -b crash -d | grep -qF "Process: $PACKAGE" || adb logcat -d | grep -qE "ANR in $PACKAGE"; }
 # A slow emulator's own launcher can stop responding or restart and take the
 # screen. Its dialog is dismissed and the app, still running, is brought back
 # once (and that is said). A crash of the app, or the same dialog about it,
@@ -45,7 +53,7 @@ BROUGHT_BACK=0
 wait_for() { for _ in $(seq 1 45); do
   local ui; ui="$(dump)"
   grep -qF "$1" <<<"$ui" && return 0
-  if crashed; then echo "::error::the app crashed"; explain; return 1; fi
+  if crashed; then echo "::error::the app crashed or stopped responding"; explain; return 1; fi
   if grep -qF "Pixel Launcher isn't responding" <<<"$ui"; then echo "emulator launcher dialog dismissed"; tap "Wait" || true; fi
   if [ "$BROUGHT_BACK" = 0 ] && adb shell pidof "$PACKAGE" >/dev/null && adb shell dumpsys window | grep "mCurrentFocus" | grep -qF "NexusLauncherActivity"; then
     BROUGHT_BACK=1
