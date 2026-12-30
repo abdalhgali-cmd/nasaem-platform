@@ -453,3 +453,61 @@ button.nx-cal-day[aria-pressed="true"] i { color: #fab60d; }
 .flight-card.selected { background: #f7f8fd; box-shadow: inset 0 0 0 1px var(--royal); }
 .flight-line b, .flight-price b { color: var(--royal); }
 .flight-card footer .flight-price small, .flight-line small { font-size: .9375rem; }
+
+/* A request's page: the cards use the whole width, and progress reads in the
+   same blue and gold as the steps. */
+.screen-body .request-summary, .screen-body .detail-block, .screen-body .quote-block { margin: 0 0 14px; border-color: var(--line-soft); border-radius: 16px; }
+.screen-body .detail-block .detail-block { padding-inline: 0; border: 0; margin: 0; }
+.umrah-now { border: 0; border-radius: 14px; background: #f5f7fb; padding: 14px; }
+.umrah-now h4 { font-size: 1.1875rem; }
+.umrah-now-step small, .umrah-now-meta dt { font-size: .9375rem; }
+.umrah-now-meta dd { font-size: 1.0625rem; }
+.progress-node-done .progress-circle, .journey-stage-done .journey-dot { background: var(--royal); border-color: var(--royal); color: #fff; }
+.journey-stage-done:not(:last-child)::after { background: var(--royal); }
+.progress-node-current .progress-circle, .journey-stage-current .journey-dot { background: var(--royal); border-color: #fff; color: #fff; box-shadow: 0 0 0 3px var(--gold); }
+.stepper li.done { color: var(--royal); }
+.stepper li.done .step-dot { background: var(--royal); border-color: var(--royal); color: #fff; }
+.stepper li.done::before { background: var(--royal); }
+.stepper li.current .step-dot { background: var(--royal); border-color: #fff; color: #fff; box-shadow: 0 0 0 3px var(--gold); }
+.progress-node-current .progress-circle { animation: none; }
+
+/* «رحلاتي», «وثائقي» and saved travelers */
+.nx-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 10px; margin-bottom: 18px; }
+.nx-links .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0; }
+.nx-trips, .nx-people { margin: 16px 0 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.nx-trip { width: 100%; display: grid; gap: 10px; padding: 16px; border: 1px solid var(--line-soft); border-radius: 16px; background: #fff; color: var(--text); font: inherit; text-align: start; }
+.nx-trip-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.nx-trip-top > span:nth-child(2) { flex: 1 1 8rem; display: grid; min-width: 0; }
+.nx-trip-top b { font-size: 1.1875rem; color: var(--royal); }
+.nx-trip-top small { color: var(--text-muted); font-size: .9375rem; }
+.nx-trip-top em, .nx-trip-count { font-style: normal; font-weight: 700; color: var(--royal); background: var(--lav); border-radius: 12px; padding: 4px 12px; }
+.nx-trip-when { font-size: 1.0625rem; }
+.nx-trip-state, .nx-trip-warn { display: flex; align-items: center; gap: 8px; font-weight: 600; color: #8a5f00; }
+.nx-trip-state[data-ok="1"] { color: var(--success); }
+.nx-trip-state .icon, .nx-trip-warn .icon { flex: none; }
+p.nx-trip-warn { align-items: flex-start; margin: 0 0 14px; padding: 14px; border-radius: 14px; background: var(--cream); color: #6b4a00; font-weight: 500; line-height: 1.7; }
+.nx-trip-head { display: grid; gap: 10px; justify-items: start; margin-bottom: 16px; }
+.nx-trip-head h2 { margin: 0; font-size: 1.625rem; color: var(--royal); }
+.nx-trip-head p { margin: 0; }
+.nx-trip-ref bdi { font-weight: 800; letter-spacing: .06em; }
+.nx-leg h3, .detail-block > h3 { margin: 0 0 12px; font-size: 1.1875rem; color: var(--royal); }
+.nx-line { display: grid; }
+.nx-stop { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding-bottom: 18px; }
+.nx-stop > i { position: relative; z-index: 1; width: 18px; height: 18px; margin-top: 4px; border-radius: 50%; background: var(--royal); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--royal); }
+.nx-stop:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 8px; top: 10px; bottom: -10px; width: 2px; background: #c5c9d4; }
+.nx-stop:last-child { padding-bottom: 0; }
+.nx-stop:last-child > i { box-shadow: 0 0 0 2px var(--gold); }
+.nx-stop div { display: grid; gap: 2px; min-width: 0; }
+.nx-stop small, .nx-stop span { color: var(--text-muted); font-size: 1rem; }
+.nx-stop b { font-size: 1.125rem; }
+.nx-leg-facts { margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--line-soft); list-style: none; display: grid; gap: 6px; }
+.nx-people li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.nx-saved-people li { justify-content: space-between; padding: 12px 14px; border: 1px solid var(--line-soft); border-radius: 14px; }
+.nx-saved-people li > span { display: grid; min-width: 0; }
+.nx-saved-people small { color: var(--text-muted); font-size: .9375rem; }
+.nx-file { width: 100%; min-height: 64px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line-soft); border-radius: 14px; background: #fff; color: var(--royal); font: inherit; text-align: start; }
+.nx-file .icon { flex: none; }
+.nx-file span { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.nx-file small { color: var(--text-muted); font-size: .9375rem; }
+.nx-file-group { margin-bottom: 24px; }
+.nx-file-group h2 { margin: 0; font-size: 1.375rem; color: var(--royal); }

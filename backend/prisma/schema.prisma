@@ -514,6 +514,7 @@ model Customer {
   @@index([phone])
   @@index([email])
   @@index([organizationId])
+  savedTravelers SavedTraveler[]
 }
 
 model Service {
@@ -2922,4 +2923,22 @@ model SupportMessage {
 
   @@unique([conversationId, clientKey])
   @@index([conversationId, createdAt])
+}
+
+// People a signed-in customer chose to keep for the next request, with their
+// consent on record. The passport number, birth date and expiry are one sealed
+// value (utils/seal.js, SAVED_TRAVELERS_KEY); staff have no route to it.
+model SavedTraveler {
+  id          String   @id @default(cuid())
+  customerId  String
+  fullName    String
+  nationality String?
+  sealed      String
+  consentAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
 }

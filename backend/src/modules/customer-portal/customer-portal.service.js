@@ -271,7 +271,7 @@ const CUSTOMER_REQUEST_INCLUDE = {
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).
-  deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, validUntil: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+  deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, validUntil: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, ticketNumber: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   // Egypt approval: the linked flight inquiry's tickets and the paid receipt.
   linkedRequests: WORKFLOW_INCLUDE.linkedRequests,
   paymentReceipt: { select: { receiptNo: true, pdfStatus: true, amount: true, currency: true } },

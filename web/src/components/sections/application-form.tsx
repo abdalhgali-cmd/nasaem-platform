@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, FileUp, Loader2, Plus, ScanLine, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { SavedTravelerPicker } from "@/components/sections/saved-travelers";
 import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
 import { StepActions, StepHead, StepRail, StepTip } from "@/components/ui/step-rail";
@@ -529,6 +530,7 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: {
             ) : null}
             {current === "travelers" ? (
               <div role="group" aria-label={`المسافر ${index + 1}`} className="grid gap-5 sm:grid-cols-2" data-testid="application-traveler" data-traveler={index}>
+            <SavedTravelerPicker key={index} onPick={({ fullName, passportNo, birthDate, nationality }) => setTraveler(index, { fullName, passportNo: passportNo || traveler.passportNo, birthDate: birthDate || traveler.birthDate, nationality: nationality || traveler.nationality })} />
             {form.basics.passportNo || !form.basics.arabicFourNames ? <PassportReader itemId={itemId} index={index} onRead={(file, read) => applyPassport(index, file, read)} /> : null}
             <label className="text-base font-bold sm:col-span-2">{form.basics.arabicFourNames ? "الاسم الرباعي بالعربية *" : "الاسم كما في الجواز *"}<input value={traveler.fullName} onChange={(e) => setTraveler(index, { fullName: e.target.value })} className={input} /></label>
             {form.basics.passportNo ? <label className="text-base font-bold">رقم الجواز *<input dir="ltr" value={traveler.passportNo} onChange={(e) => setTraveler(index, { passportNo: e.target.value.toUpperCase() })} className={input} /></label> : null}

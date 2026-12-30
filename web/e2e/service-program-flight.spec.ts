@@ -106,6 +106,20 @@ test.describe.serial("flight", () => {
     await expect(card).toHaveAttribute("data-state", "TICKETED", { timeout: 20_000 });
     await expect(card).toContainText("906-");
     await card.screenshot({ path: `${shots}/flight-ticketed.png` });
+    // The same phone finds the journey, its reference and its ticket in «رحلاتي».
+    await customer.goto("/trips", { waitUntil: "networkidle" });
+    const trip = customer.getByTestId("trip-card").first();
+    await expect(trip).toContainText("صدرت التذاكر", { timeout: 20_000 });
+    await expect(trip).toContainText("بعد");
+    await trip.click();
+    const detail = customer.getByTestId("trip-detail");
+    await expect(detail).toContainText(`P${serial}`);
+    await expect(detail).toContainText("تسبق ساعة");
+    await expect(detail.getByRole("heading", { name: "الملفات والفاتورة" })).toBeVisible();
+    await expect(detail).toContainText("906-");
+    await customer.screenshot({ path: `${shots}/trip-web.png`, fullPage: true });
+    const [file] = await Promise.all([customer.waitForEvent("download"), detail.getByRole("button", { name: /تذكرة/ }).first().click()]);
+    expect(file.suggestedFilename()).toMatch(/\.pdf$/);
     expect(await customer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
     await context.close();
   });

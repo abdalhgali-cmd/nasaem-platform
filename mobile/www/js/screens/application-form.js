@@ -10,6 +10,7 @@ import { actionsHtml, countHtml, enterStep, flowHtml, savedText } from "../flow-
 import { arabicNumber } from "../step-rail.js";
 import { clearDraft, draftOwner, loadDraft, saveDraft } from "../drafts.js";
 import { go, goToTab, setBackInterceptor, setFlowMode } from "../router.js";
+import { savedTravelerPicker } from "./trips.js";
 import { sailingFieldHtml, directionSwap } from "../ferry-choice.js";
 
 /** Puts the kept draft into the form's values. */
@@ -123,6 +124,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
     const reader = form.basics.passportNo || !form.basics.arabicFourNames;
     return `
       <div class="traveler-card" data-traveler="${index}" role="group" aria-label="المسافر ${index + 1}">
+        <div data-saved-picker></div>
         ${reader ? `
           <div class="nx-stack">
             <p class="field-hint">صوّر صفحة الجواز التي فيها الصورة لنملأ البيانات عنك. أبعدها عن الضوء المباشر حتى لا يظهر لمعان، وتأكد أن الأطراف كلها ظاهرة.</p>
@@ -201,6 +203,7 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
       </form>`;
     if (!focus && errors) { const box = bodyEl.querySelector("#applicationErrors"); box.innerHTML = errors; box.hidden = false; }
     enterStep(bodyEl, { focus });
+    if (step === "travelers") savedTravelerPicker(bodyEl.querySelector("[data-saved-picker]"), bodyEl, Object.fromEntries(["fullName", "passportNo", "birthDate", "nationality"].map((key) => [key, `t${person}.${key}`])));
     if (!focus && focused) bodyEl.querySelector(`[name="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
   }
 

@@ -141,7 +141,8 @@ export default defineConfig({
     {
       command: "npm run start",
       cwd: "../backend",
-      env: { PORT: "5000" },
+      // A key for these tests only: the saved travelers of a disposable database.
+      env: { PORT: "5000", SAVED_TRAVELERS_KEY: "0".repeat(64) },
       url: "http://localhost:5000/api/health",
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

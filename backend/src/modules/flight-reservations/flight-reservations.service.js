@@ -146,7 +146,7 @@ export function flightView(request, { staff = false, now = new Date() } = {}) {
 const amount = z.union([z.string().trim(), z.number()]).refine((v) => /^\d{1,11}(\.\d{1,2})?$/.test(String(v)) && Number(v) > 0, "أدخل السعر الإجمالي المؤكد.");
 export const reserveBody = z.object({
   pnr: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{5,8}$/, "مرجع الحجز (PNR) من 5 إلى 8 أحرف وأرقام"), deadline: z.string().datetime({ offset: true, message: "حدّد مهلة الدفع التي أعطتها الشركة." }),
-  total: amount, currency: z.enum(SUPPORTED_CURRENCIES), seatsConfirmed: z.literal(true, { errorMap: () => ({ message: "أكّد أن المقاعد والسعر تحققا لدى الشركة." }) }), provider: z.enum(["MANUAL", "TARCO", "BADR", "GNS"]).default("MANUAL"),
+  total: amount, currency: z.enum(SUPPORTED_CURRENCIES), seatsConfirmed: z.literal(true, { error: "أكّد أن المقاعد والسعر تحققا لدى الشركة." }), provider: z.enum(["MANUAL", "TARCO", "BADR", "GNS"]).default("MANUAL"),
   legs: legsInput.optional(),
 }).strict();
 

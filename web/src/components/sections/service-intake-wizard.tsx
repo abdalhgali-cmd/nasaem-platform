@@ -26,6 +26,7 @@ import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
 import { emptyGuarantor, guarantorProblem, guarantorsPayload, MAX_PILGRIMS_PER_GUARANTOR, pilgrimCounts, type GuarantorForm } from "@/lib/umrah-guarantors";
 import { Counter } from "@/components/sections/application-form";
+import { SavedTravelerPicker } from "@/components/sections/saved-travelers";
 import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
 import { StepButtons, StepRail, StepTip } from "@/components/ui/step-rail";
@@ -2284,6 +2285,7 @@ export function ServiceIntakeWizard({
               {travelers.map((traveler, index) => (
                 <fieldset key={index} className="grid gap-4 rounded-2xl border border-border p-4 sm:grid-cols-2">
                   <legend className="px-1 font-bold text-navy">{needsGuarantor ? "المعتمر" : "المسافر"} {index + 1}</legend>
+                  <SavedTravelerPicker onPick={({ fullName, passportNo, birthDate, nationality, passportExpiry }) => updateTraveler(index, { fullName, ...(passportNo ? { passportNo } : {}), ...(birthDate ? { birthDate } : {}), ...(nationality ? { nationality } : {}), ...(passportExpiry ? { passportExpiry } : {}) })} />
                   <label className="flex flex-col gap-1.5 font-semibold sm:col-span-2">
                     الاسم كما في الجواز
                     <input

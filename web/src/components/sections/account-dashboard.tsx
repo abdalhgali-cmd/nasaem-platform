@@ -5,6 +5,7 @@ import * as React from "react";
 import { NO_ACTION_NOW, REQUEST_GROUPS, groupRequests, requestTurn } from "@/lib/request-list-view";
 import { arabicNumber } from "@/lib/step-rail";
 import Link from "next/link";
+import { SavedTravelersTab } from "@/components/sections/saved-travelers";
 import { useRouter } from "next/navigation";
 import {
   BadgePercent,
@@ -17,8 +18,10 @@ import {
   Loader2,
   LogOut,
   Package,
+  Plane,
   Tag,
   User,
+  Users,
   MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -184,6 +187,7 @@ const TABS = [
   { key: "deliverables", label: "الملفات النهائية", icon: FileText },
   { key: "documents", label: "المستندات", icon: FileText },
   { key: "coupons", label: "الكوبونات", icon: Tag },
+  { key: "travelers", label: "المسافرون المحفوظون", icon: Users },
   { key: "profile", label: "الملف الشخصي", icon: User },
 ] as const;
 
@@ -274,6 +278,7 @@ export function AccountDashboard() {
           <p className="text-sm text-muted-foreground">مرحبًا بك</p>
           <h2 className="text-lg font-bold text-foreground">{profile.fullName}</h2>
         </div>
+        <Button asChild size="lg" className="ms-auto rounded-xl"><Link href="/trips"><Plane className="size-5" aria-hidden="true" />رحلاتي ووثائقي</Link></Button>
         <Button variant="outline" size="sm" onClick={handleLogout} type="button">
           <LogOut className="size-4" />
           تسجيل الخروج
@@ -312,6 +317,7 @@ export function AccountDashboard() {
       {tab === "deliverables" ? <CustomerDataSummaryTab mode="deliverables" /> : null}
       {tab === "documents" ? <DocumentsTab /> : null}
       {tab === "coupons" ? <CouponsTab /> : null}
+      {tab === "travelers" ? <SavedTravelersTab /> : null}
       {tab === "profile" ? <ProfileTab profile={profile} onUpdated={setProfile} /> : null}
     </div>
   );

@@ -13,6 +13,7 @@ import { firstName, readPendingPayment } from "../experience-core.js";
 import { listDrafts } from "../drafts.js";
 import { tapFeedback } from "../motion.js";
 import { formatRequestUpdatedAt, requestTurn } from "../request-list-view.js";
+import { TRIP_ART, countdownText, placeText, tripDay } from "../trips-view.js";
 import * as tracking from "../tracking.js";
 
 // The first screen: find a service or an existing request at once. A returning
@@ -128,6 +129,14 @@ function groupCard(group, unavailable = false) {
   return `<li><button type="button" class="nx-card" data-service="${esc(group.key)}" ${unavailable ? "disabled" : ""}>${photo || serviceArt(group.key === "visas" ? "egypt" : group.key, 64)}<span>${esc(group.label)}</span>${unavailable ? "<small>غير متاحة الآن</small>" : ""}</button></li>`;
 }
 
+async function nextTrip(signedIn) {
+  const { trips, places } = (await (signedIn ? api("/customer/trips") : api("/tracking/trips", { headers: await tracking.trackingHeaders() }))).data;
+  const trip = trips.find((candidate) => candidate.state === "UPCOMING" && candidate.confirmed);
+  if (!trip) return null;
+  const start = trip.departure || { date: trip.legs[0].date, time: trip.legs[0].departTime };
+  return { trip, places, title: trip.legs.length ? `${placeText(trip.legs[0].from, places)} ← ${placeText((trip.roundTrip ? trip.legs[0] : trip.legs.at(-1)).to, places)}` : trip.title, when: [tripDay(start.date), start.time].filter(Boolean).join(" · ") };
+}
+
 const task = ({ id, kind, small, title, text = "", art = "", data = "" }) => `
   <button type="button" class="nx-task" id="${id}" data-kind="${kind}" ${data}>
     ${art ? `<span class="nx-task-art">${art}</span>` : ""}
@@ -174,6 +183,14 @@ async function showTasks(bodyEl, signedIn) {
   const order = { action: 0, ready: 1, waiting: 2 };
   const open = rows.map((request) => ({ request, turn: requestTurn(request) })).filter(({ turn }) => turn.kind !== "done")
     .sort((a, b) => order[a.turn.kind] - order[b.turn.kind]).slice(0, 2);
+  // The nearest confirmed journey, only when there is one.
+  if (rows.length) {
+    nextTrip(signedIn).then((found) => {
+      if (!found || !mount.isConnected) return;
+      mount.insertAdjacentHTML("beforeend", task({ id: "homeNextTrip", kind: "waiting", small: `رحلتك القادمة · ${countdownText(found.trip)}`, title: found.title, text: found.when, art: serviceArt(TRIP_ART[found.trip.kind], 40) }));
+      mount.querySelector("#homeNextTrip").addEventListener("click", () => go("tripDetail", { trip: found.trip, places: found.places, channel: signedIn ? "customer" : "tracking" }, { title: "تفاصيل الرحلة", tab: "requests" }));
+    }).catch(() => {});
+  }
   if (!open.length) return;
   mount.innerHTML = open.map(({ request, turn }, index) => {
     const name = request.visaType?.name || request.serviceRef?.name || request.service?.name || "طلبك";

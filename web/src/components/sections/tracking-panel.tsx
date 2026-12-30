@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Check, CheckCircle2, Circle, CircleDot, Copy, Download, Loader2, LogOut, MessageCircle, PhoneCall, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Check, CheckCircle2, Circle, CircleDot, Copy, Download, Loader2, LogOut, MessageCircle, PhoneCall, Plane, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { NO_ACTION_NOW, REQUEST_GROUPS, formatRequestUpdatedAt, groupRequests, requestTurn } from "@/lib/request-list-view";
@@ -1399,6 +1400,7 @@ export function TrackingPanel() {
           </Button>
         </div>
 
+        <Button asChild size="lg" variant="outline" className="mb-4 w-full rounded-xl"><Link href="/trips"><Plane className="size-5" aria-hidden="true" />رحلاتي ووثائقي</Link></Button>
         <SupportChatButton channel="tracking" label="محادثة عامة مع الوكالة" />
         {requests.length === 0 ? (
           <p className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">

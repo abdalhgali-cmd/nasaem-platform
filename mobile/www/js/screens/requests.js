@@ -124,12 +124,20 @@ function bindRequestGroups(root, screen) {
   root.querySelectorAll(".request-row").forEach((button) => button.addEventListener("click", () => go(screen, { requestId: button.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" })));
 }
 
+// The journeys and the issued files behind these requests.
+const travelLinksHtml = () => `<div class="nx-links"><button type="button" class="secondary" data-open-screen="trips">${icon("plane", { size: 22 })}رحلاتي</button><button type="button" class="secondary" data-open-screen="travelFiles">${icon("file-check", { size: 22 })}وثائقي</button></div>`;
+function bindTravelLinks(root) {
+  root.querySelectorAll("[data-open-screen]").forEach((button) => button.addEventListener("click", () => go(button.dataset.openScreen, {}, { title: button.textContent.trim(), tab: "requests" })));
+}
+
 export async function renderMyRequestsScreen({ bodyEl }) {
   bodyEl.innerHTML = `
+    ${travelLinksHtml()}
     <div id="requestsList" class="nx-requests">${skeletonList(4)}</div>
     <button class="link-btn" id="refreshRequestsBtn">${icon("refresh", { size: 18 })} تحديث الآن</button>
     <button class="link-btn track-other-btn" id="trackOtherBtn">تتبع طلب أُرسل برقم هاتف آخر</button>
   `;
+  bindTravelLinks(bodyEl);
   bodyEl.querySelector("#trackOtherBtn").addEventListener("click", () => go("guestTracking", {}, { title: "تتبع برقم الهاتف", tab: "requests" }));
 
   const listEl = bodyEl.querySelector("#requestsList");
@@ -195,10 +203,12 @@ export async function renderGuestTrackingScreen({ bodyEl }) {
           <span>الرقم: <b dir="ltr">${esc(phone || "")}</b></span>
           <span><button class="link-btn" id="refreshTrackedBtn">تحديث</button><button class="link-btn" id="changePhoneBtn">تغيير الرقم</button></span>
         </div>
+        ${travelLinksHtml()}
         <div class="nx-requests" id="trackedList">
           ${requestGroupsHtml(requests)}
           ${requests.length ? "" : emptyState({ icon: "requests", title: "لا توجد طلبات بهذا الرقم", hint: "تأكد أن الرقم هو نفسه المستخدم في الطلب." })}
         </div>`;
+      bindTravelLinks(container);
       container.querySelector("#changePhoneBtn").addEventListener("click", async () => {
         clearTimeout(trackingRefreshTimer);
         await tracking.clearTrackingSession();

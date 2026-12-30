@@ -2,6 +2,7 @@ import { api, ApiError } from "../api.js";
 import { esc, toast, setLoading, confirmDialog } from "../ui.js";
 import { icon } from "../icons.js";
 import { go, goToTab, setBackInterceptor, setFlowMode } from "../router.js";
+import { savedTravelerPicker } from "./trips.js";
 import { stepPhotoHtml, tipHtml, countHtml, enterStep, savedText } from "../flow-view.js";
 import { arabicNumber, railHtml, stepHeadHtml } from "../step-rail.js";
 import { clearDraft, draftOwner, loadDraft, saveDraft as storeDraft } from "../drafts.js";
@@ -390,6 +391,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
         <legend>${travelerWord} ${index + 1}</legend>
         <p class="field-hint">${needsGuarantor ? "صوّر صفحة الجواز التي فيها الصورة. أبعدها عن الضوء المباشر حتى لا يظهر لمعان." : "اكتب البيانات كما في الجواز تمامًا."}</p>
         ${canRemove ? `<button type="button" class="link-btn traveler-remove" data-remove-traveler="${index}">${icon("close", { size: 14 })} إزالة</button>` : ""}
+        <div data-saved-picker></div>
         <label class="field">
           <span>الاسم كما في جواز السفر *</span>
           <input name="t_name_${index}" value="${esc(traveler.fullName || "")}" autocomplete="off">
@@ -614,6 +616,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
     if (add) add.hidden = person !== state.values.travelers.length - 1;
     if (step === "review") stepBody.querySelector("#umrahReview").innerHTML = reviewHtml();
     enterStep(bodyEl, { focus });
+    if (step === "travelers") savedTravelerPicker(stepBody.querySelector(`[data-traveler="${person}"] [data-saved-picker]`), stepBody, { fullName: `t_name_${person}`, passportNo: `t_passport_${person}`, birthDate: `t_birth_${person}` });
   }
   function moveTo(key, index = 0) {
     if (isBusy()) return;

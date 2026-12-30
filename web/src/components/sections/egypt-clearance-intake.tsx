@@ -22,6 +22,7 @@ import {
   type PaymentAccess,
   type PaymentSummary,
 } from "@/components/sections/request-payment-step";
+import { SavedTravelerPicker } from "@/components/sections/saved-travelers";
 import { StepPhoto } from "@/components/site-photo";
 import { SignInHint } from "@/components/sections/account-entry";
 import { StepActions, StepHead, StepRail } from "@/components/ui/step-rail";
@@ -606,6 +607,7 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
             </div>
             <div hidden={step !== "travelers"} data-step="travelers" className={step === "travelers" ? "nx-step-in grid gap-5" : undefined}>
       <div className="grid gap-5 sm:grid-cols-2">
+        <SavedTravelerPicker onPick={(saved) => { setName(saved.fullName); if (saved.passportNo) setPassportNo(saved.passportNo); if (saved.birthDate) setBirthDate(saved.birthDate); }} />
         <label className="flex flex-col gap-2">
           <span className="flex items-center gap-2 text-base font-bold text-foreground"><UserRound className="size-4" /> الاسم الكامل *</span>
           <input value={name} onChange={(event) => setName(event.target.value)} className={inputClass} placeholder="الاسم كما في الجواز" autoComplete="name" />
@@ -704,6 +706,7 @@ export function EgyptClearanceIntake({ visaTypeId, serviceId, requirements, fixe
           return (
             <fieldset key={index} className="mt-4 grid gap-3 rounded-2xl border border-border p-4 sm:grid-cols-2" data-testid="egypt-extra-traveler">
               <legend className="px-2 text-base font-bold">المسافر {index + 2}</legend>
+              <SavedTravelerPicker onPick={(saved) => edit({ fullName: saved.fullName, passportNo: saved.passportNo || extra.passportNo, birthDate: saved.birthDate || extra.birthDate })} />
               <label className="text-base font-bold">الاسم كما في الجواز *<input value={extra.fullName} onChange={(e) => edit({ fullName: e.target.value })} className={`${inputClass} mt-1`} /></label>
               <label className="text-base font-bold">رقم الجواز *<input value={extra.passportNo} dir="ltr" onChange={(e) => edit({ passportNo: e.target.value.toUpperCase() })} className={`${inputClass} mt-1`} /></label>
               <label className="text-base font-bold">تاريخ الميلاد *<input type="date" max={new Date().toISOString().slice(0, 10)} value={extra.birthDate} onChange={(e) => edit({ birthDate: e.target.value })} className={`${inputClass} mt-1`} /></label>

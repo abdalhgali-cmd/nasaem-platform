@@ -166,6 +166,13 @@ describe("booking", () => {
     assert.equal((await ticket(two.id, [b])).status, 201);
     view = await two.view();
     assert.deepEqual([view.status, view.outcome], ["CLOSED", "COMPLETED"]);
+    // «رحلاتي»: this phone's own journey with both tickets; another phone sees neither.
+    const mine = (await two.tracking.get("/api/tracking/trips")).body.data.trips.find((t) => t.id === two.id);
+    assert.deepEqual([mine.kind, mine.state, mine.confirmed, mine.legs[0].vehicle, mine.legs[0].reportBy, mine.files.filter((f) => f.type === "TICKET").length], ["FERRY", "UPCOMING", true, "دليلة", "14:00", 2]);
+    const stranger = trackingClient(testPhone());
+    assert.deepEqual([(await stranger.get("/api/tracking/trips")).body.data.trips, (await stranger.get("/api/tracking/files")).body.data], [[], []]);
+    assert.equal((await request(app).get("/api/tracking/trips")).status, 401);
+    assert.equal((await request(app).get("/api/customer/trips")).status, 401);
 
     await fare("AL_JOUDI", "BED", { adult: "100" });
     const group = await paid(await sail("AL_JOUDI", day(23)), "BED", [person(), person()], "200");

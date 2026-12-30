@@ -40,6 +40,8 @@ export function setOnReplayOnboarding(callback) {
 function publicMenu() {
   return `
     <div class="account-menu">
+      <button class="account-menu-item" id="tripsBtn">${icon("plane", { size: 18 })}<span>رحلاتي</span>${icon("chevron-start", { size: 16 })}</button>
+      <button class="account-menu-item" id="travelFilesBtn">${icon("file-check", { size: 18 })}<span>وثائقي: التأشيرات والتذاكر والفواتير</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="supportBtn">${icon("chat", { size: 18 })}<span>محادثة مع الوكالة</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="trackGuestBtn">${icon("requests", { size: 18 })}<span>تتبع طلب برقم الهاتف</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="aboutBtn">${icon("info", { size: 18 })}<span>من نحن وتواصل معنا</span>${icon("chevron-start", { size: 16 })}</button>
@@ -49,6 +51,8 @@ function publicMenu() {
 }
 
 function wirePublicMenu(bodyEl) {
+  bodyEl.querySelector("#tripsBtn")?.addEventListener("click", () => go("trips", {}, { title: "رحلاتي", tab: "account" }));
+  bodyEl.querySelector("#travelFilesBtn")?.addEventListener("click", () => go("travelFiles", {}, { title: "وثائقي", tab: "account" }));
   bodyEl.querySelector("#trackGuestBtn")?.addEventListener("click", () => goToTab("requests", "requests", { title: "طلباتي" }));
   bodyEl.querySelector("#supportBtn")?.addEventListener("click", () => go("support", {}, { title: "محادثاتي مع الوكالة", tab: "account" }));
   bodyEl.querySelector("#aboutBtn")?.addEventListener("click", () => go("about", {}, { title: "من نحن", tab: "account" }));
@@ -170,10 +174,11 @@ async function renderSignedIn(bodyEl) {
 
     <div class="account-menu">
       <button class="account-menu-item" id="editProfileBtn">${icon("user", { size: 18 })}<span>تعديل البيانات الشخصية</span>${icon("chevron-start", { size: 16 })}</button>
+      <button class="account-menu-item" id="savedTravelersBtn">${icon("users", { size: 18 })}<span>المسافرون المحفوظون</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="notificationsBtn">${icon("bell", { size: 18 })}<span>الإشعارات</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="securityBtn">${icon("shield-check", { size: 18 })}<span>الأمان والدخول بالبصمة</span>${icon("chevron-start", { size: 16 })}</button>
       <button class="account-menu-item" id="changePasswordBtn">${icon("lock", { size: 18 })}<span>تغيير كلمة المرور</span>${icon("chevron-start", { size: 16 })}</button>
-      <button class="account-menu-item" id="myDocumentsBtn">${icon("document", { size: 18 })}<span>مستنداتي</span>${icon("chevron-start", { size: 16 })}</button>
+      <button class="account-menu-item" id="myDocumentsBtn">${icon("document", { size: 18 })}<span>مستندات رفعتها</span>${icon("chevron-start", { size: 16 })}</button>
     </div>
 
     ${publicMenu()}
@@ -182,10 +187,11 @@ async function renderSignedIn(bodyEl) {
   `;
 
   bodyEl.querySelector("#editProfileBtn").addEventListener("click", () => go("editProfile", { customer }, { title: "تعديل البيانات", tab: "account" }));
+  bodyEl.querySelector("#savedTravelersBtn").addEventListener("click", () => go("savedTravelers", {}, { title: "المسافرون المحفوظون", tab: "account" }));
   bodyEl.querySelector("#notificationsBtn").addEventListener("click", () => go("notifications", {}, { title: "الإشعارات", tab: "account" }));
   bodyEl.querySelector("#securityBtn").addEventListener("click", () => go("security", {}, { title: "الأمان", tab: "account" }));
   bodyEl.querySelector("#changePasswordBtn").addEventListener("click", () => go("changePassword", {}, { title: "تغيير كلمة المرور", tab: "account" }));
-  bodyEl.querySelector("#myDocumentsBtn").addEventListener("click", () => go("myDocuments", {}, { title: "مستنداتي", tab: "account" }));
+  bodyEl.querySelector("#myDocumentsBtn").addEventListener("click", () => go("myDocuments", {}, { title: "مستندات رفعتها", tab: "account" }));
   wirePublicMenu(bodyEl);
   bodyEl.querySelector("#logoutBtn").addEventListener("click", async () => {
     if (!confirmDialog("هل تريد تسجيل الخروج؟")) return;

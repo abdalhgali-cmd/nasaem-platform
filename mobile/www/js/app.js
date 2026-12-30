@@ -24,6 +24,7 @@ import { renderAccountScreen, renderEditProfileScreen, renderChangePasswordScree
 import { renderSecurityScreen } from "./screens/security.js";
 import { renderVisaServicesScreen } from "./screens/visa-services.js";
 import { renderOnboardingScreen, isOnboardingDone, markOnboardingDone } from "./screens/onboarding.js";
+import { renderSavedTravelersScreen, renderTravelFilesScreen, renderTripDetailScreen, renderTripsScreen } from "./screens/trips.js";
 import { renderAboutScreen } from "./screens/about.js";
 import { renderLegalScreen } from "./screens/legal.js";
 import { renderServiceInfoScreen } from "./screens/service-info.js";
@@ -73,6 +74,10 @@ function registerAllScreens() {
 
   registerScreen("help", renderHelpScreen);
   registerScreen("requests", renderRequestsTabScreen);
+  registerScreen("trips", renderTripsScreen);
+  registerScreen("tripDetail", renderTripDetailScreen);
+  registerScreen("travelFiles", renderTravelFilesScreen);
+  registerScreen("savedTravelers", renderSavedTravelersScreen);
   registerScreen("requestDetail", renderRequestDetailScreen);
   registerScreen("orderDetail", renderOrderDetailScreen);
 
