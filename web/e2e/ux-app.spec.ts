@@ -96,4 +96,9 @@ test("Google's button arrives without moving what is under it", async ({ page })
   answer();
   await expect(page.locator("#googleLogin")).toBeVisible();
   expect(await place()).toBe(before);
+  // With every way in offered, the last one still clears the phone's own buttons.
+  for (const [width, height] of [[360, 740], [390, 776], [412, 843]]) {
+    await page.setViewportSize({ width, height });
+    await expect(guest).toBeInViewport({ ratio: 1 });
+  }
 });

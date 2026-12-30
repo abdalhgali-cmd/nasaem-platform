@@ -44,7 +44,8 @@ explain() {
   echo "--- what Android did with the app"
   adb logcat -d | grep -E "$PACKAGE|Capacitor|chromium|ActivityTaskManager|lmkd|lowmemorykiller" | grep -vE "uiautomator|AndroidRuntime: (Calling|Using|Leaving)" | tail -80 | cut -c1-300 || true
 }
-crashed() { adb logcat -b crash -d | grep -qF "Process: $PACKAGE" || adb logcat -d | grep -qE "ANR in $PACKAGE"; }
+# grep reads to the end (no -q): with pipefail, an early exit would hide a match.
+crashed() { adb logcat -b crash -d | grep -F "Process: $PACKAGE" >/dev/null || adb logcat -d | grep -E "ANR in $PACKAGE" >/dev/null; }
 # A slow emulator's own launcher can stop responding or restart and take the
 # screen. Its dialog is dismissed and the app, still running, is brought back
 # once (and that is said). A crash of the app, or the same dialog about it,
@@ -55,7 +56,7 @@ wait_for() { for _ in $(seq 1 45); do
   grep -qF "$1" <<<"$ui" && return 0
   if crashed; then echo "::error::the app crashed or stopped responding"; explain; return 1; fi
   if grep -qF "Pixel Launcher isn't responding" <<<"$ui"; then echo "emulator launcher dialog dismissed"; tap "Wait" || true; fi
-  if [ "$BROUGHT_BACK" = 0 ] && adb shell pidof "$PACKAGE" >/dev/null && adb shell dumpsys window | grep "mCurrentFocus" | grep -qF "NexusLauncherActivity"; then
+  if [ "$BROUGHT_BACK" = 0 ] && adb shell pidof "$PACKAGE" >/dev/null && adb shell dumpsys window | grep "mCurrentFocus" | grep -F "NexusLauncherActivity" >/dev/null; then
     BROUGHT_BACK=1
     echo "::warning::the emulator's launcher took the screen while the app was running; the app is opened again once"
     adb logcat -d | grep -E "ActivityTaskManager|ActivityManager" | tail -25 | cut -c1-260 || true
@@ -80,6 +81,6 @@ screen "2-visas"
 press "تأشيرة أوغندا"
 wait_for "المطلوب منك"
 screen "3-services-from-qa"
-if dump | grep -qF "لا يوجد اتصال بالإنترنت"; then echo "::error::the app says it is offline"; explain; exit 1; fi
+if dump | grep -F "لا يوجد اتصال بالإنترنت" >/dev/null; then echo "::error::the app says it is offline"; explain; exit 1; fi
 if crashed || adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PACKAGE"; then echo "::error::the app crashed"; exit 1; fi
 echo "Release APK runs and shows the QA catalogue."
