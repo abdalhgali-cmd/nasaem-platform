@@ -7,6 +7,7 @@ import { trackingScope } from "../../utils/publicOrganization.js";
 import { WORKFLOW_INCLUDE, sendRefusal } from "../contact-request-workflow/workflow-lock.js";
 import { discardUpload } from "../egypt-clearance/egypt-approval.service.js";
 import { refundState } from "../umrah/umrah-lifecycle.js";
+import { extrasBody, extrasSettings, extrasView, saveExtrasSettings } from "./after-booking.js";
 import { ticketService } from "./ticket-case-kinds.js";
 import { OPEN_CASE_STATUSES, answerBody, answerTicketCase, askBody, askTicketCase, completeBody, completeTicketCase, quoteBody, quoteTicketCase, refundEvidence, refundTicketCase, rejectTicketCase, ticketCaseView, ticketCasesView, withTicketCases, withdrawTicketCase } from "./ticket-cases.service.js";
 
@@ -50,6 +51,7 @@ export function mountStaffTicketCases(target, { inOrganization, uploadTicket, up
     if (view) {
       const row = own.ticketCaseRows.find((c) => ["REQUESTED", "QUOTED"].includes(c.status));
       view.suggestion = row ? (await ticketService(request).suggest?.({ request, ticketCase: row })) || null : null;
+      view.services = extrasView(own.afterBooking);
       view.remaining = { amount: String(refundState(request).remaining), currency: request.paymentReceipt?.currency || request.invoice?.currency || null };
     }
     return res.json({ success: true, data: view });
@@ -79,4 +81,12 @@ router.get("/", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE", "AC
     next(error);
   }
 });
+// The services after booking: seen by staff, switched by managers.
+router.get("/services", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"), async (_req, res, next) => {
+  try { res.json({ success: true, data: extrasView(await extrasSettings()) }); } catch (error) { next(error); }
+});
+router.put("/services", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), handle(extrasBody, async (req, res, body) => {
+  await saveExtrasSettings(body, { userId: req.user.id, organizationId: req.user.organizationId });
+  return res.json({ success: true, data: extrasView(await extrasSettings()) });
+}));
 export default router;

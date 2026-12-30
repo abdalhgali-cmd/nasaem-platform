@@ -749,7 +749,7 @@ function CaseDetail({
     { key: "documents", label: `المستندات (${caseRow.documents.filter((d) => !d.supersededAt).length})` },
     { key: "money", label: "السعر والدفع" },
     { key: "workflow", label: "سير العمل" },
-    ...(isTicket ? [{ key: "tickets" as const, label: "التعديل والإلغاء" }] : []),
+    ...(isTicket ? [{ key: "tickets" as const, label: "بعد الحجز" }] : []),
     { key: "tasks", label: `المهام (${caseRow.tasks.length})` },
     { key: "chat", label: "محادثة العميل" },
     { key: "notes", label: "ملاحظات داخلية" },

@@ -159,7 +159,8 @@ export function flightAlternativesHtml(legs, esc) {
 
 /** Changing or cancelling a paid ticket (backend ticket-cases/). */
 export function ticketCasesHtml(data, esc) {
-  if (!data || (!data.canAsk && !data.cases.length)) return "";
+  const extras = data?.extras || [];
+  if (!data || (!data.canAsk && !data.cases.length && !extras.length)) return "";
   const line = (label, value, currency) => `<div class="review-row"><span>${esc(label)}</span><b><bdi>${esc(value)} ${esc(currency)}</bdi></b></div>`;
   const quote = (c) => {
     const q = c.quote;
@@ -174,27 +175,30 @@ export function ticketCasesHtml(data, esc) {
       <label class="field"><span>رقم الحساب أو الآيبان *</span><input name="accountNumber" dir="ltr" required minlength="6" maxlength="40" autocomplete="off"></label>
       <p class="field-hint">تظهر بيانات الحساب للمالية فقط.</p>` : ""}
       <label class="confirm-check"><input type="checkbox" name="agree" required> <span>أوافق على المبالغ والشروط أعلاه.</span></label>
-      <button type="submit" class="primary">${c.kind === "CANCEL" ? "تأكيد الإلغاء" : "تأكيد التعديل"}</button>
+      <button type="submit" class="primary">${c.extra ? "موافق على السعر والشروط" : c.kind === "CANCEL" ? "تأكيد الإلغاء" : "تأكيد التعديل"}</button>
       <button type="button" class="secondary" data-case-decline="${esc(c.id)}">لا أوافق</button>
     </form>`;
   return `
     <div class="detail-block review" id="ticketCases">
-      <h4>تعديل التذكرة أو إلغاؤها</h4>
-      ${data.cases.slice(0, 4).map((c) => `
+      <h4>بعد الحجز: التعديل والخدمات</h4>
+      ${data.cases.slice(0, 8).map((c) => `
         <div class="info-note" data-ticket-case="${esc(c.id)}" data-status="${esc(c.status)}">
           <b>${esc(c.label)}</b>: ${esc(c.statusText)}
           ${c.requested ? `<p>${esc(c.requested)}</p>` : ""}${c.kind === "CANCEL" ? `<p class="field-hint">${esc(c.travelers.join("، "))}</p>` : ""}${c.note ? `<p>${esc(c.note)}</p>` : ""}
           ${c.quote ? quote(c) : ""}
           ${c.status === "QUOTED" ? answer(c) : ""}
-          ${c.status === "ACCEPTED" && c.payment ? "<p><b>أكمل سداد رسوم التعديل من الطلب المرتبط في طلباتي.</b></p>" : ""}
+          ${c.status === "ACCEPTED" && c.payment ? "<p><b>أكمل سداد الرسوم من الطلب المرتبط في طلباتي.</b></p>" : ""}
           ${c.canWithdraw ? `<button type="button" class="link-btn" data-case-withdraw="${esc(c.id)}">سحب الطلب</button>` : ""}
         </div>`).join("")}
       ${data.canAsk ? '<button type="button" class="secondary" data-case-ask="MODIFY">طلب تعديل</button><button type="button" class="secondary" data-case-ask="CANCEL">طلب إلغاء</button>' : ""}
+      ${extras.length ? `<div class="nx-links nx-extras" id="afterBooking">${extras.map((extra) => `<button type="button" class="secondary" data-case-ask="${esc(extra.kind)}">${esc(extra.label)}</button>`).join("")}</div>` : ""}
     </div>`;
 }
 
 /** The request form for a change (`sailings` for a ferry) or a cancellation. */
 export function ticketCaseFormHtml(kind, data, sailings, esc) {
+  const extra = (data.extras || []).find((row) => row.kind === kind);
+  if (extra) return extraFormHtml(extra, data, esc);
   const change = kind === "MODIFY";
   const terms = change ? data.terms?.change : data.terms?.cancel;
   const choices = change ? (sailings || []).flatMap((s) => s.classes.map((c) => ({ value: `${s.id}|${c.key}`, label: `${s.directionLabel} — ${s.date} — ${s.vessel}${s.departureTime ? ` — ${s.departureTime}` : ""} — ${c.label}` }))) : [];
@@ -206,6 +210,22 @@ export function ticketCaseFormHtml(kind, data, sailings, esc) {
       ${data.travelers.length > 1 ? (change && data.wholeRequest ? '<p class="field-hint">يشمل التعديل كل ركاب الطلب.</p>' : `<fieldset><legend>لمن؟</legend>${data.travelers.map((t) => `<label class="confirm-check"><input type="checkbox" name="traveler" value="${esc(t.id)}" checked> <span>${esc(t.name)}</span></label>`).join("")}</fieldset>`) : ""}
       <label class="field"><span>${change ? "التعديل المطلوب أو ملاحظة" : "السبب (اختياري)"}</span><input name="note" maxlength="300"></label>
       <p class="field-hint">تعرض عليك الوكالة المبالغ والشروط أولًا، ولا يُنفَّذ شيء قبل موافقتك.</p>
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
+}
+
+/** A service after booking, drawn from what the server describes (after-booking.js). */
+function extraFormHtml(extra, data, esc) {
+  const input = (f) => (f.type === "SELECT" ? `<select name="x.${esc(f.key)}" ${f.required ? "required" : ""}><option value="">اختر</option>${f.options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("")}</select>`
+    : `<input name="x.${esc(f.key)}" type="${f.type === "NUMBER" ? "number" : "text"}" ${f.min ? `min="${f.min}"` : ""} ${f.max ? `max="${f.max}"` : ""} ${f.maxLength ? `maxlength="${f.maxLength}"` : ""} ${f.required ? "required" : ""}>`);
+  return `
+    <form id="ticketCaseForm" class="form detail-block" data-extra="${esc(extra.kind)}">
+      <h4>${esc(extra.label)}</h4><p class="field-hint">${esc(extra.hint)}</p>
+      ${extra.terms ? `<p class="info-note application-warning">الشروط: ${esc(extra.terms)}</p>` : ""}
+      ${extra.fee ? `<p>الرسوم المعتادة: <b><bdi>${esc(extra.fee)} ${esc(extra.currency)}</bdi></b>. يؤكدها الموظف قبل موافقتك.</p>` : ""}
+      ${extra.fields.map((f) => `<label class="field"><span>${esc(f.label)}${f.required ? " *" : " (اختياري)"}</span>${input(f)}</label>`).join("")}
+      ${data.travelers.length > 1 ? `<fieldset><legend>لمن؟</legend>${data.travelers.map((t) => `<label class="confirm-check"><input type="checkbox" name="traveler" value="${esc(t.id)}" checked> <span>${esc(t.name)}</span></label>`).join("")}</fieldset>` : ""}
+      <p class="field-hint">تعرض عليك الوكالة السعر والشروط أولًا، ولا يُنفَّذ شيء قبل موافقتك.</p>
       <button type="submit" class="primary">إرسال الطلب</button>
     </form>`;
 }

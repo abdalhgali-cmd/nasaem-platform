@@ -120,6 +120,48 @@ test.describe.serial("flight", () => {
     await customer.screenshot({ path: `${shots}/trip-web.png`, fullPage: true });
     const [file] = await Promise.all([customer.waitForEvent("download"), detail.getByRole("button", { name: /تذكرة/ }).first().click()]);
     expect(file.suggestedFilename()).toMatch(/\.pdf$/);
+
+    // After booking: nothing is offered until a manager turns a service on.
+    await customer.goto("/track", { waitUntil: "networkidle" });
+    await expect(customer.getByTestId("ticket-cases")).toBeVisible({ timeout: 20_000 });
+    await expect(customer.getByTestId("after-booking")).toHaveCount(0);
+    await page.goto("/admin/features");
+    const services = page.getByTestId("after-booking-services");
+    await services.locator('[data-service="SEAT"]').getByLabel("متاحة للعملاء").check();
+    await services.getByRole("button", { name: "حفظ الخدمات" }).click();
+    await expect(services).toContainText("حُفظت الخدمات");
+    await services.screenshot({ path: `${shots}/after-booking-admin.png` });
+    await customer.reload();
+    await customer.getByTestId("after-booking").getByRole("button").click();
+    const seat = customer.getByTestId("after-booking-form");
+    await seat.getByLabel("المقعد المفضل *").selectOption("WINDOW");
+    await seat.screenshot({ path: `${shots}/after-booking-web.png` });
+    await seat.getByRole("button", { name: "إرسال الطلب" }).click();
+    const mine = customer.getByTestId("ticket-case").first();
+    await expect(mine).toHaveAttribute("data-status", "REQUESTED", { timeout: 15_000 });
+    await page.goto(`/admin/cases?requestId=${id}&tab=tickets`);
+    const staffCase = page.getByTestId("ticket-case-staff").first();
+    await expect(staffCase).toContainText("المقعد المفضل: بجانب النافذة", { timeout: 20_000 });
+    await staffCase.getByLabel("شروط الشركة كما تظهر للعميل *").fill("بلا رسوم على هذه الدرجة");
+    await staffCase.getByRole("button", { name: "إرسال المبالغ للعميل" }).click();
+    await expect(staffCase).toHaveAttribute("data-status", "QUOTED", { timeout: 15_000 });
+    await customer.reload();
+    await mine.getByRole("checkbox").check({ timeout: 20_000 });
+    await mine.getByRole("button", { name: "موافق على السعر والشروط" }).click();
+    await expect(mine).toHaveAttribute("data-status", "READY", { timeout: 15_000 });
+    await page.reload();
+    await staffCase.getByLabel("مرجع شركة النقل *").fill("SEAT-1");
+    await staffCase.getByRole("button", { name: "تم التنفيذ لدى الشركة" }).click();
+    await expect(page.getByTestId("ticket-cases-panel")).toContainText("اكتب ما أكدته الشركة"); // no invented result
+    await staffCase.getByLabel("ما أكدته الشركة (يظهر للعميل)").fill("المقعد 14A حسب رد الشركة");
+    await staffCase.getByRole("button", { name: "تم التنفيذ لدى الشركة" }).click();
+    await expect(staffCase).toHaveAttribute("data-status", "DONE", { timeout: 15_000 });
+    await customer.reload();
+    await expect(mine).toContainText("المقعد 14A حسب رد الشركة", { timeout: 20_000 });
+    await page.goto("/admin/features");
+    await services.locator('[data-service="SEAT"]').getByLabel("متاحة للعملاء").uncheck();
+    await services.getByRole("button", { name: "حفظ الخدمات" }).click();
+    await expect(services).toContainText("حُفظت الخدمات");
     expect(await customer.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBeTruthy();
     await context.close();
   });

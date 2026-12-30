@@ -302,6 +302,51 @@ describe("changing and cancelling a ticket", () => {
     assert.equal((await ticket(trip.id, [second.id])).status, 201);
     assert.equal((await trip.view()).outcome, "COMPLETED");
   });
+  test("services after booking: off by default, on by a manager, priced, agreed, paid, then done by staff; the ticket is untouched", async () => {
+    const trip = await paid(await sail("DALILA", day(75)), "FIRST_BED", [person()], "400");
+    const [traveler] = (await trip.view()).travelers;
+    const bags = { kind: "BAGGAGE", data: { pieces: 2, weightKg: 23, note: "TEST" } };
+    assert.deepEqual((await trip.view()).ticketCases.extras, []);
+    assert.equal((await trip.ask(bags)).body.code, "SERVICE_OFF");
+    const settings = Object.fromEntries((await desk.get("/api/ticket-cases/services")).body.data.map(({ kind, terms }) => [kind, { enabled: ["BAGGAGE", "ASSISTANCE", "CHECK_IN"].includes(kind), fee: kind === "BAGGAGE" ? "30" : null, currency: "SAR", terms }]));
+    assert.equal((await desk.put("/api/ticket-cases/services").send(settings)).status, 403);
+    assert.equal((await admin.put("/api/ticket-cases/services").send({ ...settings, BAGGAGE: { ...settings.BAGGAGE, fee: "0" } })).status, 400);
+    assert.equal((await admin.put("/api/ticket-cases/services").send(settings)).status, 200);
+    try {
+      // A ferry offers its own services only, whatever else is on.
+      assert.deepEqual((await trip.view()).ticketCases.extras.map((e) => [e.kind, e.fee]), [["BAGGAGE", "30"], ["ASSISTANCE", null]]);
+      assert.equal((await trip.ask({ kind: "CHECK_IN" })).body.code, "SERVICE_OFF");
+      assert.match((await trip.ask({ kind: "BAGGAGE", data: { pieces: 0 } })).body.message, /عدد القطع/);
+      const asked = await trip.ask(bags);
+      assert.equal(asked.status, 201, JSON.stringify(asked.body));
+      assert.equal((await trip.ask(bags)).body.code, "CASE_ALREADY_OPEN");
+      const help = await trip.ask({ kind: "ASSISTANCE", data: { need: "WHEELCHAIR" } });
+      assert.equal(help.status, 201, JSON.stringify(help.body));
+      assert.equal((await trip.ask({ kind: "CANCEL" })).body.code, "CASE_ALREADY_OPEN");
+      const [bagId, helpId] = [asked.body.data.id, help.body.data.id];
+      assert.equal((await trip.quote(bagId, { lines: [{ label: "وزن إضافي", amount: "60" }], conditions: "حتى قطعتين", refundable: "5" })).status, 400);
+      assert.equal((await trip.quote(bagId, { lines: [{ label: "وزن إضافي", amount: "60" }], conditions: "حتى قطعتين" })).status, 200);
+      assert.equal((await trip.quote(helpId, { lines: [{ label: "كرسي", amount: "10" }], conditions: "حسب توفر الشركة" })).status, 200);
+      const agreed = await trip.answer(bagId, { accept: true, acceptedTotal: "60", acceptedRefund: "0", acceptedCurrency: "SAR" });
+      assert.ok(agreed.body.data.addonRequestId, JSON.stringify(agreed.body));
+      const second = await trip.answer(helpId, { accept: true, acceptedTotal: "10", acceptedRefund: "0", acceptedCurrency: "SAR" });
+      // Refusing one service cancels its own unpaid fees and leaves the other's.
+      assert.equal((await desk.post(`${trip.staff}/${helpId}/reject`).send({ note: "الخدمة غير متاحة على هذه السفينة" })).status, 200);
+      assert.deepEqual([(await trip.tracking.request(second.body.data.addonRequestId)).status, (await trip.tracking.request(agreed.body.data.addonRequestId)).paymentStatus], ["CLOSED", "AWAITING_TRANSFER"]);
+      assert.equal((await trip.complete(bagId)).body.code, "CASE_STATE_CONFLICT"); // not before the payment
+      await pay(agreed.body.data.addonRequestId);
+      assert.equal((await trip.complete(bagId)).body.code, "OUTCOME_REQUIRED");
+      const done = await desk.post(`${trip.staff}/${bagId}/complete`).field("supplierReference", "BAG-1").field("outcome", "أُضيفت قطعتان على الحجز").attach("file", PDF(), { filename: "bag.pdf", contentType: "application/pdf" });
+      assert.equal(done.status, 200, JSON.stringify(done.body));
+      const after = await trip.view();
+      const item = after.ticketCases.cases.find((c) => c.id === bagId);
+      assert.deepEqual([item.status, item.note, item.requested], ["DONE", "أُضيفت قطعتان على الحجز", "عدد القطع: 2 · وزن القطعة بالكيلوغرام: 23 · TEST"]);
+      // Its file is there to download and is never taken for the ticket.
+      assert.deepEqual([after.deliverables.length, after.status !== "CLOSED", after.travelers[0].id], [1, true, traveler.id]);
+    } finally {
+      await prisma.setting.deleteMany({ where: { key: "AFTER_BOOKING_SERVICES" } });
+    }
+  });
   test("the customer may refuse the amounts or withdraw; nothing changes; strangers see nothing", async () => {
     const trip = await paid(await sail("DALILA", day(63)), "FIRST_BED", [person()], "400");
     const one = (await trip.ask({ kind: "CANCEL" })).body.data.id;

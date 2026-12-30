@@ -54,9 +54,9 @@ export async function openAddon(tx, parent, { kind, ref = null, label, currency,
 }
 
 /** The reason for an unpaid extra is gone (e.g. the trip moved): close it. */
-export async function cancelUnpaidAddons(tx, parentId, kind, { keepRef, now = new Date() }) {
+export async function cancelUnpaidAddons(tx, parentId, kind, { keepRef, onlyRef, now = new Date() }) {
   return tx.contactRequest.updateMany({
-    where: { parentRequestId: parentId, linkKind: { startsWith: `${kind}:`, not: `${kind}:${keepRef}` }, paymentStatus: "AWAITING_TRANSFER", status: { not: "CLOSED" } },
+    where: { parentRequestId: parentId, linkKind: onlyRef ? `${kind}:${onlyRef}` : { startsWith: `${kind}:`, not: `${kind}:${keepRef}` }, paymentStatus: "AWAITING_TRANSFER", status: { not: "CLOSED" } },
     data: { status: "CLOSED", outcome: "CANCELLED", closedAt: now },
   });
 }
@@ -70,7 +70,7 @@ export async function settleAddon(tx, addon, { now, userId }) {
   await definition.onPaid?.({ tx, addon, parent, now, userId });
   if (!definition.keepOpen) await tx.contactRequest.update({ where: { id: addon.id }, data: { status: "CLOSED", outcome: "COMPLETED", closedAt: now } });
   await auditInTransaction(tx, { userId, action: "SERVICE_ADDON_PAID", entityId: parent.id, organizationId: parent.organizationId, newValue: { addonId: addon.id, kind: kindOf(addon.linkKind) } });
-  return { label: definition.label, message: definition.paidMessage || "سُجّلت الرسوم على طلبك.", parent };
+  return { label: addon.service || definition.label, message: definition.paidMessage || "سُجّلت الرسوم على طلبك.", parent };
 }
 
 export { registerAddon };

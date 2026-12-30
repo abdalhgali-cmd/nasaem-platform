@@ -10,14 +10,43 @@ import { customerErrorMessage } from "@/lib/network-error";
 // asks, sees the exact amounts the agency stated, and agrees before anything
 // is done.
 export type TicketCase = {
-  id: string; kind: "MODIFY" | "CANCEL"; label: string; status: string; statusText: string; open: boolean; travelers: string[]; requested: string; note: string | null; refunded: boolean; canWithdraw: boolean;
+  id: string; kind: string; extra?: boolean; label: string; status: string; statusText: string; open: boolean; travelers: string[]; requested: string; note: string | null; refunded: boolean; canWithdraw: boolean;
   quote: { base: string | null; lines: { label: string; amount: string }[]; total: string; refundable: string; currency: string; conditions: string } | null;
   payment: { requestId: string; paymentStatus: string } | null; bank: { beneficiary: string; bankName: string; accountNumber: string } | null;
 };
-export type TicketCases = { service: string; cases: TicketCase[]; canAsk: boolean; wholeRequest: boolean; terms: { change: string | null; cancel: string | null } | null; travelers: { id: string; name: string }[] };
+/** A service after booking the agency offers now, described by the server (after-booking.js). */
+export type AfterBooking = { kind: string; label: string; hint: string; fee: string | null; currency: string; terms: string; fields: { key: string; label: string; type: "TEXT" | "NUMBER" | "SELECT"; required?: boolean; min?: number; max?: number; maxLength?: number; options?: { value: string; label: string }[] }[] };
+export type TicketCases = { service: string; cases: TicketCase[]; canAsk: boolean; extras?: AfterBooking[]; wholeRequest: boolean; terms: { change: string | null; cancel: string | null } | null; travelers: { id: string; name: string }[] };
 type Sailing = { id: string; directionLabel: string; date: string; vessel: string; departureTime: string | null; classes: { key: string; label: string; fare: { adult: string; currency: string } | null }[] };
 
 const field = "mt-1 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm font-normal";
+export function ExtraFields({ extra }: { extra: AfterBooking }) {
+  return <>{extra.fields.map((f) => (
+    <label key={f.key} className="block font-semibold">{f.label}{f.required ? " *" : " (اختياري)"}
+      {f.type === "SELECT" ? <select name={f.key} required={f.required} defaultValue="" className={field}><option value="">اختر</option>{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+        : <input name={f.key} type={f.type === "NUMBER" ? "number" : "text"} min={f.min} max={f.max} maxLength={f.maxLength} required={f.required} className={field} />}
+    </label>
+  ))}</>;
+}
+export const readExtraFields = (extra: AfterBooking, form: FormData) => Object.fromEntries(extra.fields.map((f) => [f.key, String(form.get(f.key) || "").trim()]).filter(([, value]) => value));
+
+function ExtraForm({ extra, data, busy, send, onClose }: { extra: AfterBooking; data: TicketCases; busy: boolean; send: Send; onClose: () => void }) {
+  return (
+    <form className="mt-3 grid gap-3 rounded-xl border border-border bg-background p-4" data-testid="after-booking-form" onSubmit={(event) => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      void send("ticket-cases", { kind: extra.kind, travelerIds: data.travelers.length > 1 ? form.getAll("traveler").map(String) : [], data: readExtraFields(extra, form) });
+    }}>
+      <h5 className="text-base font-bold">{extra.label}</h5><p className="text-muted-foreground">{extra.hint}</p>
+      {extra.terms ? <p className="whitespace-pre-line rounded-lg bg-amber-500/10 p-2">الشروط: {extra.terms}</p> : null}
+      {extra.fee ? <p>الرسوم المعتادة: <bdi dir="ltr" className="font-bold">{extra.fee} {extra.currency}</bdi>. يؤكدها الموظف قبل موافقتك.</p> : null}
+      <ExtraFields extra={extra} />
+      {data.travelers.length > 1 ? <fieldset><legend className="font-semibold">لمن؟</legend>{data.travelers.map((t) => <label key={t.id} className="mt-1 flex min-h-12 items-center gap-2"><input type="checkbox" name="traveler" value={t.id} defaultChecked className="size-5 accent-primary" />{t.name}</label>)}</fieldset> : null}
+      <div className="flex flex-wrap gap-2"><Button type="submit" variant="gold" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : null}إرسال الطلب</Button><Button type="button" variant="ghost" onClick={onClose}>رجوع</Button></div>
+    </form>
+  );
+}
+
 type Send = (path: string, body: object) => Promise<void>;
 
 export function QuoteLines({ quote, kind }: { quote: NonNullable<TicketCase["quote"]>; kind: string }) {
@@ -52,7 +81,7 @@ function Answer({ item, busy, send }: { item: TicketCase; busy: boolean; send: S
         </fieldset>
       ) : null}
       <label className="flex items-start gap-2"><input type="checkbox" required className="mt-0.5 size-4 accent-primary" /><span>أوافق على المبالغ والشروط أعلاه.</span></label>
-      <div className="flex flex-wrap gap-2"><Button type="submit" size="sm" variant="gold" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : null}{item.kind === "CANCEL" ? "تأكيد الإلغاء" : "تأكيد التعديل"}</Button>
+      <div className="flex flex-wrap gap-2"><Button type="submit" size="sm" variant="gold" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : null}{item.extra ? "موافق على السعر والشروط" : item.kind === "CANCEL" ? "تأكيد الإلغاء" : "تأكيد التعديل"}</Button>
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void send(`ticket-cases/${encodeURIComponent(item.id)}/answer`, { accept: false })}>لا أوافق</Button></div>
     </form>
   );
@@ -95,7 +124,7 @@ function AskForm({ kind, data, busy, send, onClose }: { kind: "MODIFY" | "CANCEL
 }
 
 export function TicketCasesSection({ requestId, data, onActionComplete }: { requestId: string; data: TicketCases; onActionComplete: () => Promise<void> }) {
-  const [asking, setAsking] = React.useState<"MODIFY" | "CANCEL" | null>(null);
+  const [asking, setAsking] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const send: Send = async (path, body) => {
@@ -114,11 +143,13 @@ export function TicketCasesSection({ requestId, data, onActionComplete }: { requ
       setBusy(false);
     }
   };
-  if (!data.canAsk && !data.cases.length) return null;
+  const extras = data.extras ?? [];
+  const extra = extras.find((row) => row.kind === asking);
+  if (!data.canAsk && !data.cases.length && !extras.length) return null;
   return (
-    <section className="mt-3 rounded-xl border border-border bg-card p-3 text-xs" data-testid="ticket-cases" aria-label="تعديل التذكرة أو إلغاؤها">
-      <h4 className="flex items-center gap-2 text-sm font-bold"><TicketCheck className="size-4 text-primary" />تعديل التذكرة أو إلغاؤها</h4>
-      {data.cases.slice(0, 4).map((item) => (
+    <section className="mt-3 rounded-xl border border-border bg-card p-3 text-xs" data-testid="ticket-cases" aria-label="بعد الحجز">
+      <h4 className="flex items-center gap-2 text-sm font-bold"><TicketCheck className="size-4 text-primary" />بعد الحجز: التعديل والخدمات</h4>
+      {data.cases.slice(0, 8).map((item) => (
         <div key={item.id} className="mt-2 rounded-lg bg-primary/5 p-3" data-testid="ticket-case" data-status={item.status}>
           <p className="flex flex-wrap justify-between gap-2 font-bold"><span>{item.label}</span><span>{item.statusText}</span></p>
           {item.requested ? <p className="mt-1">{item.requested}</p> : null}
@@ -126,12 +157,14 @@ export function TicketCasesSection({ requestId, data, onActionComplete }: { requ
           {item.note ? <p className="mt-1">{item.note}</p> : null}
           {item.quote ? <QuoteLines quote={item.quote} kind={item.kind} /> : null}
           {item.status === "QUOTED" ? <Answer item={item} busy={busy} send={send} /> : null}
-          {item.status === "ACCEPTED" && item.payment ? <p className="mt-2 font-semibold">أكمل سداد رسوم التعديل من الطلب المرتبط في هذه الصفحة.</p> : null}
+          {item.status === "ACCEPTED" && item.payment ? <p className="mt-2 font-semibold">أكمل سداد الرسوم من الطلب المرتبط في هذه الصفحة.</p> : null}
           {item.canWithdraw ? <button type="button" className="mt-2 underline" disabled={busy} onClick={() => void send(`ticket-cases/${encodeURIComponent(item.id)}/withdraw`, {})}>سحب الطلب</button> : null}
         </div>
       ))}
       {data.canAsk && !asking ? <div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => setAsking("MODIFY")}>طلب تعديل</Button><Button type="button" size="sm" variant="outline" onClick={() => setAsking("CANCEL")}>طلب إلغاء</Button></div> : null}
-      {data.canAsk && asking ? <AskForm key={asking} kind={asking} data={data} busy={busy} send={send} onClose={() => setAsking(null)} /> : null}
+      {!asking && extras.length ? <ul className="mt-3 grid gap-2 sm:grid-cols-2" data-testid="after-booking">{extras.map((row) => <li key={row.kind}><button type="button" onClick={() => setAsking(row.kind)} className="min-h-14 w-full rounded-xl border border-border bg-background px-4 py-3 text-start text-base font-bold text-primary transition hover:border-primary dark:text-navy">{row.label}</button></li>)}</ul> : null}
+      {extra ? <ExtraForm key={extra.kind} extra={extra} data={data} busy={busy} send={send} onClose={() => setAsking(null)} /> : null}
+      {data.canAsk && (asking === "MODIFY" || asking === "CANCEL") ? <AskForm key={asking} kind={asking} data={data} busy={busy} send={send} onClose={() => setAsking(null)} /> : null}
       {error ? <p role="alert" className="mt-2 text-red-600 dark:text-red-400">{error}</p> : null}
     </section>
   );

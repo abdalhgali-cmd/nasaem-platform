@@ -4,6 +4,7 @@ const services = [];
 /**
  * definition: {
  *   key, matches(request),
+ *   extras?: the after-booking services (after-booking.js) it can offer,
  *   open?(request, now): may the customer ask now (default: always while paid),
  *   terms?(request) → { change, cancel }: the conditions shown before asking,
  *   wholeRequest: a change moves every traveler of the request,

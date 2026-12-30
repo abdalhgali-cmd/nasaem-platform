@@ -329,6 +329,7 @@ export async function reserveThroughProvider(requestId, { now = new Date(), env 
 const firstDay = (request) => request.flightReservation?.legs?.map((l) => l.date).sort()[0] || null;
 registerTicketService({
   key: "FLIGHT",
+  extras: ["CHECK_IN", "BAGGAGE", "SEAT", "ASSISTANCE", "RECEPTION"],
   matches: isFlightRequest,
   wholeRequest: false,
   open: (request, now) => !firstDay(request) || firstDay(request) >= todayInKhartoum(now),

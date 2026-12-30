@@ -953,6 +953,8 @@ function bindTicketCases(bodyEl, panel, request, run) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const fields = new FormData(form);
+      const extra = (data.extras || []).find((row) => row.kind === kind);
+      if (extra) return post("", { kind, travelerIds: fields.getAll("traveler").map(String), data: Object.fromEntries(extra.fields.map((f) => [f.key, String(fields.get(`x.${f.key}`) || "").trim()]).filter(([, value]) => value)) }, "أُرسل الطلب إلى الوكالة");
       const note = String(fields.get("note") || "").trim();
       const [sailing, classKey] = String(fields.get("sailing") || "").split("|");
       if (kind === "MODIFY" && !sailing && !note) return toast("اختر الرحلة الجديدة أو اكتب التعديل المطلوب.", { tone: "error" });

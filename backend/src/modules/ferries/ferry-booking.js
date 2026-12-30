@@ -108,6 +108,7 @@ export async function recordSupplierBooking(requestId, scope, { reference }, { u
 const isFerry = (request) => String(request.serviceRef?.category || "").toLowerCase() === "ferry";
 registerTicketService({
   key: "FERRY",
+  extras: ["BAGGAGE", "ASSISTANCE", "RECEPTION"],
   matches: isFerry,
   wholeRequest: true, // a request has one sailing; a passenger who travels apart is handled as a cancellation and a new booking
   open: (request, now) => !request.ferrySchedule || day(request.ferrySchedule.travelDate) >= todayInKhartoum(now),

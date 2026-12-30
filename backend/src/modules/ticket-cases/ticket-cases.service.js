@@ -1,4 +1,5 @@
-// Changing or cancelling a ticket after payment (ferry, flight).
+// Changing or cancelling a ticket after payment (ferry, flight), and the
+// other services after booking (after-booking.js), which follow the same path.
 //
 //   REQUESTED → QUOTED → ACCEPTED (a charge to pay) → READY → DONE
 //                      ↘ READY (nothing to pay)      ↘ REFUND_DUE → DONE
@@ -19,11 +20,13 @@ import { registerAddon } from "../service-addons/addon-kinds.js";
 import { addonOf, cancelUnpaidAddons, openAddon } from "../service-addons/service-addons.service.js";
 import { refundState } from "../umrah/umrah-lifecycle.js";
 import { recordRefund } from "../umrah/umrah-refunds.js";
+import { EXTRAS, describeExtra, extrasSettings, extrasView, readExtra } from "./after-booking.js";
 import { ticketService } from "./ticket-case-kinds.js";
 
 export const TICKET_CHANGE_ADDON = "TICKET_CHANGE";
 export const OPEN_CASE_STATUSES = Object.freeze(["REQUESTED", "QUOTED", "ACCEPTED", "READY", "REFUND_DUE"]);
-const KIND = Object.freeze({ MODIFY: "تعديل التذكرة", CANCEL: "إلغاء التذكرة" });
+const KIND = Object.freeze({ MODIFY: "تعديل التذكرة", CANCEL: "إلغاء التذكرة", ...Object.fromEntries(Object.entries(EXTRAS).map(([kind, extra]) => [kind, extra.label])) });
+const feesLabel = (kind) => (EXTRAS[kind] ? `رسوم: ${KIND[kind]}` : "رسوم تعديل التذكرة");
 const STATUS = Object.freeze({
   REQUESTED: "بانتظار مراجعة الوكالة", QUOTED: "بانتظار موافقتك على المبالغ", ACCEPTED: "بانتظار تأكيد سداد الرسوم", READY: "قيد التنفيذ لدى شركة النقل",
   REFUND_DUE: "تم التنفيذ، والاسترداد لدى المالية", DONE: "اكتمل", REJECTED: "لم تتم الموافقة", DECLINED: "لم توافق على المبالغ", WITHDRAWN: "أُلغي الطلب",
@@ -32,7 +35,7 @@ const refusal = (status, code, message, details) => ({ status, code, message, ..
 const NOT_FOUND = { error: "NOT_FOUND" };
 
 registerAddon(TICKET_CHANGE_ADDON, {
-  label: "رسوم تعديل التذكرة", paidMessage: "تأكد سداد رسوم التعديل، وتؤكد الوكالة التعديل مع شركة النقل.",
+  label: "رسوم تعديل التذكرة", paidMessage: "تأكد سداد الرسوم، وتكمل الوكالة طلبك مع شركة النقل.",
   async onPaid({ tx, addon, parent }) {
     const id = String(addon.linkKind).split(":")[1];
     await tx.ticketCase.updateMany({ where: { id, contactRequestId: parent.id, status: "ACCEPTED" }, data: { status: "READY" } });
@@ -49,7 +52,7 @@ export const quoteBody = z.object({
 }).strict();
 const bankBody = z.object({ beneficiary: z.string().trim().min(3).max(120), bankName: z.string().trim().min(2).max(120), accountNumber: z.string().trim().regex(/^[A-Za-z0-9 -]{6,40}$/, "رقم الحساب غير صحيح") }).strict();
 export const answerBody = z.object({ accept: z.boolean(), acceptedTotal: amount.optional(), acceptedRefund: amount.optional(), acceptedCurrency: z.string().trim().length(3).optional(), bank: bankBody.optional() }).strict();
-export const completeBody = z.object({ supplierReference: z.string().trim().min(2, "أدخل مرجع شركة النقل.").max(80), coversAll: z.enum(["true", "false"]).default("false"), label: z.string().trim().max(120).optional() }).strict();
+export const completeBody = z.object({ supplierReference: z.string().trim().min(2, "أدخل مرجع شركة النقل.").max(80), coversAll: z.enum(["true", "false"]).default("false"), label: z.string().trim().max(120).optional(), outcome: z.string().trim().max(300).optional() }).strict();
 
 const paid = (request) => request.paymentStatus === "CONFIRMED" && (request.status !== "CLOSED" || request.outcome === "COMPLETED");
 export const cancelledTravelers = (request) => request.intakeData?.cancelledTravelerIds || [];
@@ -70,7 +73,11 @@ export async function askTicketCase(requestId, scope, input, { userId = null, no
     if (!service) refuseWith(refusal(409, "WRONG_SERVICE", "هذا الإجراء خاص بطلبات التذاكر."));
     if (!paid(request)) refuseWith(refusal(409, "NOT_PAID", "يُطلب تعديل التذكرة أو إلغاؤها بعد تأكيد السداد."));
     if (!userId && service.open && !service.open(request, now)) refuseWith(refusal(409, "TRIP_STARTED", "مضى موعد الرحلة. تواصل مع الوكالة."));
-    if (await openCase(tx, request)) refuseWith(refusal(409, "CASE_ALREADY_OPEN", "لديك طلب تعديل أو إلغاء مفتوح. انتظر اكتماله أولًا."));
+    const extra = EXTRAS[input.kind];
+    if (extra && !(service.extras?.includes(input.kind) && (await extrasSettings(tx))[input.kind].enabled)) refuseWith(refusal(409, "SERVICE_OFF", "هذه الخدمة غير متاحة الآن."));
+    // One change of the ticket at a time, and one request of each service beside it.
+    const pending = await tx.ticketCase.findMany({ where: { contactRequestId: requestId, status: { in: [...OPEN_CASE_STATUSES] } }, select: { kind: true } });
+    if (extra ? pending.some((c) => !EXTRAS[c.kind] || c.kind === input.kind) : pending.length) refuseWith(refusal(409, "CASE_ALREADY_OPEN", extra ? "لديك طلب مفتوح لهذه الخدمة أو تعديل على التذكرة. انتظر اكتماله أولًا." : "لديك طلب تعديل أو إلغاء أو خدمة مفتوحة. انتظر اكتماله أولًا."));
     const people = active(request);
     const ids = [...new Set(input.travelerIds.length && !(input.kind === "MODIFY" && service.wholeRequest) ? input.travelerIds : people.map((t) => t.id))];
     if (!ids.length || ids.some((id) => !people.some((t) => t.id === id))) refuseWith(refusal(400, "TRAVELER_NOT_FOUND", "اختر الركاب من هذا الطلب."));
@@ -81,6 +88,11 @@ export async function askTicketCase(requestId, scope, input, { userId = null, no
       const prepared = service.prepare ? await service.prepare({ request, input: parsed.data, tx, now }) : { requested: parsed.data };
       if (prepared.refusal) refuseWith(prepared.refusal);
       requested = prepared.requested;
+    }
+    if (extra) {
+      const parsed = readExtra(input.kind, input.data);
+      if (!parsed.success) refuseWith(refusal(400, "VALIDATION_ERROR", parsed.error.issues[0]?.message || "راجع بيانات الطلب."));
+      requested = parsed.data;
     }
     const ticketCase = await tx.ticketCase.create({ data: { organizationId: request.organizationId, contactRequestId: requestId, kind: input.kind, source: userId ? "STAFF" : "CUSTOMER", travelerIds: ids, requested, reason: input.reason || null, idempotencyKey: input.idempotencyKey || null } });
     await auditInTransaction(tx, { userId, action: "TICKET_CASE_OPENED", entityId: requestId, organizationId: request.organizationId, newValue: { caseId: ticketCase.id, kind: input.kind, travelerIds: ids, requested } });
@@ -125,6 +137,7 @@ export async function quoteTicketCase(requestId, caseId, scope, input, { userId,
       quote = { base: String(base), lines, total: "0", refundable: String(refundable), currency };
     } else {
       const refundable = money(input.refundable ?? 0);
+      if (EXTRAS[ticketCase.kind] && refundable.gt(0)) refuseWith(refusal(400, "AMOUNTS_CONFLICT", "لا مبلغ يُعاد في هذه الخدمة."));
       if (refundable.gt(0) && charges.gt(0)) refuseWith(refusal(400, "AMOUNTS_CONFLICT", "حدّد إما مبلغًا يدفعه العميل أو مبلغًا يُعاد إليه."));
       if (refundable.gt(left)) refuseWith(refusal(400, "BASE_EXCEEDS_PAID", "المبلغ المعاد أكبر من المتبقي من المدفوع."));
       // Charged in the price's currency, returned in the currency that was paid.
@@ -146,7 +159,7 @@ export async function answerTicketCase(requestId, caseId, scope, input, { now = 
     if (refund && !input.bank) refuseWith(refusal(400, "BANK_REQUIRED", "أدخل بيانات الحساب الذي نحوّل إليه المبلغ."));
     let addonId = null;
     if (Number(quote.total) > 0) {
-      const opened = await openAddon(tx, request, { kind: TICKET_CHANGE_ADDON, ref: ticketCase.id, label: "رسوم تعديل التذكرة", currency: quote.currency, lines: quote.lines.map((line) => ({ key: TICKET_CHANGE_ADDON, label: line.label, quantity: 1, unitPrice: line.amount })), accepted: { total: input.acceptedTotal, currency: input.acceptedCurrency } });
+      const opened = await openAddon(tx, request, { kind: TICKET_CHANGE_ADDON, ref: ticketCase.id, label: feesLabel(ticketCase.kind), currency: quote.currency, lines: quote.lines.map((line) => ({ key: TICKET_CHANGE_ADDON, label: line.label, quantity: 1, unitPrice: line.amount })), accepted: { total: input.acceptedTotal, currency: input.acceptedCurrency } });
       if (opened.refusal) refuseWith(opened.refusal);
       addonId = opened.addon.id;
     }
@@ -160,8 +173,8 @@ export const withdrawTicketCase = (requestId, caseId, scope, now = new Date()) =
 export async function rejectTicketCase(requestId, caseId, scope, note, { userId, now = new Date() }) {
   const result = await step(requestId, caseId, scope, ["REQUESTED", "QUOTED", "ACCEPTED"], userId, "TICKET_CASE_REJECTED", async (tx, request, ticketCase) => {
     const addon = await tx.contactRequest.findFirst({ where: { parentRequestId: request.id, linkKind: `${TICKET_CHANGE_ADDON}:${ticketCase.id}` }, select: { paymentStatus: true } });
-    if (addon && addon.paymentStatus !== "AWAITING_TRANSFER") refuseWith(refusal(409, "PAYMENT_STARTED", "دفع العميل رسوم التعديل أو أرسل إيصالها؛ نفّذ التعديل أو أعد المبلغ أولًا."));
-    await cancelUnpaidAddons(tx, request.id, TICKET_CHANGE_ADDON, { keepRef: "none", now });
+    if (addon && addon.paymentStatus !== "AWAITING_TRANSFER") refuseWith(refusal(409, "PAYMENT_STARTED", "دفع العميل الرسوم أو أرسل إيصالها؛ نفّذ الطلب أو أعد المبلغ أولًا."));
+    await cancelUnpaidAddons(tx, request.id, TICKET_CHANGE_ADDON, { onlyRef: ticketCase.id, now });
     return { data: { status: "REJECTED", note, completedAt: now }, log: { note } };
   });
   if (result.ticketCase) await tell(result, `لم تتم الموافقة — ${note}`);
@@ -175,6 +188,9 @@ export async function completeTicketCase(requestId, caseId, scope, input, file, 
   try {
     result = await step(requestId, caseId, scope, ["READY"], userId, "TICKET_CASE_COMPLETED", async (tx, request, ticketCase) => {
       const service = ticketService(request);
+      const extra = EXTRAS[ticketCase.kind];
+      // The customer is told what the carrier really gave, or gets its file.
+      if (extra && !file && !input.outcome) refuseWith(refusal(400, "OUTCOME_REQUIRED", "اكتب ما أكدته الشركة، أو ارفع الملف الذي أصدرته."));
       const issued = (request.deliverables || []).filter((d) => d.publishedAt && !d.supersededAt && (!d.travelerIds.length || d.travelerIds.some((id) => ticketCase.travelerIds.includes(id))));
       const others = active(request).map((t) => t.id).filter((id) => !ticketCase.travelerIds.includes(id));
       const shared = issued.some((d) => !d.travelerIds.length || d.travelerIds.some((id) => others.includes(id)));
@@ -188,12 +204,13 @@ export async function completeTicketCase(requestId, caseId, scope, input, file, 
       if (file) {
         const versions = await tx.contactRequestDeliverable.aggregate({ where: { contactRequestId: requestId }, _max: { version: true } });
         await tx.contactRequestDeliverable.create({ data: {
-          contactRequestId: requestId, kind: "GENERAL", version: (versions._max.version || 0) + 1, label: input.label || "التذكرة المعدّلة", fileName: file.originalname, storagePath: `contact-request-deliverables/${file.filename}`, mimeType: file.mimetype, sizeBytes: file.size,
+          contactRequestId: requestId, kind: extra ? "SERVICE" : "GENERAL", // an extra never counts as the ticket itself
+          version: (versions._max.version || 0) + 1, label: input.label || (extra ? extra.label : "التذكرة المعدّلة"), fileName: file.originalname, storagePath: `contact-request-deliverables/${file.filename}`, mimeType: file.mimetype, sizeBytes: file.size,
           uploadedByUserId: userId, publishedByUserId: userId, publishedAt: now, travelerIds: covered,
         } });
       }
       // A cancelled ticket shared with others stays theirs until it is replaced.
-      const replaced = issued.filter((d) => ticketCase.kind === "MODIFY" ? Boolean(file) : !shared || Boolean(file) || (d.travelerIds.length && d.travelerIds.every((id) => ticketCase.travelerIds.includes(id))));
+      const replaced = extra ? [] : issued.filter((d) => ticketCase.kind === "MODIFY" ? Boolean(file) : !shared || Boolean(file) || (d.travelerIds.length && d.travelerIds.every((id) => ticketCase.travelerIds.includes(id))));
       if (replaced.length) await tx.contactRequestDeliverable.updateMany({ where: { id: { in: replaced.map((d) => d.id) } }, data: { supersededAt: now } });
       const refundDue = Number(ticketCase.quote?.refundable || 0) > 0;
       if (ticketCase.kind === "CANCEL") {
@@ -201,7 +218,7 @@ export async function completeTicketCase(requestId, caseId, scope, input, file, 
         const everyone = request.travelers.every((t) => cancelled.includes(t.id));
         await tx.contactRequest.update({ where: { id: requestId }, data: { intakeData: { ...(request.intakeData || {}), cancelledTravelerIds: cancelled }, ...(everyone ? { status: "CLOSED", outcome: "CANCELLED", outcomeNote: "أُلغيت التذاكر بطلب مؤكد من العميل.", closedAt: now } : {}) } });
       }
-      return { data: { status: refundDue ? "REFUND_DUE" : "DONE", supplierReference: input.supplierReference, completedByUserId: userId, ...(refundDue ? {} : { completedAt: now }) }, log: { supplierReference: input.supplierReference, replaced: replaced.length } };
+      return { data: { status: refundDue ? "REFUND_DUE" : "DONE", supplierReference: input.supplierReference, completedByUserId: userId, ...(extra && input.outcome ? { note: input.outcome } : {}), ...(refundDue ? {} : { completedAt: now }) }, log: { supplierReference: input.supplierReference, replaced: replaced.length } };
     });
   } catch (error) {
     discardUpload(file);
@@ -209,6 +226,10 @@ export async function completeTicketCase(requestId, caseId, scope, input, file, 
   }
   if (!result.ticketCase) { discardUpload(file); return result; }
   const refundDue = result.ticketCase.status === "REFUND_DUE";
+  if (EXTRAS[result.ticketCase.kind]) {
+    await tell(result, `اكتمل طلبك.${input.outcome ? ` ${input.outcome}` : ""}${file ? " الملف جاهز للتحميل في طلبك." : ""}`);
+    return result;
+  }
   await tell(result, `${result.ticketCase.kind === "CANCEL" ? "اكتمل الإلغاء لدى شركة النقل." : `اكتمل التعديل.${file ? " التذكرة الجديدة جاهزة للتحميل." : ""}`}${refundDue ? " المبلغ المسترد لدى المالية وسنبلغك عند تحويله." : ""}`);
   if (refundDue) await notifyAdmins({ organizationId: result.request.organizationId, contactRequestId: requestId, alsoRoles: ["ACCOUNTANT"], type: "TICKET_REFUND_DUE", title: "استرداد مستحق", message: `${result.request.name}: ${result.ticketCase.quote.refundable} ${result.ticketCase.quote.currency}.` });
   return result;
@@ -243,8 +264,8 @@ export function ticketCaseView(row, { request, staff = false, finance = false })
   const addon = addonOf(request, TICKET_CHANGE_ADDON, row.id);
   return {
     id: row.id, kind: row.kind, label: KIND[row.kind], status: row.status, statusText: staff && row.status === "QUOTED" ? "بانتظار موافقة العميل" : STATUS[row.status], open: OPEN_CASE_STATUSES.includes(row.status),
-    travelers: row.travelerIds.map((id) => names.get(id)).filter(Boolean), requested: row.kind === "MODIFY" ? service?.describe?.(row.requested) || "" : "", reason: row.reason, quote: row.quote,
-    bank: finance && row.status === "REFUND_DUE" ? row.bank : masked(row.bank), refunded: Boolean(row.refundId), note: row.status === "REJECTED" ? row.note : null,
+    travelers: row.travelerIds.map((id) => names.get(id)).filter(Boolean), extra: Boolean(EXTRAS[row.kind]), requested: EXTRAS[row.kind] ? describeExtra(row.kind, row.requested) : row.kind === "MODIFY" ? service?.describe?.(row.requested) || "" : "", reason: row.reason, quote: row.quote,
+    bank: finance && row.status === "REFUND_DUE" ? row.bank : masked(row.bank), refunded: Boolean(row.refundId), note: row.status === "REJECTED" || (EXTRAS[row.kind] && row.status === "DONE") ? row.note : null,
     payment: addon ? { requestId: addon.id, paymentStatus: addon.paymentStatus } : null, canWithdraw: row.status === "REQUESTED", createdAt: row.createdAt, completedAt: row.completedAt,
     ...(staff ? { source: row.source, supplierReference: row.supplierReference, hasEvidence: Boolean(row.refundFile) } : {}),
   };
@@ -254,15 +275,18 @@ export function ticketCaseView(row, { request, staff = false, finance = false })
 export async function withTicketCases(requests, db = prisma) {
   const own = requests.filter((r) => r.paymentStatus === "CONFIRMED" && ticketService(r));
   if (!own.length) return requests;
-  const rows = await db.ticketCase.findMany({ where: { contactRequestId: { in: own.map((r) => r.id) } }, orderBy: { createdAt: "desc" } });
-  return requests.map((r) => (own.includes(r) ? { ...r, ticketCaseRows: rows.filter((c) => c.contactRequestId === r.id) } : r));
+  const [rows, settings] = await Promise.all([db.ticketCase.findMany({ where: { contactRequestId: { in: own.map((r) => r.id) } }, orderBy: { createdAt: "desc" } }), extrasSettings(db)]);
+  return requests.map((r) => (own.includes(r) ? { ...r, afterBooking: settings, ticketCaseRows: rows.filter((c) => c.contactRequestId === r.id) } : r));
 }
 export function ticketCasesView(request, { staff = false, finance = false, now = new Date() } = {}) {
   if (!request.ticketCaseRows) return null;
   const service = ticketService(request);
   const cases = request.ticketCaseRows.map((row) => ticketCaseView(row, { request, staff, finance }));
-  const canAsk = paid(request) && active(request).length > 0 && !cases.some((c) => c.open) && (staff || !service.open || service.open(request, now));
-  return { service: service.key, cases, canAsk, wholeRequest: Boolean(service.wholeRequest), terms: service.terms?.(request) || null, travelers: active(request).map((t) => ({ id: t.id, name: t.fullName })) };
+  const may = paid(request) && active(request).length > 0 && (staff || !service.open || service.open(request, now));
+  const open = cases.filter((c) => c.open);
+  const canAsk = may && !open.length;
+  const extras = !may || open.some((c) => !c.extra) ? [] : extrasView(request.afterBooking || {}).filter((e) => e.enabled && service.extras?.includes(e.kind) && !open.some((c) => c.kind === e.kind)).map(({ enabled, ...extra }) => extra);
+  return { service: service.key, cases, canAsk, extras, wholeRequest: Boolean(service.wholeRequest), terms: service.terms?.(request) || null, travelers: active(request).map((t) => ({ id: t.id, name: t.fullName })) };
 }
 export async function refundEvidence(requestId, caseId, organizationId) {
   const row = await prisma.ticketCase.findFirst({ where: { id: caseId, contactRequestId: requestId, organizationId }, select: { refundFile: true } });
