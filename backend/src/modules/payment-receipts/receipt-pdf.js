@@ -89,20 +89,24 @@ export function renderReceiptPdf(receipt, agency = {}, { signature = null, corre
     doc.registerFont("ar-bold", BOLD);
     const left = 50;
     const width = doc.page.width - 100;
-    const blue = "#0b3d91";
-    const gold = "#b8892d";
+    const blue = "#2e3791";
+    const gold = "#fab60d";
+    const beside = { width: width - 185 };
     const ar = (text, options = {}) => doc.text(rtlText(text), { align: "right", features: ["rtla"], width, ...options });
 
     doc.rect(0, 0, doc.page.width, 8).fill(blue);
     doc.fillColor(blue).font("ar-bold").fontSize(20);
-    if (fs.existsSync(LOGO)) doc.image(LOGO, left, 18, { fit: [96, 64] });
+    if (fs.existsSync(LOGO)) doc.image(LOGO, left, 18, { fit: [170, 62] });
     doc.y = 30;
-    ar(agency.name || "نسائم الحرمين");
+    doc.x = left + 185;
+    ar(agency.name || "نسائم الحرمين", beside);
     doc.font("ar").fontSize(10).fillColor("#444");
     const contact = [agency.phone, agency.email, agency.address].filter(Boolean).join(" — ");
-    if (contact) ar(contact);
+    if (contact) ar(contact, beside);
+    doc.x = left;
+    doc.y = Math.max(doc.y, 82);
     doc.moveDown(0.6);
-    doc.moveTo(left, doc.y).lineTo(left + width, doc.y).lineWidth(1).strokeColor(gold).stroke();
+    doc.lineWidth(1).strokeColor(gold).moveTo(left, doc.y).lineTo(left + width, doc.y).stroke();
     doc.moveDown(0.8);
 
     doc.font("ar-bold").fontSize(18).fillColor("#111");

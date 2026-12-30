@@ -474,5 +474,21 @@
   "PUT /api/request-expedite/settings": ["ADMIN", "SUPER_ADMIN"],
   "GET /api/operations-overview": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/application-forms/:itemId/passport": "PUBLIC",
-  "GET /api/qa/otp-inbox": ["ADMIN", "SUPER_ADMIN"]
+  "GET /api/qa/otp-inbox": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/customer/trips": "CUSTOMER",
+  "GET /api/customer/files": "CUSTOMER",
+  "GET /api/customer/saved-travelers": "CUSTOMER",
+  "POST /api/customer/saved-travelers": "CUSTOMER",
+  "DELETE /api/customer/saved-travelers/:id": "CUSTOMER",
+  "GET /api/tracking/trips": "TRACKING",
+  "GET /api/tracking/files": "TRACKING",
+  "GET /api/manager-overview": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/manager-overview/:key": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/ticket-cases/services": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "PUT /api/ticket-cases/services": ["ADMIN", "SUPER_ADMIN"],
+  "GET /api/homepage/banners": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"],
+  "POST /api/homepage/banners": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"],
+  "PUT /api/homepage/banners/:id": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"],
+  "DELETE /api/homepage/banners/:id": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"],
+  "POST /api/homepage/banners/:id/image": ["ADMIN", "CONTENT_MANAGER", "SUPER_ADMIN"]
 }
