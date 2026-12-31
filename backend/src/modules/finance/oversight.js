@@ -1,3 +1,4 @@
+import {readBankWorkbook} from "./bank-workbook.js";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
 import prisma from "../../config/database.js";
@@ -21,7 +22,7 @@ const rate=z.string().regex(/^\d{1,12}(\.\d{1,8})?$/);
 const schema=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("LIMIT"),currency,threshold:amount,ceiling:amount}),
   z.object({kind:z.literal("DECISION"),id:text,decision:z.enum(["APPROVE","DECLINE","CANCEL"]),memo:text}),
-  z.object({kind:z.literal("IMPORT"),bank:text,csv:z.string().min(8).max(65000),proposed:text.optional(),rate:rate.optional(),revision:z.string().length(64).optional()}),
+  z.object({kind:z.literal("IMPORT"),bank:text,csv:z.string().min(8).max(65000).optional(),xlsx:z.string().max(700000).optional(),start:z.string().optional(),end:z.string().optional(),opening:z.string().min(1).optional(),closing:z.string().min(1).optional(),proposed:text.optional(),rate:rate.optional(),revision:z.string().length(64).optional()}),
   z.object({kind:z.literal("FX"),currency,rate}),
   z.object({kind:z.literal("BUDGET"),currency,month,account:text,amount}),
   z.object({kind:z.literal("CLASS"),account:text,category:z.enum(["operating","investing","financing"])}),
@@ -60,7 +61,7 @@ export function oversight(user){
     });
     const log=controls.filter(c=>["ASSET","PARTNER","DEPRECIATE","ALLOCATE","LEVY","CLASS","FX","YEAR","IMPORT","LIMIT","SUPPLIER","BUDGET"].includes(c.kind))
       .map(c=>({kind:c.kind,day:c.day,actor:c.actor.fullName,scope:c.scope,details:c.kind==="YEAR"?c.payload.opening:
-        c.kind==="IMPORT"?{bank:c.payload.bank,rows:c.payload.rows}:c.payload}));
+        c.payload}));
     return {...plan,queue,log,today:businessDay(),accounts:bank.chart.filter(a=>!a.automatic).map(a=>({code:a.code,name:a.name,currency:a.currency})),
       limits:plan.limits,policies:select("LIMIT").map(c=>c.payload)};
   },{isolationLevel:"RepeatableRead",timeout:25000});
@@ -90,6 +91,10 @@ export async function operate(user,input,approval){
   const b=parsed.data;
   const {kind,...p}=b;
   check(organizationId&&(manager(user)||((kind==="IMPORT"||b.decision==="CANCEL")&&staffOnly(user))),"للمدير فقط",403);
+  if(kind==="IMPORT"){
+    check(!!p.xlsx!==!!p.csv,"اختر كشفاً واحداً",400);
+    if(p.xlsx)p.csv=await readBankWorkbook(p.xlsx);
+  }
   return write(prisma,approval,async tx=>{
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
     if(kind==="DECISION")return decide(tx,user,b);
@@ -104,7 +109,7 @@ export async function operate(user,input,approval){
         scope=p.currency;
         break;
       case "IMPORT":{
-        const preview=reconcile(bank,p.bank,p.csv,controls.filter(c=>c.kind==="IMPORT"));
+        const preview=reconcile(bank,p.bank,p.csv,controls.filter(c=>c.kind==="IMPORT"),p);
         if(!p.revision)return preview;
         check(preview.revision===p.revision,"تغيرت المطابقات، أعد المعاينة");
         if(p.proposed){
@@ -114,7 +119,7 @@ export async function operate(user,input,approval){
             reference:r.reference,journalId:r.pending,memo:"كشف مصرفي "+r.day+" · "+r.reference,
             clientKey:randomUUID(),...(p.rate?{rate:p.rate}:{})},undefined,tx);
         }
-        check(preview.rows.some(r=>r.status==="MATCH"),"لا توجد مطابقات دفترية جديدة للحفظ");
+        check(!preview.archived&&(preview.summary.balanced||preview.rows.some(r=>r.status==="MATCH")),"لا توجد مطابقات دفترية جديدة للحفظ");
         return record(tx,user,kind,digest([p.bank,preview.revision]),preview);
       }
       case "FX":

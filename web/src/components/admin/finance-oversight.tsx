@@ -8,7 +8,7 @@ import { btn,cx,Notice } from "./operations/ops-ui";
 
 type Fields=Record<string,string>;
 type Match={reference:string;currency:string;amount:string;direction:string;day:string;status:string;entry?:string;pending?:string};
-type Preview={bank:string;rows:Match[];revision:string};
+type Preview={bank:string;rows:Match[];revision:string;archived?:boolean;missing?:Match[];summary?:{start:string;end:string;currency:string;bookOpening:string;bookClosing:string;income:string;out:string;opening:string|null;closing:string|null;difference:string|null;arithmetic:string|null;balanced:boolean}};
 type Request={id:string;body:Fields;amount:string;currency:string;creator:string;day:string;canCancel:boolean;canReview:boolean;superOnly:boolean;reviewer?:string;decision?:string;comment?:string};
 type Data={today:string;queue:Request[];accounts:{code:string;name:string;currency:string|null}[];warnings:string[];
   policies:Fields[];limits:Fields[];partners:Fields[];assets:Fields[];flows:Fields[];budgets:Fields[];forecast:Fields[];
@@ -20,7 +20,7 @@ const panel="min-w-0 space-y-3 rounded-2xl border border-border bg-card p-4 shad
 const grid="grid min-w-0 gap-3 text-sm font-bold sm:grid-cols-2 lg:grid-cols-3";
 const field="mt-1 block h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm font-normal";
 const kinds:Fields={LIMIT:"حد الاعتماد",CLASS:"تصنيف تدفق",FX:"سعر التقييم",BUDGET:"موازنة",SUPPLIER:"حد المورد",ASSET:"تسجيل أصل",DEPRECIATE:"إهلاك",LEVY:"استحقاق",PARTNER:"شريك",ALLOCATE:"توزيع أرباح",YEAR:"إقفال سنوي",IMPORT:"كشف بنك",IN:"إيداع",OUT:"سحب",TRANSFER:"تحويل",ACCOUNT:"حساب",PAY:"سداد",COST:"تكلفة",EXPENSE:"مصروف",WAGES:"صرف مستحقات",SALARY:"راتب",ADVANCE:"سلفة",BONUS:"عمولة",REVERSE:"عكس قيد",ADJUST:"تسوية",OPEN:"افتتاح",CLOSE:"جرد",DEBT:"دين",COLLECT:"تحصيل",BILL:"مستحق",RECEIPT:"توريد",REFUND_OUT:"استرداد",OFFSET:"خصم سلفة"};
-const statuses:Fields={MATCH:"مطابق للدفتر",DUPLICATE:"مكرر",CONFLICT:"اختلاف",UNKNOWN:"غير موجود",PROPOSED:"إيصال يحتاج اعتماداً"};
+const statuses:Fields={MISSING:"غائبة من الكشف",MATCH:"مطابق للدفتر",DUPLICATE:"مكرر",CONFLICT:"اختلاف",UNKNOWN:"غير موجود",PROPOSED:"إيصال يحتاج اعتماداً"};
 function input(name:string,label:string,type="text",initial?:string){
   return <label className="min-w-0">{label}<input className={field} required name={name} defaultValue={initial}
     type={type==="decimal"?"text":type} inputMode={type==="decimal"?"decimal":undefined} maxLength={140}/></label>;
@@ -42,6 +42,21 @@ function statementTable(rows:Match[]){
   return <div className="max-h-96 space-y-2 overflow-auto">{rows.map((r,i)=>
     <p key={i} className="border-b border-border py-2 text-sm"><b>{statuses[r.status]}</b> · {r.day} · {r.reference} · {r.direction==="IN"?"وارد":"صادر"} {r.amount} {r.currency} {r.entry||r.pending}</p>)}</div>;
 }
+function statementSummary(p:Preview){
+  const s=p.summary;
+  return <>
+    {s&&<section className={panel}>
+      <b>{p.bank} · {s.start} — {s.end} · {s.currency}</b>
+      <p>{s.balanced?"تطابقت الأرصدة والحركات":s.opening===null?"لم تُفحص الأرصدة. أدخل رصيدي الكشف للتحقق.":"تحتاج التسوية إلى مراجعة"}</p>
+      <p>وارد الكشف {s.income} · الصادر {s.out}</p>
+      <p>أول الفترة · الدفتر {s.bookOpening} · الكشف {s.opening??"—"}</p>
+      <p>آخر الفترة · الدفتر {s.bookClosing} · الكشف {s.closing??"—"}</p>
+      {s.difference!==null&&<p>فرق الإقفال (الكشف ناقص الدفتر) {s.difference} · فرق جمع الكشف {s.arithmetic}</p>}
+      {!!p.missing?.length&&<><strong>حركات بالدفتر غائبة من الكشف ({p.missing.length})</strong>{statementTable(p.missing)}</>}
+    </section>}
+    {statementTable(p.rows)}
+  </>;
+}
 export function FinanceOversight(){
   const user=useAdminUser();
   const manager=user?.role==="SUPER_ADMIN"||user?.role==="ADMIN";
@@ -52,8 +67,12 @@ export function FinanceOversight(){
   const [message,say]=React.useState("");
   const [version,reload]=React.useReducer(n=>n+1,0);
   const [preview,show]=React.useState<Preview>();
-  const [csv,file]=React.useState("");
+  const [upload,file]=React.useState<Fields>({});
+  const [filename,setFilename]=React.useState("");
+  const [bounds,setBounds]=React.useState<Fields>({});
+  function resetStatement(){show(undefined);file({});setFilename("");setBounds({});}
   const [bank,bankCode]=React.useState("");
+  const statement:Fields={kind:"IMPORT",bank,...upload,...Object.fromEntries(Object.entries(bounds).filter(([,v])=>v))};
   React.useEffect(()=>{
     let live=true;
     adminRequest<{data:Data}>(endpoint).then(r=>{if(live)setData(r.data);}).catch(e=>{if(live)fail(e.message);});
@@ -66,7 +85,7 @@ export function FinanceOversight(){
       const result=await adminRequest<{data:Preview&{pending?:boolean}}>(endpoint,{method:"POST",body:JSON.stringify(payload)});
       if(result.data.rows){show(result.data);return;}
       say(result.data.pending?"أُرسلت للمراجعة ولم تُرحّل بعد":"تم التسجيل");
-      setData(undefined);show(undefined);file("");bankCode("");reload();
+      setData(undefined);resetStatement();bankCode("");reload();
     }catch(e){fail(e instanceof Error?e.message:"تعذر الحفظ");}
     finally{lock(false);window.scrollTo(0,0);}
   }
@@ -127,27 +146,45 @@ export function FinanceOversight(){
       </>}
       {tab==="bank"&&<section className={panel}>
         <h2 className="font-bold">مطابقة كشف بنكك أو فوري أو أي حساب بالدفتر</h2>
-        <p>ارفع CSV بترميز UTF-8 أو ملفاً مفصولاً بعلامة الجدولة. استخدم التاريخ YYYY-MM-DD والمرجع والمبلغ الموجب للوارد والسالب للصادر، أو عمودي مدين ودائن. حتى 400 حركة.</p>
+        <p>ارفع Excel بصيغة XLSX بورقة واحدة دون صيغ حتى 512 كيلوبايت أو CSV بترميز UTF-8 أو ملفاً مفصولاً بعلامة الجدولة. استخدم التاريخ YYYY-MM-DD والمرجع والمبلغ الموجب للوارد والسالب للصادر، أو عمودي مدين ودائن. حتى 400 حركة.</p>
         <a className={alt} download="statement.csv" href={"data:text/csv;charset=utf-8,"+encodeURIComponent("\uFEFFالتاريخ,المرجع,مدين,دائن,العملة\r\n")}>قالب الكشف</a>
-        <label className="block">البنك<select className={field} value={bank} onChange={e=>{bankCode(e.target.value);show(undefined);}}>
+        <label className="block">البنك<select className={field} value={bank} disabled={busy} onChange={e=>{bankCode(e.target.value);resetStatement();}}>
           <option value="">اختر الحساب</option>{data.accounts.filter(a=>a.currency).map(a=><option key={a.code} value={a.code}>{a.code} · {a.name} · {a.currency}</option>)}
         </select></label>
-        <input type="file" aria-label="ملف الكشف" className="w-full" accept=".csv,.tsv,.txt" onChange={async e=>{
-          const f=e.target.files?.[0];file("");show(undefined);fail("");
+        <fieldset disabled={busy} className={grid}>
+          <legend>اختياري · الفترة الافتراضية من أول حركة لآخر حركة في الكشف. أدخل الرصيدين معاً.</legend>
+          {Object.entries({start:"من تاريخ",end:"إلى تاريخ",opening:"رصيد أول الفترة",closing:"رصيد آخر الفترة"}).map(([k,label])=>
+            <label key={k}>{label}<input className={field} type={k==="start"||k==="end"?"date":"text"}
+              value={bounds[k]??""} onChange={e=>{setBounds({...bounds,[k]:e.target.value});show(undefined);}}/></label>)}
+        </fieldset>
+        <input type="file" disabled={busy} aria-label="ملف الكشف" className="w-full" accept=".csv,.tsv,.txt,.xlsx" onChange={async e=>{
+          const f=e.target.files?.[0];e.target.value="";file({});setFilename("");show(undefined);fail("");say("");
           if(!f)return;
-          if(f.size>65000)return fail("قسّم الكشف إلى ملفات لا تتجاوز 65 كيلوبايت");
-          try{file(await f.text());}catch{fail("تعذرت قراءة الكشف");}
+          const excel=f.name.toLowerCase().endsWith(".xlsx");
+          if(f.size>(excel?524288:65000))return fail("الحد الأقصى 512 كيلوبايت لملف Excel و65 كيلوبايت للنص");
+          lock(true);
+          try{
+            if(excel){
+              const bytes=new Uint8Array(await f.arrayBuffer());
+              let binary="";
+              for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+              file({xlsx:btoa(binary)});
+            }else file({csv:await f.text()});
+            setFilename(f.name);
+          }catch{fail("تعذرت قراءة الكشف");}finally{lock(false);}
         }}/>
-        <button className={main} disabled={!bank||!csv||busy} onClick={()=>post({kind:"IMPORT",bank,csv})}>معاينة المطابقات</button>
+        {filename&&<p className="break-all">الكشف المختار · {filename}</p>}
+        <button className={main} disabled={!bank||!filename||busy} onClick={()=>post(statement)}>معاينة المطابقات</button>
         {preview&&<>
           <p>الحفظ يوثّق المطابقات ولا ينشئ دفعات. راجع البنك والإيصال قبل اعتماد كل اقتراح على حدة، ثم أعد المعاينة.</p>
-          {statementTable(preview.rows)}
-          {preview.rows.filter(r=>r.status==="PROPOSED").map(r=><form className={panel} key={r.reference} onSubmit={e=>submit(e,"IMPORT",{bank,csv,revision:preview.revision,proposed:r.reference})}>
+          {statementSummary(preview)}
+          {preview.archived&&<p>هذه التسوية محفوظة مسبقاً</p>}
+          {preview.rows.filter(r=>r.status==="PROPOSED").map(r=><form className={panel} key={r.reference} onSubmit={e=>submit(e,"IMPORT",{...statement,revision:preview.revision,proposed:r.reference})}>
             <p>اقتراح ربط {r.reference} · {r.amount} {r.currency} · {r.pending}</p>
             {r.currency!=="SDG"&&r.direction==="IN"&&input("rate","سعر التقييم بالجنيه","decimal")}
             <button type="submit" className={alt} disabled={busy}>تسجيل المطابقة في البنك المحدد</button>
           </form>)}
-          <button className={main} disabled={busy||!preview.rows.some(r=>r.status==="MATCH")} onClick={()=>post({kind:"IMPORT",bank,csv,revision:preview.revision})}>حفظ نتيجة الكشف</button>
+          <button className={main} disabled={busy||preview.archived||(!preview.summary?.balanced&&!preview.rows.some(r=>r.status==="MATCH"))} onClick={()=>post({...statement,revision:preview.revision})}>حفظ نتيجة الكشف</button>
         </>}
       </section>}
       {tab==="cash"&&<>
@@ -184,7 +221,7 @@ export function FinanceOversight(){
       {tab==="history"&&<>
         {data.queue.filter(r=>r.decision).map(r=><article className={panel} key={r.id}>{r.creator} · {kinds[r.body.kind]} · {r.amount} {r.currency} · {r.reviewer} · {r.decision==="APPROVE"?"معتمد":r.decision==="CANCEL"?"سُحب":"مرفوض"} · {r.comment}</article>)}
         {data.log.map((r,i)=><details key={i} className={panel}><summary className="cursor-pointer">{r.day} · {kinds[r.kind]} · {r.actor}</summary>
-          {r.kind==="IMPORT"?statementTable(r.details.rows as unknown as Match[]):Array.isArray(r.details)?cards(r.details,{currency:"العملة",assets:"الأصول",liabilities:"الالتزامات",equity:"حقوق الملكية",retained:"المرحّل"}):
+          {r.kind==="IMPORT"?statementSummary(r.details as unknown as Preview):Array.isArray(r.details)?cards(r.details,{currency:"العملة",assets:"الأصول",liabilities:"الالتزامات",equity:"حقوق الملكية",retained:"المرحّل"}):
           <p>{Object.values(r.details).join(" · ")}</p>}
         </details>)}
       </>}

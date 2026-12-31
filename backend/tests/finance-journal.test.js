@@ -373,6 +373,7 @@ test("maker/checker is atomic, includes admin cap, rejects replay and isolates a
     const task=await postEntry(admin,payload);
     assert.ok(task.pending);
     assert.equal((await postEntry(admin,payload)).id,task.id);
+    await assert.rejects(postEntry(admin,{...payload,amount:"5"}),{statusCode:409});
     assert.equal((await journalView(admin)).expenses.length,0);
     const decision={kind:"DECISION",id:task.id,decision:"APPROVE",memo:"TEST"};
     await assert.rejects(operate(admin,decision),{statusCode:403});
@@ -472,6 +473,7 @@ test("a unique verified service receipt can be matched from a statement but neve
   assert.equal(preview.rows[0].status,"PROPOSED");
   await operate({...u,role:"SUPER_ADMIN"},{kind:"LIMIT",currency:"SDG",threshold:"10",ceiling:"100"});
   const task=await operate(u,{...file,revision:preview.revision,proposed:"TF111"});
+  await assert.rejects(operate(u,{...file,revision:preview.revision,proposed:"TF111"}),{statusCode:409});
   assert.equal(task.pending,true);
   assert.equal((await treasuryView(u)).chart.find(a=>a.code==="1100").balance,"0.00");
 });
@@ -490,4 +492,89 @@ test("a stricter destination limit escalates a foreign transfer and closing wait
   await operate(u,{kind:"DECISION",id:task.id,decision:"CANCEL",memo:"TEST cancel"});
   assert.equal((await oversight(u)).queue[0].decision,"CANCEL");
   assert.equal((await treasuryView(u)).chart.find(a=>a.code==="1100").balance,"5000.00");
+});
+
+test("Excel: both directions, balance checks, duplicate columns, invalid dates, formulas and stale preview",async t=>{
+  const XLSX=await import("xlsx");
+  const u=await fixture(t);
+  const file=(rows,formula=false)=>{
+    const wb=XLSX.utils.book_new();
+    const sheet=XLSX.utils.aoa_to_sheet([["date","reference","amount","currency"],...rows]);
+    if(formula)sheet.C2.f="100+50";
+    XLSX.utils.book_append_sheet(wb,sheet,"bank");
+    return {kind:"IMPORT",bank:"1100",opening:"100",closing:"250",start:day,end:day,
+      xlsx:XLSX.write(wb,{type:"buffer",bookType:"xlsx"}).toString("base64")};
+  };
+  await postTreasury(u,bank("1100","SDG","100"));
+  await postTreasury(u,voucher("IN",{bank:"1100",amount:"150",reference:"TX01",contra:"3200"}));
+  const rows=[[day,"TX01",150,"SDG"]];
+  const first=await operate(u,file(rows));
+  assert.equal(first.summary.balanced,true);
+  await postTreasury(u,voucher("OUT",{bank:"1100",amount:"30",reference:"TX02",contra:"5100"}));
+  await assert.rejects(operate(u,{...file(rows),revision:first.revision}),{statusCode:409});
+  const partial=await operate(u,file(rows));
+  assert.equal(partial.summary.balanced,false);
+  assert.equal(partial.summary.difference,"30.00");
+  assert.equal(partial.missing[0].reference,"TX02");
+  rows.push([day,"TX02",-30,"SDG"]);
+  assert.equal((await operate(u,file(rows))).summary.arithmetic,"-30.00");
+  const full={...file(rows),closing:"220"};
+  const unverified={...full,opening:undefined,closing:undefined};
+  const initial=await operate(u,unverified);
+  assert.equal(initial.summary.balanced,false);
+  await operate(u,{...unverified,revision:initial.revision});
+  const verified=await operate(u,full);
+  assert.equal(verified.summary.balanced,true);
+  await operate(u,{...full,revision:verified.revision});
+  const after=await operate(u,full);
+  assert.equal(after.rows[0].status,"DUPLICATE");
+  assert.equal(after.archived,true);
+  await assert.rejects(operate(u,{...full,revision:after.revision}),{statusCode:409});
+  for(const bad of [file(rows,true),{...full,closing:undefined},{...full,start:"2021-02-29"},
+    {...full,xlsx:"invalid"},{kind:"IMPORT",bank:"1100",csv:"date,ref,reference,amount\n"+day+",A1,A1,1"}])
+    await assert.rejects(operate(u,bad),{statusCode:400});
+});
+
+test("synthetic full month: service, supplier credit, payroll, refund, drawer, statement and archived net",async t=>{
+  let today="2025-04-01";
+  t.mock.method(Date,"now",()=>Date.parse(today+"T10:00:00Z"));
+  const u=await fixture(t);
+  const organizationId=u.organizationId;
+  await prisma.user.update({where:{id:u.id},data:{status:"ACTIVE"}});
+  const entry=(kind,amount,channel,extra={})=>postEntry(u,row(kind,amount,channel,{currency:"SDG",day:today,...extra}));
+  const link=(kind,amount,reference,contra,journalId)=>postTreasury(u,voucher(kind,{bank:"1100",amount,reference,contra,journalId}));
+  await postTreasury(u,bank("1100","SDG","1000"));
+  await entry("OPEN","100","BOOK");
+  const when=new Date(Date.now());
+  await prisma.contactRequest.create({data:{organizationId,name:"TEST",phone:"0900000001",message:"TEST",paymentStatus:"CONFIRMED",createdAt:when,
+    paymentReceipt:{create:{organizationId,amount:700,currency:"SDG",customerName:"TEST",serviceName:"Umrah",receiptNo:randomUUID(),paidAt:when}},
+    refunds:{create:{organizationId,amount:20,currency:"SDG",reason:"TEST",createdAt:when}}}});
+  const sale=(await journalView(u)).transactions[0];
+  await link("IN","700","TX01","1400",sale.receipts[0].id);
+  await entry("COST","400","BOOK",{transactionKey:sale.key,...party,category:"FINAL"});
+  await entry("REFUND_OUT","20","CASH",{transactionKey:sale.key,component:sale.openRefunds[0].id});
+  await entry("EXPENSE","30","CASH",{category:"TEST"});
+  await entry("CLOSE","50","BOOK",{component:"50.00"});
+  today="2025-04-15";
+  const pay=await entry("PAY","300","BANK",party);
+  await link("OUT","300","TX02","2100",pay.id);
+  today="2025-04-30";
+  await entry("SALARY","120","BOOK",{component:u.id,category:"2025-04"});
+  const wages=await entry("WAGES","120","BANK",{component:u.id});
+  await link("OUT","120","TX03","2200",wages.id);
+  const file={kind:"IMPORT",bank:"1100",start:"2025-04-01",end:today,opening:"1000",closing:"1280",
+    csv:"date,reference,amount\n2025-04-01,TX01,700\n2025-04-15,TX02,-300\n2025-04-30,TX03,-120"};
+  const preview=await operate(u,file);
+  assert.equal(preview.summary.balanced,true);
+  await operate(u,{...file,revision:preview.revision});
+  today="2025-05-01";
+  const period="2025-04";
+  const {report}=await centerView(u,period);
+  assert.equal(report.totals[0].net,"130.00");
+  await control(u,{kind:"CLOSE",period,revision:report.revision,memo:"TEST month"});
+  assert.equal((await centerView(u,period)).changed,false);
+  const ledger=(await generalLedger(u)).statements[0];
+  assert.ok(ledger.balanced);
+  assert.equal(ledger.assets,"1330.00");
+  assert.equal(ledger.liabilities,"100.00");
 });

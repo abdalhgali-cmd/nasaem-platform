@@ -5,7 +5,7 @@ const D = prismaPackage.Prisma.Decimal.clone({ precision: 40 });
 export const money = value => new D(value ?? 0);
 const fixed = value => money(value).toFixed(2);
 const total = (rows, field) => rows.reduce((n, row) => n.plus(field(row)), money(0));
-export function businessDay(now = new Date()) {
+export function businessDay(now = new Date(Date.now())) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Africa/Khartoum" }).format(now);
 }
 

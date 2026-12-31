@@ -26,16 +26,19 @@ function number(v){
   check(/^[+-]?(?:\d{1,14}|\d{1,3}(?:[,٬]\d{3}){1,4})(?:\.\d{1,2})?$/.test(s),"راجع تنسيق مبالغ الكشف",400);
   return money(s.replace(/[,٬]/g,""));
 }
-export function reconcile(bank,code,csv,previous){
+export function reconcile(bank,code,csv,previous,options={}){
   const account=bank.chart.find(a=>a.code===code&&a.currency);
   check(account,"اختر بنكاً تابعاً للوكالة",400);
   const [header,...data]=csv.trim().split(/\r?\n/).filter(s=>s.trim());
   check(data.length>0 && data.length<=400,"الكشف يتطلب من 1 إلى 400 حركة",400);
   const delim=header.includes("\t")?"\t":header.includes(";")?";":",";
   const columns=split(header,delim).map(h=>h.toLowerCase().replace(/[\s_]/g,""));
-  const col=(...aliases)=>columns.findIndex(h=>aliases.includes(h));
-  const day=col("date","transactiondate","التاريخ","تاريخالعملية"),ref=col("reference","ref","transactionid","المرجع","رقمالعملية","رقمالمرجع");
-  const amount=col("amount","المبلغ"),credit=col("credit","دائن","وارد"),debit=col("debit","مدين","صادر");
+  const col=(...aliases)=>{
+    check(columns.filter(h=>aliases.includes(h)).length<=1,"يوجد عمود مكرر في الكشف",400);
+    return columns.findIndex(h=>aliases.includes(h));
+  };
+  const day=col("date","transactiondate","التاريخ","تاريخالعملية"),ref=col("reference","ref","transactionid","referencenumber","transactionreference","refno","المرجع","رقمالعملية","رقمالمرجع");
+  const amount=col("amount","المبلغ"),credit=col("credit","creditamount","دائن","وارد"),debit=col("debit","debitamount","مدين","صادر");
   const ccy=col("currency","العملة");
   check(day>=0&&ref>=0&&(amount>=0?credit<0&&debit<0:credit>=0&&debit>=0),"استخدم التاريخ والمرجع مع المبلغ الموقّع أو مدين ودائن",400);
   const rows=data.map(raw=>{
@@ -68,5 +71,40 @@ export function reconcile(bank,code,csv,previous){
       }else r.status="CONFLICT";
     }else r.status=options.length?"CONFLICT":"UNKNOWN";
   }
-  return {bank:code,rows,revision:digest(rows)};
+  const dates=rows.map(r=>r.day).sort();
+  const start=options.start?dateOf(options.start):dates[0];
+  const end=options.end?dateOf(options.end):dates.at(-1);
+  check(start<=dates[0]&&end>=dates.at(-1),"بعض الحركات خارج الفترة المختارة",400);
+  const missing=[];
+  let before=money(0),ledger=money(0);
+  for(const h of bank.history){
+    if(h.reversed||h.reverses)continue;
+    const line=h.lines.find(l=>l.code===code);
+    if(!line)continue;
+    const date=line.statementDate||h.day;
+    if(date>end)continue;
+    if(date<start||h.kind==="ACCOUNT"){before=before.plus(line.amount);continue;}
+    ledger=ledger.plus(line.amount);
+    if(!rows.some(r=>r.reference===h.reference)){
+      missing.push({entry:h.id,day:date,reference:h.reference,amount:money(line.amount).abs().toFixed(2),
+        direction:money(line.amount).gt(0)?"IN":"OUT",currency:account.currency,status:"MISSING"});
+    }
+  }
+  const total=dir=>rows.filter(r=>r.direction===dir&&r.currency===account.currency)
+    .reduce((n,r)=>n.plus(r.amount),money(0));
+  const income=total("IN"),out=total("OUT");
+  const opening=options.opening==null?null:number(options.opening);
+  const closing=options.closing==null?null:number(options.closing);
+  check(Boolean(opening)===Boolean(closing),"أدخل رصيدي أول وآخر الفترة معاً",400);
+  const expected=before.plus(ledger);
+  const arithmetic=opening?opening.plus(income).minus(out).minus(closing):null;
+  const balanced=!!opening&&opening.eq(before)&&closing.eq(expected)&&arithmetic.isZero()&&!missing.length
+    &&rows.every(r=>r.status==="MATCH"||r.status==="DUPLICATE"&&r.entry);
+  const summary={start,end,currency:account.currency,bookOpening:before.toFixed(2),bookClosing:expected.toFixed(2),
+    income:income.toFixed(2),out:out.toFixed(2),opening:opening?.toFixed(2)??null,closing:closing?.toFixed(2)??null,
+    difference:closing?.minus(expected).toFixed(2)??null,arithmetic:arithmetic?.toFixed(2)??null,balanced};
+  // The same reconciliation may be presented in a different row order after saving.
+  const proof=balanced?digest([code,summary,rows.map(r=>r.entry).sort()]):null;
+  const archived=!!proof&&previous.some(e=>e.payload.proof===proof);
+  return {bank:code,rows,missing,summary,proof,archived,revision:digest([code,rows,missing,summary,archived])};
 }

@@ -186,7 +186,9 @@ test("oversight: the manager can inspect the bank import and controls without po
   await loginAsSeededAdmin(page);
   await page.goto("/admin/oversight");
   await page.getByRole("button",{name:"كشوف البنوك",exact:true}).click();
-  await expect(page.getByLabel("ملف الكشف")).toBeVisible();
+  await expect(page.getByLabel("ملف الكشف")).toHaveAttribute("accept",/xlsx/);
+  await expect(page.getByLabel("رصيد أول الفترة")).toBeVisible();
+  await expect(page.getByLabel("رصيد آخر الفترة")).toBeVisible();
   await expect(page.getByRole("button",{name:"معاينة المطابقات"})).toBeDisabled();
   await page.getByRole("button",{name:"السيولة والتقييم",exact:true}).click();
   await expect(page.getByRole("heading",{name:"التقييم الإداري بالجنيه السوداني"})).toBeVisible();
