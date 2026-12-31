@@ -132,6 +132,7 @@ enum RequirementConditionOperator {
 
 model Organization {
   financeEntries FinanceEntry[]
+  treasuryEvents TreasuryEvent[]
   id        String   @id @default(cuid())
   slug      String   @unique
   name      String
@@ -399,6 +400,7 @@ model ProviderSubmissionDocument {
 
 model User {
   financeEntries FinanceEntry[]
+  treasuryEvents TreasuryEvent[]
   id             String     @id @default(cuid())
   employeeNo     String     @unique
   fullName       String
@@ -2994,4 +2996,37 @@ model FinanceEntry {
   @@unique([organizationId, reverses])
   @@index([organizationId, day, currency])
   @@index([organizationId, transactionKey])
+}
+
+// Append-only bank ledger. ACCOUNT defines a leaf and its opening entry.
+// Each line contains a signed native amount and its signed SDG carrying value.
+model TreasuryEvent {
+  id             String @id @default(cuid())
+  organizationId String
+  actorId        String
+  day            String
+  kind           String
+  clientKey      String
+  fingerprint    String
+  accountCode    String?
+  accountName    String?
+  parentCode     String?
+  currency       String?
+  reference      String?
+  memo           String
+  lines          Json
+  rate           Decimal? @db.Decimal(20,8)
+  journalId      String?
+  reverses       String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, clientKey])
+  @@unique([organizationId, accountCode])
+  @@unique([organizationId, reference])
+  @@unique([organizationId, reverses])
+  @@index([organizationId, day])
+  @@index([organizationId, journalId])
 }

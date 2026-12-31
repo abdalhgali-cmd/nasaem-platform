@@ -1,3 +1,4 @@
+import { treasuryView, postTreasury } from "./treasury.js";
 import { journalView, postEntry } from "./journal.js";
 import { Router } from "express";
 
@@ -9,6 +10,14 @@ import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrec
 const router = Router();
 
 router.use(requireAuth);
+router.get("/treasury", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  res.json({success:true,data:await treasuryView(req.user)});
+});
+router.post("/treasury", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req,res)=>{
+  const data=await postTreasury(req.user,req.body);
+  res.status(data.replayed?200:201).json({success:true,data});
+});
 router.get("/journal", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req, res) => {
   res.set("Cache-Control", "private, no-store");
   res.json({ success: true, data: await journalView(req.user, req.query.day) });

@@ -125,6 +125,10 @@ export async function postEntry(user, body) {
     if (kind==="REVERSE") {
       check(manager,"عكس القيد للمدير فقط",403);
       const old=active.find(e=>e.id===b.reverses);
+      if (old?.channel==="BANK") {
+        const linked=await tx.treasuryEvent.findMany({where:{organizationId,OR:[{journalId:old.id},{kind:"REVERSE"}]}});
+        check(!activeEntries(linked).length,"اعكس الحركة المصرفية المرتبطة أولاً",409);
+      }
       check(old && !["OPEN","CLOSE"].includes(old.kind) && old.currency===currency && old.day===day && amount.eq(old.amount),"لا يمكن عكس هذه الحركة",409);
       if (old.channel==="CASH") {
         check(box.counted===null,"لا يمكن تعديل صندوق مقفل",409);

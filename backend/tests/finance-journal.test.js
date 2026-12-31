@@ -17,6 +17,7 @@ async function fixture(t) {
   const actor=await prisma.user.create({data:{fullName:"TEST manager",employeeNo:slug,passwordHash:"disabled",status:"INACTIVE",
     role:"ADMIN",email:slug+"@example.invalid",organizationId},select:{organizationId:true,id:true,role:true}});
   t.after(async()=>{
+    await prisma.treasuryEvent.deleteMany({where:{organizationId}});
     await prisma.financeEntry.deleteMany({where:{organizationId}});
     await prisma.contactRequest.deleteMany({where:{organizationId}});
     await prisma.user.delete({where:{id:actor.id}});
@@ -147,4 +148,68 @@ test("monthly results separate currency, branch and staff, and only recognize li
   const updated=await journalView(user);
   assert.equal(updated.report.balances.find(b=>b.currency==="USD").payables,"60.00");
   assert.equal(updated.transactions[0].fx,"-4.00");
+});
+
+import { treasuryView, postTreasury } from "../src/modules/finance/treasury.js";
+const voucher=(kind,extra)=>({kind,clientKey:randomUUID(),memo:"TEST bank",...extra});
+const bank=(code,currency,amount,rate)=>voucher("ACCOUNT",{name:"TEST "+code,code,currency,amount,rate});
+
+test("bank books: different currencies, fee, gain, retries, normalized reference, reversal and scope",async t=>{
+  const user=await fixture(t),other=await fixture(t);
+  const post=b=>postTreasury(user,b);
+  await assert.rejects(postTreasury({...user,role:"ACCOUNTANT"},bank("1100","USD","100","13000")),{statusCode:403});
+  await post(bank("1100","USD","100","13000"));
+  await post(bank("1101","SDG","0"));
+  await post(voucher("ACCOUNT",{code:"5500",name:"TEST rent",amount:"0"}));
+  const transfer=voucher("TRANSFER",{bank:"1100",to:"1101",amount:"40",received:"530000",fee:"1",reference:"AB-١٢"});
+  await assert.rejects(postTreasury(other,transfer));
+  const [a,b]=await Promise.all([post(transfer),post(transfer)]);
+  assert.equal(a.id,b.id);
+  await assert.rejects(post({...transfer,clientKey:randomUUID(),reference:"ab 12"}),{statusCode:409});
+  let view=await treasuryView(user);
+  const get=code=>view.chart.find(ac=>ac.code===code);
+  assert.equal(view.debit,view.credit);
+  assert.equal(get("1100").balance,"59.00");
+  assert.equal(get("1101").balance,"530000.00");
+  assert.equal(get("4200").value,"-10000.00");
+  assert.equal(get("5200").value,"13000.00");
+  assert.equal((await treasuryView(other)).history.length,0);
+  await post(voucher("REVERSE",{id:a.id}));
+  view=await treasuryView(user);
+  assert.equal(get("1100").balance,"100.00");
+  assert.equal(get("1101").balance,"0.00");
+  await assert.rejects(post(voucher("REVERSE",{id:a.id})),{statusCode:409});
+});
+
+test("bank matching uses exact pending entry once, protects reversals and concurrent withdrawals",async t=>{
+  const user=await fixture(t);
+  const post=b=>postTreasury(user,b);
+  await post(bank("1102","SAR","100","3400"));
+  const expense=await postEntry(user,row("EXPENSE","70","BANK",{category:"TEST"}));
+  const withdraw=voucher("OUT",{bank:"1102",amount:"70",journalId:expense.id,reference:"TX01",contra:"5100"});
+  await assert.rejects(post({...withdraw,amount:"71"}),{statusCode:409});
+  const payment=await post(withdraw);
+  assert.equal((await treasuryView(user)).pending.length,0);
+  const undo=row("REVERSE","70","BOOK",{reverses:expense.id});
+  await assert.rejects(postEntry(user,undo),{statusCode:409});
+  await post(voucher("REVERSE",{id:payment.id}));
+  assert.equal((await treasuryView(user)).pending.length,1);
+  await postEntry(user,undo);
+  assert.equal((await treasuryView(user)).pending.length,0);
+  const results=await Promise.allSettled(["A1","A2"].map(reference=>post(voucher("OUT",{reference,bank:"1102",amount:"80",contra:"5100"}))));
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+});
+
+test("bank deposit updates average cost and same currency transfer carries book value",async t=>{
+  const user=await fixture(t);
+  const post=b=>postTreasury(user,b);
+  await post(bank("1102","SAR","10","3200"));
+  await post(bank("1103","SAR","0"));
+  await post(voucher("IN",{bank:"1102",amount:"10",rate:"3400",contra:"3200",reference:"A1"}));
+  const transfer=voucher("TRANSFER",{bank:"1102",to:"1103",amount:"10",received:"10",fee:"0",reference:"A2"});
+  await assert.rejects(post({...transfer,received:"11"}));
+  await post(transfer);
+  const view=await treasuryView(user);
+  assert.equal(view.chart.find(a=>a.code==="1103").value,"33000.00");
+  assert.equal(view.debit,view.credit);
 });

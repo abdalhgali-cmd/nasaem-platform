@@ -1,0 +1,164 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import prisma from "../../config/database.js";
+import { activeEntries, businessDay, money } from "./journal-model.js";
+
+const roots = {"1":"الأصول","2":"الالتزامات","3":"حقوق الملكية","4":"الإيرادات","5":"المصروفات"};
+const defaults = {"1200":"ذمم العملاء","2100":"ذمم الموردين","3100":"أرصدة افتتاحية","3200":"رأس المال",
+  "4100":"إيرادات خدمات","4200":"مكاسب صرف","5100":"مصروفات تشغيل","5200":"رسوم مصرفية","5300":"خسائر صرف"};
+const system = new Set(["3100","4200","5200","5300"]);
+const counter = {PAY:"2100",COLLECT:"1200",EXPENSE:"5100"};
+const amount = z.string().regex(/^\d{1,14}(\.\d{1,2})?$/);
+const rate = z.string().regex(/^\d{1,12}(\.\d{1,8})?$/);
+const base = {clientKey:z.string().uuid(),memo:z.string().trim().min(2).max(180)};
+const code = z.string().regex(/^[1-5]\d{3,7}$/);
+const movement = {...base,bank:code,amount,reference:z.string().trim().min(2).max(80)};
+const input = z.discriminatedUnion("kind",[
+  z.object({...base,kind:z.literal("ACCOUNT"),code,name:z.string().trim().min(2).max(70),
+    currency:z.enum(["SAR","SDG","USD","OMR","EGP","AED"]).optional(),amount,rate:rate.optional()}).strict(),
+  ...["IN","OUT"].map(kind=>z.object({...movement,kind:z.literal(kind),contra:code,rate:rate.optional(),journalId:z.string().min(1).optional()}).strict()),
+  z.object({...movement,kind:z.literal("TRANSFER"),to:code,received:amount,fee:amount,rate:rate.optional()}).strict(),
+  z.object({...base,kind:z.literal("REVERSE"),id:z.string().min(1)}).strict()
+]);
+
+function ensure(ok,message,statusCode=400) {
+  if (!ok) throw Object.assign(new Error(message),{statusCode});
+}
+const fixed=n=>money(n).toFixed(2);
+const normalize=s=>s.normalize("NFKC").replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).toUpperCase().replace(/[\s-]/g,"");
+const managed=user=>["ADMIN","SUPER_ADMIN"].includes(user.role);
+const line=(code,amount,value=amount)=>({code,amount:fixed(amount),value:fixed(value)});
+function sum(lines) {
+  return lines.reduce((n,l)=>n.plus(l.value),money(0));
+}
+async function book(tx,organizationId) {
+  ensure(organizationId,"تعذر تحديد الوكالة",403);
+  const events=await tx.treasuryEvent.findMany({where:{organizationId},
+    orderBy:[{createdAt:"desc"},{id:"desc"}],include:{actor:{select:{fullName:true}}}});
+  const accounts=new Map();
+  function add(code,name,currency=null) {
+    accounts.set(code,{code,name,currency,parent:code[0],automatic:system.has(code),
+      debit:"0.00",credit:"0.00",balance:"0.00",value:"0.00"});
+  }
+  for (const [code,name] of Object.entries(defaults)) add(code,name);
+  for (const e of events) if(e.accountCode) add(e.accountCode,e.accountName,e.currency);
+  const reversed=new Set(events.map(e=>e.reverses).filter(Boolean));
+  const linked=new Set();
+  const latest=new Map();
+  const today=businessDay();
+  const history=events.map(e=>{
+    const live=!reversed.has(e.id)&&!e.reverses;
+    if(live && e.journalId) linked.add(e.journalId);
+    let reversible=live && e.kind!=="ACCOUNT" && e.day===today;
+    for(const l of e.lines) {
+      const a=accounts.get(l.code);
+      a.balance=fixed(money(a.balance).plus(l.amount));
+      a.value=fixed(money(a.value).plus(l.value));
+      const side=money(l.value).lt(0)?"credit":"debit";
+      a[side]=fixed(money(a[side]).plus(money(l.value).abs()));
+      if (live && a.currency) {
+        if(latest.has(l.code)) reversible=false;
+        else latest.set(l.code,e.id);
+      }
+    }
+    return {id:e.id,day:e.day,kind:e.kind,actor:e.actor.fullName,memo:e.memo,reference:e.reference,rate:e.rate,
+      lines:e.lines,journalId:e.journalId,reverses:e.reverses,reversed:reversed.has(e.id),reversible};
+  });
+  const journal=await tx.financeEntry.findMany({where:{organizationId,OR:[{channel:"BANK"},{kind:"REVERSE"}]},
+    select:{id:true,day:true,memo:true,amount:true,currency:true,kind:true,reverses:true},orderBy:{createdAt:"desc"}});
+  const pending=activeEntries(journal).filter(e=>counter[e.kind]&&!linked.has(e.id))
+    .map(e=>({...e,amount:fixed(e.amount),contra:counter[e.kind],direction:e.kind==="COLLECT"?"IN":"OUT"}));
+  const chart=[...accounts.values()].sort((a,b)=>a.code.localeCompare(b.code));
+  const total=key=>fixed(chart.reduce((s,a)=>s.plus(a[key]),money(0)));
+  return {roots,chart,history,pending,debit:total("debit"),credit:total("credit")};
+}
+export function treasuryView(user) {
+  return prisma.$transaction(tx=>book(tx,user.organizationId),{isolationLevel:"RepeatableRead"});
+}
+
+export async function postTreasury(user,body) {
+  const {organizationId,id:actorId}=user;
+  ensure(organizationId && actorId,"تعذر تحديد الوكالة",403);
+  const parsed=input.safeParse(body);
+  ensure(parsed.success,"راجع بيانات الحساب والمبالغ والمرجع");
+  const b=parsed.data;
+  const fingerprint=createHash("sha256").update(JSON.stringify([actorId,b])).digest("hex");
+  return prisma.$transaction(async tx=>{
+    await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
+    const prior=await tx.treasuryEvent.findFirst({where:{organizationId,clientKey:b.clientKey}});
+    if(prior) {
+      ensure(prior.fingerprint===fingerprint,"تغيّر محتوى الحركة",409);
+      return {id:prior.id,replayed:true};
+    }
+    const {chart,history,pending}=await book(tx,organizationId);
+    const find=code=>chart.find(a=>a.code===code);
+    const lines=[];
+    const row={organizationId,actorId,clientKey:b.clientKey,fingerprint,kind:b.kind,day:businessDay(),memo:b.memo,lines};
+    const n=money(b.amount);
+    function valuation(value,currency) {
+      if(currency==="SDG") {
+        ensure(!b.rate || money(b.rate).eq(1),"سعر الجنيه يساوي واحداً");
+        return value;
+      }
+      ensure(money(b.rate).gt(0),"أدخل قيمة الوحدة بالجنيه السوداني");
+      row.rate=b.rate;
+      return value.mul(b.rate).toDecimalPlaces(2);
+    }
+    if(b.kind==="ACCOUNT") {
+      ensure(managed(user),"إنشاء الحساب للمدير فقط",403);
+      ensure(!find(b.code),"الرمز مستخدم",409);
+      ensure(b.currency ? b.code.startsWith("11") : !b.code.startsWith("11") && n.isZero(),"رموز 11 مخصصة للبنوك، والافتتاح للبنك فقط");
+      Object.assign(row,{accountCode:b.code,parentCode:b.code[0],accountName:b.name,currency:b.currency});
+      if(n.gt(0)) {
+        const v=valuation(n,b.currency);
+        ensure(v.gt(0),"القيمة الدفترية صغيرة جداً");
+        lines.push(line(b.code,n,v),line("3100",v.negated()));
+      }
+    } else if (b.kind==="REVERSE") {
+      ensure(managed(user),"العكس للمدير فقط",403);
+      const old=history.find(e=>e.id===b.id);
+      ensure(old?.reversible && old.day===row.day,"يمكن عكس آخر حركة نشطة لليوم على الحسابات المتأثرة فقط",409);
+      row.reverses=old.id;
+      lines.push(...old.lines.map(l=>line(l.code,money(l.amount).negated(),money(l.value).negated())));
+    } else {
+      const bank=find(b.bank);
+      ensure(bank?.currency && n.gt(0),"اختر بنكاً ومبلغاً موجباً");
+      row.reference=normalize(b.reference);
+      ensure(row.reference.length>=2,"أدخل مرجعاً مصرفياً صالحاً");
+      ensure(!history.some(e=>e.reference===row.reference),"المرجع المصرفي مسجّل من قبل",409);
+      const out=n.plus(b.fee??0);
+      if(b.kind!=="IN") ensure(out.lte(bank.balance),"الرصيد لا يغطي الحركة والرسوم",409);
+      const carrying=q=>money(bank.value).mul(q).div(bank.balance).toDecimalPlaces(2);
+      if(b.kind==="TRANSFER") {
+        const dest=find(b.to);
+        const received=money(b.received);
+        ensure(dest?.currency && dest!==bank && received.gt(0),"راجع حساب الوصول والمبلغ المستلم");
+        const same=dest.currency===bank.currency;
+        ensure(!same || (received.eq(n)&&!b.rate),"المبلغ يجب أن يتطابق عند التحويل بنفس العملة");
+        const principal=carrying(n);
+        const fee=carrying(out).minus(principal);
+        ensure(principal.gt(0) && (money(b.fee).isZero() || fee.gt(0)),"المبلغ أو الرسم أصغر من دقة التقييم");
+        const target=same?principal:valuation(received,dest.currency);
+        const difference=principal.minus(target);
+        lines.push(line(bank.code,out.negated(),carrying(out).negated()),line(dest.code,received,target));
+        if(fee.gt(0)) lines.push(line("5200",fee));
+        if(!difference.isZero()) lines.push(line(difference.gt(0)?"5300":"4200",difference));
+      } else {
+        const contra=find(b.contra);
+        ensure(contra && !contra.currency && !contra.automatic,"الحساب المقابل غير صالح");
+        if(b.journalId) {
+          const j=pending.find(e=>e.id===b.journalId);
+          ensure(j && j.direction===b.kind && j.contra===b.contra && j.currency===bank.currency && n.eq(j.amount),
+            "الحركة غير مطابقة أو سبق ربطها",409);
+          row.journalId=j.id;
+        }
+        ensure(b.kind==="IN"||!b.rate,"يقيّم الصرف بالمتوسط الدفتري");
+        const v=b.kind==="IN"?valuation(n,bank.currency):carrying(n).negated();
+        lines.push(line(bank.code,b.kind==="IN"?n:n.negated(),v),line(b.contra,v.negated()));
+      }
+    }
+    ensure(sum(lines).isZero() && lines.every(l=>!money(l.value).isZero()),"قيد غير متوازن أو أقل من دقة العملة");
+    const created=await tx.treasuryEvent.create({data:row});
+    return {id:created.id,replayed:false};
+  },{timeout:15000});
+}

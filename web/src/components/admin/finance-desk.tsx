@@ -103,6 +103,7 @@ export function FinanceDesk() {
   return <div className="mx-auto max-w-[1560px] space-y-4 px-4 py-5 sm:px-6">
     <div className="nh-desk-panel flex flex-wrap gap-2 bg-card">
       <DeskChoices label="دفاتر المالية" value={section} change={v=>{if(day && (section==="reports" || v==="reports"))refresh("");choose(v);search("");}} options={tabs}/>
+      <Link href="/admin/treasury" className={secondary}>البنوك وشجرة الحسابات</Link>
       <Link href="/admin/payment-review" className={secondary}>مراجعة الدفعات</Link>
       <Link href="/admin/invoices" className={secondary}>الفواتير والتسويات</Link>
     </div>

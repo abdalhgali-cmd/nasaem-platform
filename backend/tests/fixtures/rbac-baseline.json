@@ -71,6 +71,8 @@
   "GET /api/finance/reports": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/finance/journal": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "POST /api/finance/journal": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
+  "GET /api/finance/treasury": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
+  "POST /api/finance/treasury": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/flight-bookings/:id": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/flight-bookings/:id/file/:kind": "PUBLIC",
   "GET /api/flight-bookings/:id/staff-file/:kind": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],

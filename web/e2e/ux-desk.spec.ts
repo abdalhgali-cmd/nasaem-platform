@@ -138,7 +138,7 @@ test("desk: filter staff by role and status, then inspect the manager's team by 
   await expect(page.locator("table tbody tr")).toContainText("مريم");
 });
 
-test("finance ledger: open a draft without posting and browse the six workspaces", async ({ page }) => {
+test("finance ledger: open a draft without posting and browse the finance workspaces", async ({ page }) => {
   await loginAsSeededAdmin(page);
   await page.goto("/admin/ledger");
   await page.getByRole("button", { name: "افتتاح صندوق عملة" }).click();
@@ -150,4 +150,14 @@ test("finance ledger: open a draft without posting and browse the six workspaces
     await page.getByText(section, { exact: true }).first().click();
   }
   await expect(page.getByRole("button", { name: "افتتاح صندوق عملة" })).toBeVisible();
+});
+
+test("treasury: bank ledger and chart are reachable without posting a voucher", async ({page}) => {
+  await loginAsSeededAdmin(page);
+  await page.goto("/admin/treasury");
+  await page.getByRole("button", {name:"شجرة الحسابات",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"ميزان حركات دفتر البنوك بالجنيه السوداني"})).toBeVisible();
+  await expect(page.getByText("1 · الأصول",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"كشف القيود",exact:true}).click();
+  await expect(page.getByLabel("بحث بالمرجع أو رمز الحساب أو البيان")).toBeVisible();
 });
