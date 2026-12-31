@@ -22,7 +22,7 @@ type Item = {
   amount: string | number | null;
   currency: string | null;
   updatedAt: string;
-  pendingPayment?: { id: string; amount: string | number; currency: string | null } | null;
+  pendingPayment?: { ownSubmission?: boolean; count?: number; id: string; amount: string | number; currency: string | null } | null;
   receiptDocumentId?: string | null;
   // No current receipt (transfer only declared): confirming needs a reason.
   needsConfirmReason?: boolean;
@@ -197,6 +197,8 @@ export default function PaymentReviewPage() {
                       <div className="font-black">{item.customerName}</div>
                       <div className="mt-1 text-xs text-muted-foreground">{item.service} · {item.reference}</div>
                       <div className="mt-2 text-sm font-bold">{item.pendingPayment ? formatAmount(item.pendingPayment.amount, item.pendingPayment.currency) : formatAmount(item.amount, item.currency)}</div>
+                      {(item.pendingPayment?.count ?? 0) > 1 && <div className="text-xs">دفعات بانتظار المراجعة لهذا الطلب · {item.pendingPayment?.count}</div>}
+                      {item.pendingPayment?.ownSubmission && <div className="text-xs font-bold text-amber-800">أدخلتَ هذه الدفعة. يلزم مراجع آخر للتأكيد أو الرفض.</div>}
                       {item.transferClaim ? (
                         <div className="mt-1 text-xs font-bold text-amber-800" data-testid="payment-transfer-claim">
                           {item.transferClaim.kind === "SDG_EQUIVALENT"
@@ -210,11 +212,11 @@ export default function PaymentReviewPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" variant="gold" onClick={() => void confirmPayment(item)} disabled={workingId !== null || loading}>
+                    <Button type="button" variant="gold" onClick={() => void confirmPayment(item)} disabled={workingId !== null || loading || item.pendingPayment?.ownSubmission}>
                       <CheckCircle2 className="size-4" />{workingId === item.id ? "جارٍ التأكيد..." : "تأكيد الدفع"}
                     </Button>
                     {item.pendingPayment || item.source === "contact_request" ? (
-                      <Button type="button" variant="outline" className="text-destructive" disabled={loading || workingId !== null} onClick={() => { setRejectingId(rejectingId === item.id ? null : item.id); setRejectReason(""); }}>
+                      <Button type="button" variant="outline" className="text-destructive" disabled={loading || workingId !== null || item.pendingPayment?.ownSubmission} onClick={() => { setRejectingId(rejectingId === item.id ? null : item.id); setRejectReason(""); }}>
                         <XCircle className="size-4" />رفض
                       </Button>
                     ) : null}
@@ -263,7 +265,7 @@ export default function PaymentReviewPage() {
                       placeholder="سبب رفض الدفعة (سيصل للعميل)"
                       className="h-11 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
                     />
-                    <Button type="button" variant="outline" className="text-destructive" onClick={() => void rejectPayment(item)} disabled={workingId !== null || loading}>
+                    <Button type="button" variant="outline" className="text-destructive" onClick={() => void rejectPayment(item)} disabled={workingId !== null || loading || item.pendingPayment?.ownSubmission}>
                       {workingId === item.id ? "جارٍ الرفض..." : "تأكيد الرفض"}
                     </Button>
                   </div>

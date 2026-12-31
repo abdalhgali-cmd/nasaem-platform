@@ -11,7 +11,7 @@ type CardRow = { key: string; label: string; group: string; count: number; href?
 type Person = { id: string; name: string; branch: string; open: number; completed: number };
 type Overview = { cards: CardRow[]; departments: { key: string; name: string; open: number; delayed: number }[]; employees: Person[]; branches: { name: string; open: number; completed: number; employees: number }[]; at: string };
 type Row = { id: string; name: string; service: string; assignedTo: string | null; at: string; detail: string };
-const GROUPS = ["العمل", "المواعيد", "المال", "الإنجاز"];
+const GROUPS = ["تحتاج قراراً", "العمل", "المواعيد", "المال", "الإنجاز"];
 const number = (value: number) => value.toLocaleString("ar-EG-u-nu-latn");
 // A day alone is shown as a day; a recorded clock as written; an instant in Sudan's time.
 function when(at: string) {
@@ -30,14 +30,20 @@ export function ManagerOverview() {
   const [sort, setSort] = React.useState("open");
   const [busy, setBusy] = React.useState(false);
   const requestVersion = React.useRef(0);
+  const loadVersion = React.useRef(0);
   const closeList = React.useCallback(() => {
     requestVersion.current += 1;
     setOpen(null);
   }, []);
   const listHeading = React.useRef<HTMLHeadingElement>(null);
   const load = React.useCallback(() => {
+    const version = ++loadVersion.current;
     closeList(); setBusy(true); setError("");
-    adminRequest<{ data: Overview }>("/manager-overview").then((p) => setData(p.data)).catch((e) => setError(e instanceof Error ? e.message : "تعذر التحميل")).finally(() => setBusy(false));
+    adminRequest<{ data: Overview }>("/manager-overview").then((p) => {
+      if (version === loadVersion.current) setData(p.data);
+    }).catch((e) => {
+      if (version === loadVersion.current) setError(e instanceof Error ? e.message : "تعذر التحميل");
+    }).finally(() => { if (version === loadVersion.current) setBusy(false); });
   }, [closeList]);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read of the page.
   React.useEffect(() => { load(); }, [load]);
@@ -56,7 +62,7 @@ export function ManagerOverview() {
         setError(e instanceof Error ? e.message : "تعذر فتح القائمة");
       });
   }
-  if (!data) return <div className="mx-auto max-w-7xl px-4 py-6">{error ? <Notice tone="error">{error}</Notice> : <Loader2 className="size-5 animate-spin" aria-label="جارٍ التحميل" />}</div>;
+  if (!data) return <div className="mx-auto max-w-7xl px-4 py-6">{error ? <><Notice tone="error">{error}</Notice><button type="button" onClick={load} disabled={busy}>إعادة المحاولة</button></> : <Loader2 className="size-5 animate-spin" aria-label="جارٍ التحميل" />}</div>;
   const team = data.employees.filter(person => deskMatches(staffSearch, [person.name, person.branch]))
     .sort((a, b) => sort === "completed" ? b.completed - a.completed : b.open - a.open);
   const peak = Math.max(1, ...team.map(person => person.open));
@@ -75,8 +81,9 @@ export function ManagerOverview() {
       {GROUPS.filter(group => area === "all" || group === area).map((group) => (
         <section key={group} aria-label={group} className="grid gap-3">
           <h2 className="text-base font-extrabold">{group}</h2>
+          {group === "تحتاج قراراً" && <p className="text-sm text-muted-foreground">قد يظهر الطلب في أكثر من قائمة. افتح الملف للتحقق قبل أي قرار مالي.</p>}
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(175px,1fr))]">{data.cards.filter((card) => card.group === group).map((card) => (
-            <li key={card.key} data-testid={`card-${card.key}`}>{card.href ? <Link href={card.href} className={tile}>{inside(card)}</Link> : <button type="button" aria-expanded={open?.key === card.key} onClick={() => open?.key === card.key ? closeList() : show(card)} className={cx(tile, open?.key === card.key && "border-primary")}>{inside(card)}</button>}</li>
+            <li key={card.key} data-testid={`card-${card.key}`}>{card.href ? <Link href={card.href} className={tile}>{inside(card)}</Link> : <button type="button" aria-expanded={open?.key === card.key} onClick={() => open?.key === card.key ? closeList() : show(card)} className={cx(tile, group === "تحتاج قراراً" && card.count > 0 && "border-amber-500 bg-amber-50/40", open?.key === card.key && "border-primary")}>{inside(card)}</button>}</li>
           ))}</ul>
           {open && data.cards.some((card) => card.group === group && card.key === open.key) ? (
             <div className="rounded-[14px] border border-primary/40 bg-card p-4" data-testid="manager-list">

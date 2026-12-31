@@ -257,6 +257,9 @@ export async function confirmPayment(id, reviewedByUserId, organizationId) {
     if (payment.reviewStatus !== "PENDING") {
       throw httpError(409, "NOT_PENDING", "يمكن تأكيد دفعة بانتظار المراجعة فقط.");
     }
+    if (!reviewedByUserId || reviewedByUserId === payment.createdByUserId) {
+      throw httpError(403, "SELF_REVIEW_FORBIDDEN", "مراجعة الدفعة تتطلب مستخدماً آخر مخوّلاً.");
+    }
     if (payment.currency !== order.currency) {
       throw httpError(409, "CURRENCY_MISMATCH", `عملة الدفعة (${payment.currency}) تختلف عن عملة الطلب (${order.currency}). ارفضها واطلب دفعة بعملة الطلب.`);
     }
@@ -284,6 +287,9 @@ export async function rejectPayment(id, reviewedByUserId, reason, organizationId
     const payment = await tx.payment.findUnique({ where: { id } });
     if (payment.reviewStatus !== "PENDING") {
       throw httpError(409, "NOT_PENDING", "يمكن رفض دفعة بانتظار المراجعة فقط.");
+    }
+    if (!reviewedByUserId || reviewedByUserId === payment.createdByUserId) {
+      throw httpError(403, "SELF_REVIEW_FORBIDDEN", "مراجعة الدفعة تتطلب مستخدماً آخر مخوّلاً.");
     }
 
     await tx.payment.update({

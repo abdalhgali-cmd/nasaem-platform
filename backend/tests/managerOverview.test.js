@@ -46,3 +46,21 @@ test("managers only; another organization's requests are not counted", async () 
   assert.equal((await staff.get("/api/manager-overview")).status, 403);
   assert.deepEqual(await LISTS.today.rows("org_other", periods()), []);
 });
+
+test("exception lists distinguish unassigned, overdue, unpaid execution and cancelled cases", async () => {
+  const overdue = await made({ paymentStatus:"CONFIRMED", dueAt: new Date(Date.now()-60000) });
+  const execution = await made({ paymentStatus:"UNDER_REVIEW", executionStartedAt:new Date() });
+  const closed = await made({ status:"CLOSED", outcome:"CANCELLED", closedAt:new Date(), paymentStatus:"CONFIRMED" });
+  const free = await made({ paymentStatus:"NOT_REQUIRED", executionStartedAt:new Date() });
+  const seen = async (key, request) => (await mine(key)).some(r => r.id === request.id);
+  assert.ok(await seen("paidUnassigned", overdue));
+  assert.ok(await seen("urgentUnassigned", overdue));
+  assert.ok(await seen("unpaidExecution", execution));
+  assert.ok(await seen("cancelledPaid", closed));
+  assert.ok(!await seen("paidUnassigned", closed));
+  assert.ok(!await seen("unpaidExecution", free));
+  for (const list of Object.values(LISTS).filter(l=>l.group==="تحتاج قراراً")) {
+    assert.deepEqual(await list.rows(null,periods()),[]);
+    assert.ok(!(await list.rows("org_other",periods())).some(r=>r.id===overdue.id));
+  }
+});

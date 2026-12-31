@@ -38,7 +38,38 @@ async function departures(organizationId, { today, next7 }) {
 
 const board = (bucket) => ({ href: `/admin/workboard?bucket=${bucket}` });
 const requests = (organizationId, where, at, orderBy = { createdAt: "desc" }) => prisma.contactRequest.findMany({ where: { organizationId, ...where }, select: { ...name, createdAt: true, closedAt: true }, orderBy }).then((rows) => rows.map((r) => row(r, r[at].toISOString())));
+// Every exception links back to a real case; an alert never approves, cancels or posts money.
+const attention = (label, where, detail, field = "updatedAt") => ({
+  label, group: "تحتاج قراراً",
+  rows: async (organizationId, period) => {
+    if (!organizationId) return [];
+    const records = await prisma.contactRequest.findMany({
+      where: { ...where(period), organizationId },
+      select: { ...name, [field]: true },
+      orderBy: [{ [field]: "asc" }, { id: "asc" }],
+    });
+    return records.map(record => row(record, record[field].toISOString(), detail));
+  },
+});
 export const LISTS = {
+  handover: attention("طلبات موظفين غير نشطين", () => ({
+    status: { not: "CLOSED" }, assignedUser: { is: { status: { not: "ACTIVE" } } },
+  }), "أعد التعيين حتى لا يتوقف الطلب"),
+  unpaidExecution: attention("بدأ التنفيذ قبل تأكيد السداد", () => ({
+    status: { not: "CLOSED" }, executionStartedAt: { not: null }, paymentStatus: { in: ["AWAITING_TRANSFER", "UNDER_REVIEW"] },
+  }), "راجع اتفاق الآجل أو تحقّق من التحصيل", "executionStartedAt"),
+  paidUnassigned: attention("مدفوعة بلا موظف", () => ({
+    status: { not: "CLOSED" }, assignedUserId: null, paymentStatus: "CONFIRMED",
+  }), "عيّن مسؤولاً للتنفيذ"),
+  openDifferences: attention("فروقات مالية مفتوحة", () => ({
+    reconciliations: { some: { status: "OPEN" } },
+  }), "راجع المبلغ المستلم مع الفاتورة والتسوية"),
+  cancelledPaid: attention("إلغاء أو رفض بعد الدفع بلا استرداد مسجّل", () => ({
+    outcome: { in: ["CANCELLED", "REJECTED"] }, paymentStatus: "CONFIRMED", refunds: { none: {} },
+  }), "راجع شروط الإلغاء وأي رد مسجّل في مصدر آخر قبل الصرف"),
+  urgentUnassigned: attention("موعد مستحق بلا مسؤول", ({ now }) => ({
+    status: { not: "CLOSED" }, assignedUserId: null, dueAt: { lte: now },
+  }), "انتهت المهلة دون تكليف موظف", "dueAt"),
   today: { label: "طلبات اليوم", group: "العمل", rows: (org, { day }) => requests(org, { createdAt: { gte: day.start, lt: day.end } }, "createdAt") },
   departures: { label: "المغادرون خلال ٧ أيام", group: "المواعيد", rows: departures },
   appointments: { label: "مواعيد البصمة خلال ٧ أيام", group: "المواعيد", rows: async (organizationId, { next7 }) => (await prisma.biometricAppointment.findMany({ where: { status: "CONFIRMED", scheduledAt: { gte: next7.start, lt: next7.end }, contactRequest: { organizationId } }, include: { contactRequest: { select: name } }, orderBy: { scheduledAt: "asc" } })).map((a) => row(a.contactRequest, a.scheduledAt.toISOString(), `${a.centerName}${a.travelerIds.length ? ` · ${a.travelerIds.length} أشخاص` : ""}`)) },
