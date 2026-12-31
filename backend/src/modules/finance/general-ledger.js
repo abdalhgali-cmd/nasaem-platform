@@ -78,6 +78,14 @@ export function buildLedger({transactions,active},treasury) {
       post(currency(bank),money(bank.amount).abs(),positive?bank.code:other,positive?other:bank.code);
     }
   }
+  for(const adjustment of treasury.adjustments||[]) {
+    const v=adjustment.payload;
+    pair(adjustment.id,adjustment.day,v.memo,v.currency,v.amount,v.debit,v.credit);
+  }
+  return summarize(lines,labels,notices);
+}
+
+export function summarize(lines,labels,notices=[]) {
   const balances=new Map();
   for(const l of lines) {
     if(!balances.has(l.currency))balances.set(l.currency,new Map());
@@ -107,6 +115,7 @@ export function generalLedger(user) {
   return prisma.$transaction(async tx=>{
     const sources=await snapshot(tx,user.organizationId);
     const treasury=await book(tx,user.organizationId,sources,user);
+    treasury.adjustments=await tx.financeControl.findMany({where:{organizationId:user.organizationId,kind:"ADJUST"}});
     const employees=await tx.user.findMany({where:{organizationId:user.organizationId},
       select:{id:true,employeeNo:true,fullName:true,status:true},orderBy:{fullName:"asc"}});
     return {...buildLedger(sources,treasury),employees,today:businessDay(),payroll:payroll(sources.active),

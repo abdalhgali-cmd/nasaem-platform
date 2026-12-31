@@ -121,7 +121,7 @@ export function statement(sales, entries) {
       if (line.amount != null && !manual) {
         cost = cost.plus(line.amount);
         if (line.account) post("supplier",line.account,line.party,s.currency,line.amount,false,
-          {id:line.id,day:null,memo:s.label+" · "+line.label,transactionKey:s.key});
+          {id:line.id,day:s.createdDay||null,memo:s.label+" · "+line.label,transactionKey:s.key});
       }
       if (!manual && line.amount == null) missing++;
       return {...line, recorded: Boolean(manual || line.amount != null)};

@@ -1,3 +1,4 @@
+import { checkPeriod } from "./period.js";
 import { snapshot } from "./journal.js";
 import { staffOnly, payrollKinds } from "./payroll.js";
 import { createHash } from "node:crypto";
@@ -102,6 +103,7 @@ export async function postTreasury(user,body) {
     const find=code=>chart.find(a=>a.code===code);
     const lines=[];
     const row={organizationId,actorId,clientKey:b.clientKey,fingerprint,kind:b.kind,day:businessDay(),memo:b.memo,lines};
+    await checkPeriod(tx,organizationId,row.day);
     const n=money(b.amount);
     function valuation(value,currency) {
       if(currency==="SDG") {

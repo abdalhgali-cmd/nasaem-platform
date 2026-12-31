@@ -1,3 +1,5 @@
+import { centerView, control } from "./finance-center.js";
+import { workbook } from "./finance-export.js";
 import { generalLedger } from "./general-ledger.js";
 import { treasuryView, postTreasury } from "./treasury.js";
 import { journalView, postEntry } from "./journal.js";
@@ -11,6 +13,18 @@ import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrec
 const router = Router();
 
 router.use(requireAuth);
+router.get("/center", requireRole("SUPER_ADMIN","ADMIN","ACCOUNTANT"), async(req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  const data=await centerView(req.user,req.query.period);
+  if(req.query.format==="xlsx"){
+    if(data.report.revision!==req.query.revision) return res.status(409).json({success:false,message:"حدّث التقرير أولاً"});
+    return res.attachment("Nasaem-"+data.report.period+".xlsx").send(await workbook(data.report));
+  }
+  res.json({success:true,data});
+});
+router.post("/center", requireRole("SUPER_ADMIN","ADMIN","ACCOUNTANT"), async(req,res)=>{
+  res.status(201).json({success:true,data:await control(req.user,req.body)});
+});
 router.get("/general-ledger", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req,res)=>{
   res.set("Cache-Control","private, no-store");
   res.json({success:true,data:await generalLedger(req.user)});

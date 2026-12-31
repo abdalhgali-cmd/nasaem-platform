@@ -1,3 +1,4 @@
+import { checkPeriod, commissions } from "./period.js";
 import { payroll, payrollKinds, staffOnly, validatePayroll } from "./payroll.js";
 import { reports } from "./journal-reports.js";
 import { createHash } from "node:crypto";
@@ -39,7 +40,7 @@ export async function snapshot(tx, organizationId) {
     {invoice:{status:"APPROVED"}},{paymentReceipt:{organizationId}},{selectedOfferId:{not:null}}]},
     select:{id:true,name:true,service:true,assignedUser,paymentConfirmedAt:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
       selectedOffer:{select:{...price,contactRequestId:true}},refunds:{where:{organizationId},select:{...price,id:true,createdAt:true}},
-      paymentReceipt:{select:{...price,id:true,paidAt:true,organizationId:true,orderReference:true,receiptNo:true,settlementAmount:true,settlementCurrency:true}}}});
+      paymentReceipt:{select:{...price,id:true,paidAt:true,organizationId:true,serviceName:true,orderReference:true,receiptNo:true,settlementAmount:true,settlementCurrency:true}}}});
   for (const item of [...orders,...requests]) {
     const user=item.assignedUser;
     const staff=user?.organizationId===organizationId ? user : null;
@@ -111,6 +112,7 @@ export async function postEntry(user, body) {
     }
     const {active,transactions,accounts} = await snapshot(tx,organizationId);
     const {kind,day,currency,channel} = b;
+    await checkPeriod(tx,organizationId,day);
     const amount = money(b.amount);
     const today = businessDay();
     const box = register(active,day,currency);
@@ -130,6 +132,14 @@ export async function postEntry(user, body) {
     if (payrollKinds.includes(kind)) {
       check(manager,"اعتماد الرواتب للمدير فقط",403);
       await validatePayroll(tx,organizationId,active,b,row,check);
+      if(kind==="BONUS" && b.transactionKey) {
+        const rules=await tx.financeControl.findMany({where:{organizationId,kind:"RULE"},orderBy:{day:"desc"}});
+        const offer=commissions(transactions,active,rules).find(c=>c.key===b.transactionKey && !c.approved);
+        check(offer && offer.staff===b.component && offer.currency===currency && amount.eq(offer.amount) &&
+          money(offer.percent).eq(b.rate||0),"تغيّرت العمولة أو سبق اعتمادها",409);
+        row.transactionKey=b.transactionKey;
+        row.rate=offer.percent;
+      }
     }
     if (kind==="OPEN") {
       const last = active.filter(e=>e.currency===currency && ["OPEN","CLOSE"].includes(e.kind))

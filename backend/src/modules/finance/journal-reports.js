@@ -38,7 +38,7 @@ export function reports(transactions, accounts, active, month) {
     }
   }
   for (const entry of active) {
-    if (["EXPENSE","SALARY","BONUS"].includes(entry.kind) && !entry.transactionKey && entry.day.startsWith(month+"-")) {
+    if (["EXPENSE","SALARY","BONUS"].includes(entry.kind) && (entry.kind!=="EXPENSE"||!entry.transactionKey) && entry.day.startsWith(month+"-")) {
       const row = group(entry.currency,"all");
       add(row,"overhead",entry.amount);
       add(row,"result",money(entry.amount).negated());

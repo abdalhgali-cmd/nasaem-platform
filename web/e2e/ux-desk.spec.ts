@@ -171,3 +171,13 @@ test("general ledger: manager can inspect statements, postings and payroll witho
   await page.getByRole("button",{name:"الرواتب والسلف",exact:true}).click();
   await expect(page.getByRole("button",{name:"إضافة حركة موظف"})).toBeDisabled();
 });
+
+test("finance center: report, export and close controls are reachable without approving anything",async ({page})=>{
+  await loginAsSeededAdmin(page);
+  await page.goto("/admin/finance-center");
+  await expect(page.getByRole("link",{name:"تنزيل Excel"})).toHaveAttribute("href",/format=xlsx/);
+  await page.getByRole("button",{name:"الإقفال والأرشيف",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"أرشيف التقارير المقفلة"})).toBeVisible();
+  await page.getByRole("button",{name:"العمولات",exact:true}).click();
+  await expect(page.getByText(/نسبة من صافي المعاملة/)).toBeVisible();
+});

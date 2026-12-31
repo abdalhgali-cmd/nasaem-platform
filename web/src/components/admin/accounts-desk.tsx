@@ -51,6 +51,7 @@ export function AccountsDesk(){
     <div className="nh-desk-panel flex flex-wrap items-center gap-2 bg-card">
       <DeskChoices label="الحسابات" value={tab} change={choose} options={[
         {key:"balance",label:"الميزانية"},{key:"lines",label:"القيود التلقائية"},{key:"staff",label:"الرواتب والسلف"}]}/>
+      <Link className={secondary} href="/admin/finance-center">مركز الإدارة المالية</Link>
       <Link className={secondary} href="/admin/ledger">الدفتر المالي</Link>
       <Link className={secondary} href="/admin/treasury">مطابقة البنك</Link>
       <button className={secondary} onClick={refresh}>تحديث</button>

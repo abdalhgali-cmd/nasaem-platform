@@ -17,6 +17,7 @@ async function fixture(t) {
   const actor=await prisma.user.create({data:{fullName:"TEST manager",employeeNo:slug,passwordHash:"disabled",status:"INACTIVE",
     role:"ADMIN",email:slug+"@example.invalid",organizationId},select:{organizationId:true,id:true,role:true}});
   t.after(async()=>{
+    await prisma.financeControl.deleteMany({where:{organizationId}});
     await prisma.treasuryEvent.deleteMany({where:{organizationId}});
     await prisma.financeEntry.deleteMany({where:{organizationId}});
     await prisma.contactRequest.deleteMany({where:{organizationId}});
@@ -274,4 +275,84 @@ test("payroll: access, tenant, unique salary month, cash, advance offset and pay
   assert.equal(view.statements[0].result,"-120.00");
   assert.equal(view.statements[0].assets,"80.00");
   assert.equal((await journalView(user)).registers[0].expected,"70.00");
+});
+
+import { centerView, control } from "../src/modules/finance/finance-center.js";
+import { workbook } from "../src/modules/finance/finance-export.js";
+test("stale daily close refused; actual close freezes balances and locks financial writes",async t=>{
+  const u=await fixture(t);
+  await postEntry(u,row("OPEN","100"));
+  const view=()=>centerView(u,day);
+  assert.ok((await view()).blocked.length);
+  await postEntry(u,row("CLOSE","98","BOOK",{component:"100.00"}));
+  const close={kind:"CLOSE",period:day,revision:(await view()).report.revision,memo:"TEST"};
+  await control(u,{kind:"ADJUST",debit:"5100",credit:"3200",amount:"30",reference:"TEST",memo:"=A1",currency:"SAR"});
+  await assert.rejects(control(u,close),{statusCode:409});
+  close.revision=(await view()).report.revision;
+  await assert.rejects(control({...u,role:"ACCOUNTANT"},close),{statusCode:403});
+  await control(u,close);
+  await assert.rejects(postEntry(u,row("EXPENSE","10","BANK",{category:"test"})),{statusCode:409});
+  await assert.rejects(postTreasury(u,bank("1100","SAR","0")),{statusCode:409});
+  const report=(await view()).report;
+  assert.equal(report.totals[0].net,"-32.00");
+  const XLSX=await import("xlsx");
+  const wb=XLSX.read(await workbook(report),{type:"buffer"});
+  assert.equal(wb.SheetNames.length,5);
+  assert.equal(wb.Sheets["النتيجة"].E2.v,-32);
+  assert.ok(Object.values(wb.Sheets["القيود"]).some(c=>c.v==="=A1"&&c.t==="s"&&!c.f));
+});
+
+test("commission on positive transaction margin needs manager approval once; bank check does not edit bank",async t=>{
+  const u=await fixture(t);
+  await prisma.user.update({where:{id:u.id},data:{status:"ACTIVE"}});
+  const {organizationId}=u;
+  const r=await prisma.contactRequest.create({data:{organizationId,name:"TEST",phone:"0900000000",assignedUserId:u.id,message:"TEST",paymentStatus:"CONFIRMED",
+    paymentReceipt:{create:{organizationId,amount:700,currency:"SAR",customerName:"TEST",serviceName:"Umrah",receiptNo:randomUUID(),paidAt:new Date()}}}});
+  const transactionKey="request:"+r.id;
+  await postEntry(u,row("COST","500","BOOK",{transactionKey,...party,category:"FINAL"}));
+  await control(u,{kind:"RULE",staff:u.id,service:"Umrah",percent:"5"});
+  const view=()=>centerView(u);
+  assert.equal((await view()).offers[0].amount,"10.00");
+  const pay=row("BONUS","10","BOOK",{component:u.id,transactionKey,rate:"5"});
+  await assert.rejects(postEntry(u,{...pay,amount:"11"}),{statusCode:409});
+  await postEntry(u,pay);
+  await assert.rejects(postEntry(u,{...pay,clientKey:randomUUID()}),{statusCode:409});
+  assert.equal((await journalView(u)).report.groups.find(g=>g.dimension==="all").result,"190.00");
+  await postTreasury(u,bank("1100","SDG","100"));
+  await control(u,{kind:"CHECK",bank:"1100",expected:"100",amount:"99",reference:"TEST"});
+  const a=(await view()).checks[0];
+  assert.equal(a.difference,"-1.00");
+  assert.equal(a.balance,"100.00");
+});
+
+import {aging} from "../src/modules/finance/period.js";
+test("FIFO aging excludes later movements and allocates the oldest balance first",()=>{
+  const [r]=aging([{type:"customer",account:"A",currency:"SDG",party:"TEST",movements:[
+    {day:"2026-01-01",amount:"100"},{day:"2026-02-01",amount:"70"},{day:"2026-03-31",amount:"30"},
+    {day:"2026-03-31",amount:"110",paid:true},{day:"2026-04-01",amount:"90",paid:true}
+  ]}],"2026-03-31");
+  assert.equal(r.balance,"90.00");
+  assert.equal(r.old,"0.00");
+  assert.equal(r.middle,"60.00");
+  assert.equal(r.recent,"30.00");
+});
+
+test("closed month preserves approved report and flags a later upstream receipt",async t=>{
+  const u=await fixture(t);
+  const {organizationId}=u;
+  const first=async amount=>prisma.contactRequest.create({data:{organizationId,name:"TEST",phone:"0900000001",message:"TEST",
+    paymentStatus:"CONFIRMED",paymentReceipt:{create:{organizationId,amount,currency:"SDG",customerName:"TEST",
+      serviceName:"Umrah",receiptNo:randomUUID(),paidAt:new Date("2020-02-29T12:00:00Z")}}}});
+  const period="2020-02";
+  await first(300);
+  const view=()=>centerView(u,period);
+  const {report}=await view();
+  assert.equal(report.end,"2020-02-29");
+  await control(u,{kind:"CLOSE",period,revision:report.revision,memo:"TEST archived"});
+  assert.equal((await view()).changed,false);
+  await first(200);
+  const result=await view();
+  assert.equal(result.changed,true);
+  assert.equal(result.report.totals[0].income,"300.00");
+  assert.equal(result.archived.length,1);
 });

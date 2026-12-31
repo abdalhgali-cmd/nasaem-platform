@@ -102,6 +102,7 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     toolItem("new-order", FilePlus2),
   ] },
   { id: "finance", label: "المال والتقارير", items: [
+    { href: "/admin/finance-center", label: "مركز الإدارة المالية", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/ledger", label: "الدفتر المالي", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/treasury", label: "البنوك وشجرة الحسابات", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/accounts", label: "الأستاذ العام والرواتب", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
@@ -229,7 +230,7 @@ export function AdminShell({ children, title, description }: { children: React.R
 
   const visibleGroups = navigationGroups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.roles || !user || item.roles.includes(user.role) || (user.role === "EMPLOYEE" && user.financeAccess && item.href !== "/admin/accounts" && item.roles.includes("ACCOUNTANT"))),
+    items: group.items.filter((item) => !item.roles || !user || item.roles.includes(user.role) || (user.role === "EMPLOYEE" && user.financeAccess && item.href !== "/admin/accounts" && item.href !== "/admin/finance-center" && item.roles.includes("ACCOUNTANT"))),
   })).filter((group) => group.items.length > 0);
 
   // The most specific matching item is the active one (/admin/umrah/groups

@@ -133,6 +133,7 @@ enum RequirementConditionOperator {
 model Organization {
   financeEntries FinanceEntry[]
   treasuryEvents TreasuryEvent[]
+  financeControls FinanceControl[]
   id        String   @id @default(cuid())
   slug      String   @unique
   name      String
@@ -401,6 +402,7 @@ model ProviderSubmissionDocument {
 model User {
   financeEntries FinanceEntry[]
   treasuryEvents TreasuryEvent[]
+  financeControls FinanceControl[]
   id             String     @id @default(cuid())
   employeeNo     String     @unique
   fullName       String
@@ -3029,4 +3031,23 @@ model TreasuryEvent {
   @@unique([organizationId, reverses])
   @@index([organizationId, day])
   @@index([organizationId, journalId])
+}
+
+// Append-only management approvals. Period reports are immutable snapshots,
+// independent of subsequent changes in upstream service documents.
+model FinanceControl {
+  id             String @id @default(cuid())
+  organizationId String
+  actorId        String
+  kind           String
+  day            String
+  scope          String
+  payload        Json
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, kind, scope])
+  @@index([organizationId, day])
 }
