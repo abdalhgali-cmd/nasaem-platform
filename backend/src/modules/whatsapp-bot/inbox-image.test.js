@@ -33,3 +33,9 @@ test("repeat deliveries cannot claim an already linked image", () => {
   assert.equal(canLink({ simulated: true }), false);
   assert.equal(canLink({ sentAt: "now" }), true);
 });
+
+test("accounting and content roles cannot read passport photos even when assigned", () => {
+  for (const role of ["ACCOUNTANT", "CONTENT_MANAGER", "CUSTOMER", "UNKNOWN"]) {
+    assert.equal(requestScope({ ...user, role },conversation), null);
+  }
+});
