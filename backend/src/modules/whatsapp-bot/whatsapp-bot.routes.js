@@ -1,4 +1,5 @@
 import { unlink } from "node:fs/promises";
+import { submitExternal } from "../finance/external-intake.js";
 import { canLink, requestScope } from "./inbox-image.js";
 import { downloadMedia } from "./transport.js";
 import { requireFeatureEnabled } from "../feature-flags/feature-flags.middleware.js";
@@ -207,7 +208,7 @@ router.get("/admin/conversations/:id", requireRole(...STAFF), async (req, res, n
         assignedTo: names.get(conversation.assignedUserId) || null,
         windowOpen: Boolean(conversation.lastInboundAt && Date.now() - conversation.lastInboundAt.getTime() < 24 * 3600 * 1000),
         messages: conversation.messages.slice().reverse().map((m) => ({
-          linked: Boolean(m.meta?.linkedDocument), id: m.id, direction: m.direction, author: m.author, kind: m.kind, body: m.body, transcript: m.transcript, status: m.status,
+          intake: Boolean(m.meta?.linkedIntake), linked: Boolean(m.meta?.linkedDocument), id: m.id, direction: m.direction, author: m.author, kind: m.kind, body: m.body, transcript: m.transcript, status: m.status,
           intent: m.intent, error: m.error, createdAt: m.createdAt, sentAt: m.sentAt, staffName: names.get(m.staffUserId) || null,
           quote: m.meta?.quote ? (showCost ? m.meta.quote : { kind: m.meta.quote.kind, sale: m.meta.quote.sale, reason: m.meta.quote.reason }) : null,
           parser: m.meta?.parser || null, simulated: Boolean(m.meta?.simulated), deliveryStatus: m.meta?.deliveryStatus || null,
@@ -224,7 +225,8 @@ async function inboxImage(req, res, next) {
     where: { id: req.params.messageId, conversationId: req.params.id, author: "CUSTOMER", direction: "INBOUND", kind: "IMAGE" },
     include: { conversation: true }
   });
-  const scope = requestScope(req.user, row?.conversation);
+  if (!row) return res.status(404).json({success:false,message:"الصورة غير متاحة"});
+  const scope = requestScope(req.user, row.conversation);
   if (!scope || !row?.mediaId || row.meta?.simulated) return res.status(403).json({ success: false, message: "المعاينة للمدير أو الموظف المكلّف بالمحادثة فقط." });
   if (!canLink(row.meta)) return res.status(409).json({ success: false, message: "تم ربط الصورة مسبقاً." });
   if (req.user.role === "EMPLOYEE" && !await prisma.contactRequest.findFirst({where: scope, select: {id:true}})) {
@@ -247,6 +249,8 @@ router.get(imagePath, requireRole(...STAFF), requireFeatureEnabled("DOCUMENTS"),
   await logActivity({ userId: req.user.id, action: "WHATSAPP_IMAGE_VIEW", entity: "WaMessage", entityId: row.id, req });
   res.json({ success: true, data: { requests, mime, image: bytes.toString("base64") } });
 });
+
+router.post(imagePath + "/collection", requireRole(...STAFF), requireFeatureEnabled("DOCUMENTS"), inboxImage, submitExternal);
 
 router.post(imagePath + "/passport", requireRole(...STAFF), requireFeatureEnabled("DOCUMENTS"), inboxImage, async (req, res, next) => {
   const { row, mime, bytes } = res.locals.inbox;

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { adminRequest } from "@/lib/admin-api";
 import { API_URL } from "@/lib/api-url";
 import { useAdminUser } from "./admin-shell";
+import { ExternalIntake } from "./external-intake";
 import { DeskChoices } from "./desk-controls";
 import { btn, cx, Notice } from "./operations/ops-ui";
 
@@ -86,12 +87,13 @@ export function FinanceCenter(){
   return <div className="mx-auto max-w-[1480px] space-y-4 px-4 py-5 sm:px-6">
     <div className="nh-desk-panel flex flex-wrap items-center gap-2 bg-card">
       <DeskChoices label="مركز الإدارة المالية" value={tab} change={choose} options={[
-        {key:"result",label:"النتائج"},{key:"alerts",label:"تنبيهات حالية",count:data?.alerts.length},
+        {key:"result",label:"النتائج"},{key:"external",label:"التحصيل الخارجي"},{key:"alerts",label:"تنبيهات حالية",count:data?.alerts.length},
         {key:"banks",label:"مقارنة الكشف"},{key:"commissions",label:"العمولات"},{key:"manual",label:"قيود التسوية"},{key:"close",label:"الإقفال والأرشيف"}]}/>
       <button className={alt} disabled={busy} onClick={()=>refresh()}>تحديث</button>
       <Link className={alt} href="/admin/oversight">الرقابة والتخطيط</Link>
       <Link className={alt} href="/admin/accounts">الأستاذ العام</Link>
     </div>
+    {tab==="external" && <ExternalIntake key={version}/>}
     {error && <Notice tone="error">{error}</Notice>}
     {notice && <p role="status">{notice}</p>}
     {!data&&!error && <p>جارٍ إعداد التقارير…</p>}

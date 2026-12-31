@@ -6,6 +6,7 @@ import { uniqueSuffix } from "./helpers/api.js";
 import { createOrganization, createStaffUser, staffClient } from "./helpers/staff.js";
 
 let organization;
+let submitter;
 let accountant;
 let colleague;
 let employee;
@@ -13,6 +14,7 @@ let otherAccountant;
 
 before(async () => {
   organization = await createOrganization("be01-payment");
+  submitter = await createStaffUser({ role: "ACCOUNTANT", organizationId: organization.id });
   accountant = await createStaffUser({ role: "ACCOUNTANT", organizationId: organization.id });
   colleague = await createStaffUser({ role: "ACCOUNTANT", organizationId: organization.id });
   employee = await createStaffUser({ role: "EMPLOYEE", organizationId: organization.id });
@@ -31,7 +33,7 @@ async function newOrder() {
 }
 
 async function pendingPayment(orderId, amount = 100) {
-  const response = await staffClient(accountant).post("/api/payments").send({
+  const response = await staffClient(submitter).post("/api/payments").send({
     orderId, amount, currency: "USD", paymentMethod: "bank_transfer", pendingReview: true,
     idempotencyKey: `be01-payment-${uniqueSuffix()}`,
   });

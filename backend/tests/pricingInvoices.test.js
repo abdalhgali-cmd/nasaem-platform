@@ -314,7 +314,7 @@ describe("official invoice", () => {
     assert.equal((await agent.get(`/api/customer/orders/${order.id}/invoice`)).status, 404);
     const paid = await accountant.post("/api/payments").send({ orderId: order.id, amount: 125, paymentMethod: "BANK_TRANSFER", pendingReview: true });
     assert.equal(await prisma.paymentReceipt.count({ where: { paymentId: paid.body.data.id } }), 0, "nothing before approval");
-    assert.equal((await accountant.post(`/api/payments/${paid.body.data.id}/confirm`)).status, 200);
+    assert.equal((await admin.post(`/api/payments/${paid.body.data.id}/confirm`)).status, 200);
     const invoice = await prisma.paymentReceipt.findUnique({ where: { paymentId: paid.body.data.id } });
     assert.deepEqual([invoice.orderReference, String(invoice.amount), invoice.lines[0].total], [order.orderNumber, "125", "125"]);
     assert.equal((await agent.get(`/api/customer/orders/${order.id}/invoice`)).headers["content-type"], "application/pdf");

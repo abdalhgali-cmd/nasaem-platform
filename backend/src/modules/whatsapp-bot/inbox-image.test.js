@@ -29,6 +29,7 @@ test("reviewer sees only matching open assigned cases, managers remain tenant an
 });
 
 test("repeat deliveries cannot claim an already linked image", () => {
+  assert.equal(canLink({ linkedIntake: "cash" }), false);
   assert.equal(canLink({ linkedDocument: "wa_existing" }), false);
   assert.equal(canLink({ simulated: true }), false);
   assert.equal(canLink({ sentAt: "now" }), true);

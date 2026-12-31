@@ -20,5 +20,5 @@ export function requestScope(user, conversation) {
 }
 
 export function canLink(meta) {
-  return Boolean(meta && !meta.simulated && !meta.linkedDocument);
+  return Boolean(meta && !meta.simulated && !meta.linkedDocument && !meta.linkedIntake);
 }

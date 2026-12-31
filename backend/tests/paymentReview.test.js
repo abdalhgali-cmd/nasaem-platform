@@ -1,14 +1,17 @@
 import "./env.js";
+import { createStaffUser, staffClient } from "./helpers/staff.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 
 describe("payment review workflow", () => {
+  let reviewer;
   let agent;
   let customerId;
   let serviceId;
 
   before(async () => {
+    reviewer = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
     agent = await loginAsSuperAdmin();
 
     const customerRes = await agent.post("/api/customers").send({
@@ -52,7 +55,7 @@ describe("payment review workflow", () => {
     // only a confirmed payment can move the balance.
     assert.equal(paymentRes.body.data.order.paymentStatus, "UNPAID");
 
-    const confirmRes = await agent.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
+    const confirmRes = await reviewer.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
     assert.equal(confirmRes.status, 200);
     assert.equal(confirmRes.body.data.reviewStatus, "CONFIRMED");
     assert.equal(confirmRes.body.data.status, "PAID");
@@ -72,7 +75,7 @@ describe("payment review workflow", () => {
       pendingReview: true,
     });
 
-    const rejectRes = await agent
+    const rejectRes = await reviewer
       .post(`/api/payments/${paymentRes.body.data.id}/reject`)
       .send({ reason: "Receipt does not match the bank account on file" });
 
@@ -94,7 +97,7 @@ describe("payment review workflow", () => {
       pendingReview: true,
     });
 
-    const res = await agent.post(`/api/payments/${paymentRes.body.data.id}/reject`).send({});
+    const res = await reviewer.post(`/api/payments/${paymentRes.body.data.id}/reject`).send({});
     assert.equal(res.status, 400);
   });
 
@@ -107,13 +110,13 @@ describe("payment review workflow", () => {
       pendingReview: true,
     });
 
-    const confirmRes = await agent.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
+    const confirmRes = await reviewer.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
     assert.equal(confirmRes.status, 200);
 
-    const secondConfirm = await agent.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
+    const secondConfirm = await reviewer.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
     assert.equal(secondConfirm.status, 409);
 
-    const rejectAfterConfirm = await agent
+    const rejectAfterConfirm = await reviewer
       .post(`/api/payments/${paymentRes.body.data.id}/reject`)
       .send({ reason: "changed my mind" });
     assert.equal(rejectAfterConfirm.status, 409);
@@ -130,7 +133,7 @@ describe("payment review workflow", () => {
     assert.equal(paymentRes.body.data.reviewStatus, null);
     assert.equal(paymentRes.body.data.status, "PAID");
 
-    const confirmRes = await agent.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
+    const confirmRes = await reviewer.post(`/api/payments/${paymentRes.body.data.id}/confirm`);
     assert.equal(confirmRes.status, 409);
   });
 

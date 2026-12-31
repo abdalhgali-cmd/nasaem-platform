@@ -4,6 +4,9 @@ import { workbook } from "./finance-export.js";
 import { generalLedger } from "./general-ledger.js";
 import { treasuryView, postTreasury } from "./treasury.js";
 import { journalView, postEntry } from "./journal.js";
+import { externalProof, externalQueue, reviewExternal, submitExternal } from "./external-intake.js";
+import { uploadPassportImage } from "../../middleware/upload.middleware.js";
+import { requireFeatureEnabled } from "../feature-flags/feature-flags.middleware.js";
 import { Router } from "express";
 
 import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
@@ -14,6 +17,11 @@ import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrec
 const router = Router();
 
 router.use(requireAuth);
+const financeRoles = ["SUPER_ADMIN","ADMIN","ACCOUNTANT"];
+router.get("/external", requireRole(...financeRoles), externalQueue);
+router.post("/external", requireRole(...financeRoles,"EMPLOYEE"), requireFeatureEnabled("DOCUMENTS"), uploadPassportImage, submitExternal);
+router.get("/external/:id/proof", requireRole(...financeRoles), requireFeatureEnabled("DOCUMENTS"), externalProof);
+router.post("/external/:id/review", requireRole(...financeRoles), reviewExternal);
 router.get("/oversight", requireRole("SUPER_ADMIN","ADMIN","ACCOUNTANT"),async(req,res)=>{
   res.set("Cache-Control","private, no-store");
   res.json({success:true,data:await oversight(req.user)});

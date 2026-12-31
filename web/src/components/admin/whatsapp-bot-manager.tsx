@@ -7,6 +7,7 @@
 // hiding a tab here is only a convenience.
 import * as React from "react";
 import { Bot, Check, Loader2, MessageCircle, RefreshCw, Send, UserRound } from "lucide-react";
+import { IntakeForm } from "./external-intake";
 import { adminRequest } from "@/lib/admin-api";
 import { useAdminUser } from "@/components/admin/admin-shell";
 import { KnowledgePanel } from "@/components/admin/whatsapp-bot-knowledge";
@@ -14,7 +15,7 @@ import { LearningPanel, ReplyFeedback } from "@/components/admin/whatsapp-bot-le
 
 type Conversation = { id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
 type Quote = { kind?: string; reason?: string; sale?: { perTravelerSdg: number; totalSdg: number }; internal?: { account?: string; currency?: string; costAmount?: number; costSdg?: number; marginSdg?: number; marginPercent?: number; rate?: number } };
-type Message = { linked?: boolean; id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; deliveryStatus?: string | null; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
+type Message = { intake?: boolean; linked?: boolean; id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; deliveryStatus?: string | null; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
 type Detail = Omit<Conversation, "lastMessage"> & { windowOpen: boolean; messages: Message[] };
 type Status = { bot: Record<string, string | number | boolean | null>; conversationsNeedingAttention: number; conversationsWithStaff: number; fares: { count: number; lastObservedAt: string | null }; rates: Record<string, { rate: number | null; active: boolean; updatedAt: string | null }> };
 type Fare = { id: string; source: string; account: string; airlineCode: string; origin: string; destination: string; departDate: string; flightNumber: string | null; totalAmount: string; netAmount: string | null; currency: string; observedAt: string; available: boolean; cabin: string | null; passengerType: string; seatsAvailable: number | null; reviewStatus: "ACTIVE" | "QUARANTINED" | "APPROVED" | "REJECTED"; reviewReason: string | null };
@@ -49,7 +50,11 @@ export function WhatsAppBotManager() {
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام نسيم">
         {tabs.map((t) => <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)} className={`rounded-xl px-4 py-2 text-sm font-black ${tab === t.key ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}>{t.label}</button>)}
       </div>
-      {tab === "inbox" ? <Inbox manager={manager} /> : null}
+      {tab === "inbox" ? <>
+        <details className="rounded-xl border p-3"><summary className="cursor-pointer font-bold">تسجيل تحصيل خارجي يدوياً</summary>
+          <ManualIntake/>
+        </details>
+        <Inbox manager={manager} /></> : null}
       {tab === "knowledge" ? <KnowledgePanel /> : null}
       {tab === "learning" ? <LearningPanel manager={manager} /> : null}
       {tab === "pricing" && manager ? <Pricing /> : null}
@@ -67,11 +72,16 @@ function Alert({ kind, text }: { kind: "error" | "ok"; text: string }) {
 
 type Photo = { image: string; mime: string; requests: { id: string; service: string | null; createdAt: string; travelers: { id: string; fullName: string }[] }[] };
 type Readout = { surname: string; givenNames: string; documentNumber: string; expirationDate: string };
+function ManualIntake(){
+  const [saved,setSaved]=React.useState("");
+  return <>{saved && <p role="status">حُفظ للمراجعة · {saved}</p>}<IntakeForm saved={setSaved}/></>;
+}
 function InboxPhoto({ path, linked }: { path: string; linked?: boolean }) {
   const [photo, setPhoto] = React.useState<Photo | null>(null);
   const [scan, setScan] = React.useState<Readout | null>(null);
   const [notice, setNotice] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [collected,setCollected]=React.useState("");
   const [done, setDone] = React.useState(false);
   const [choice, setChoice] = React.useState("");
   const [checked, setChecked] = React.useState(false);
@@ -97,12 +107,17 @@ function InboxPhoto({ path, linked }: { path: string; linked?: boolean }) {
     } catch (err) { setNotice(action === "scan" ? "تعذرت القراءة الآلية. راجع الصورة يدوياً أو اطلب صورة أوضح." : errorText(err, "تعذر إتمام العملية")); }
     finally { setBusy(false); }
   }
+  if (collected) return <p role="status">أُرسل الإثبات للمراجعة المالية · {collected}</p>;
   if (done || linked) return <p>تم الربط بملف المسافر للمراجعة</p>;
   return <section className="space-y-2 rounded-xl border p-3" aria-busy={busy}>
     {!photo ? <button type="button" disabled={busy} onClick={() => void run("open")}>معاينة الصورة الواردة</button> : <>
       <button type="button" disabled={busy} onClick={() => { setPhoto(null); setScan(null); setChecked(false); setChoice(""); setNotice(""); }}>إخفاء الصورة</button>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img alt="الصورة الواردة للمطابقة" className="max-h-96 w-full object-contain" src={"data:" + photo.mime + ";base64," + photo.image} />
+      <details className="rounded-xl border p-3">
+        <summary className="cursor-pointer font-bold">تسجيل الصورة كإشعار تحصيل</summary>
+        <IntakeForm imagePath={path} saved={setCollected}/>
+      </details>
       <button type="button" className="font-bold underline" disabled={busy} onClick={() => void run("scan")}>قراءة بيانات الجواز</button>
       {scan && <p dir="ltr">{[scan.givenNames, scan.surname, scan.documentNumber, scan.expirationDate].filter(Boolean).join(" · ")}</p>}
       {options.length ? <>
@@ -180,7 +195,8 @@ function Inbox({ manager }: { manager: boolean }) {
                 <li key={m.id} className={`max-w-[85%] rounded-2xl p-3 text-sm ${m.author === "CUSTOMER" ? "bg-background" : m.author === "BOT" ? "ms-auto bg-emerald-50" : "ms-auto bg-sky-50"}`}>
                   <p className="mb-1 text-[11px] font-bold text-muted-foreground">{m.author === "CUSTOMER" ? "العميل" : m.author === "BOT" ? "نسيم" : m.staffName || "موظف"} · {when(m.createdAt)} · {m.status}{m.deliveryStatus ? ` (${({ sent: "أُرسلت", delivered: "وصلت", read: "قُرئت", failed: "فشل التسليم" } as Record<string, string>)[m.deliveryStatus] || m.deliveryStatus})` : ""}{m.simulated ? " · محاكاة" : ""}{m.error ? ` · ${m.error}` : ""}</p>
                   <p className="whitespace-pre-wrap leading-6">{m.body || (m.kind === "AUDIO" ? "🎙️ رسالة صوتية" : "")}</p>
-                  {m.kind === "IMAGE" && <InboxPhoto path={`${API}/conversations/${detail.id}/images/${m.id}`} linked={m.linked} />}
+                  {m.kind === "IMAGE" && m.intake && <p>أُرسل الإثبات للمراجعة المالية</p>}
+                  {m.kind === "IMAGE" && !m.intake && <InboxPhoto key={m.id} path={`${API}/conversations/${detail.id}/images/${m.id}`} linked={m.linked} />}
                   {m.transcript ? <p className="mt-1 text-xs text-muted-foreground">النص المفرّغ: {m.transcript}</p> : null}
                   {manager && m.quote?.internal ? <p className="mt-2 rounded-lg bg-background/70 p-2 text-[11px] text-muted-foreground">داخلي: الحساب {m.quote.internal.account} · التكلفة {m.quote.internal.costAmount} {m.quote.internal.currency} (= {sdg(m.quote.internal.costSdg)}) · الهامش {m.quote.internal.marginPercent}% = {sdg(m.quote.internal.marginSdg)}</p> : null}
                   {m.quote?.reason ? <p className="mt-1 text-[11px] text-destructive">لا سعر: {m.quote.reason}</p> : null}
