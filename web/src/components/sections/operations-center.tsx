@@ -25,6 +25,21 @@ import { Avatar, Card, Notice, ServiceTag, SignalBadge, ViewAll, btn, cx } from 
 
 const PAGE_SIZE = 15;
 
+function searchText(value: string) {
+  return value.toLowerCase().replace(/[أإآ]/g, "ا").replace(/[ً-ْـ]/g, "")
+    .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/\s+/g, " ").trim();
+}
+
+// Undefined means the API did not supply the owner. Only null means unassigned.
+function deskOwner(item: OperationItem, index: ServiceIndex) {
+  if (item.source === "order") {
+    if (item.assignedUserId) return { id: item.assignedUserId, fullName: item.assignedUser || "" };
+    return !item.assignedUser && (item.assignedUserId === null || item.assignedUser === null) ? null : undefined;
+  }
+  return (index.egypt.get(item.id) ?? index.umrah.get(item.id))?.assignedUser;
+}
+
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { credentials: "include" });
   const payload = await response.json().catch(() => null);
@@ -139,9 +154,12 @@ export function OperationsCenter() {
 
   const employeeOptions = React.useMemo(() => {
     const seen = new Map<string, string>();
-    for (const item of items) if (item.assignedUserId && item.assignedUser && !seen.has(item.assignedUserId)) seen.set(item.assignedUserId, item.assignedUser);
+    for (const item of items) {
+      const owner = deskOwner(item, index);
+      if (owner?.fullName) seen.set(owner.id, owner.fullName);
+    }
     return [...seen.entries()];
-  }, [items]);
+  }, [items, index]);
 
   // Only the payment statuses actually present in the current data, so the
   // filter never offers a value that would just show an empty table.
@@ -158,18 +176,22 @@ export function OperationsCenter() {
     if (key === "NEW") return item.status === "NEW";
     if (key === "DELIVER") return item.nextAction.key === "DELIVER";
     const p = priority(item);
-    return key === "ALL" || (key === "URGENT" && p === "urgent") || (key === "STALLED" && p === "stalled") || (key === "CUSTOMER" && p === "customer") || (key === "PAYMENT" && (item.hasPaymentUnderReview || item.paymentStatus === "UNDER_REVIEW")) || (key === "UNASSIGNED" && !item.assignedUser) || (key === "LATE" && signalOf(item).level === "late");
-  }, [signalOf]);
+    return key === "ALL" || (key === "URGENT" && p === "urgent") || (key === "STALLED" && p === "stalled") || (key === "CUSTOMER" && p === "customer") || (key === "PAYMENT" && (item.hasPaymentUnderReview || item.paymentStatus === "UNDER_REVIEW")) || (key === "UNASSIGNED" && deskOwner(item, index) === null) || (key === "LATE" && signalOf(item).level === "late");
+  }, [signalOf, index]);
 
   const scopedItems = React.useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+    const normalized = searchText(query);
+    const phoneQuery = /^[+0-9 ()-]+$/.test(normalized) ? normalized.replace(/[^0-9]/g, "") : "";
     const from = dateFrom ? new Date(dateFrom) : null;
     // End-of-day, so a "to" date includes everything that happened on it.
     const to = dateTo ? new Date(`${dateTo}T23:59:59.999`) : null;
     const rows = items.filter((item) => {
-      const matchesQuery = !normalized || [item.reference, item.customerName, item.phone, item.service, item.assignedUser || ""].some((value) => value.toLowerCase().includes(normalized));
+      const owner = deskOwner(item, index);
+      const matchesQuery = !normalized || [item.reference, item.customerName, item.service, owner?.fullName]
+        .some(value => value && searchText(value).includes(normalized))
+        || Boolean(phoneQuery && searchText(item.phone || "").replace(/[^0-9]/g, "").includes(phoneQuery));
       const matchesService = serviceFilter === "ALL" || item.serviceId === serviceFilter || (serviceFilter === "EGYPT" && index.egypt.has(item.id)) || (serviceFilter === "UMRAH" && index.umrah.has(item.id));
-      const matchesEmployee = employeeFilter === "ALL" || (employeeFilter === "UNASSIGNED" && !item.assignedUserId) || item.assignedUserId === employeeFilter;
+      const matchesEmployee = employeeFilter === "ALL" || (employeeFilter === "UNASSIGNED" && owner === null) || owner?.id === employeeFilter;
       const matchesPaymentStatus = paymentStatusFilter === "ALL" || item.paymentStatus === paymentStatusFilter;
       const updatedAt = new Date(item.updatedAt);
       const matchesDate = (!from || updatedAt >= from) && (!to || updatedAt <= to);
@@ -236,10 +258,13 @@ export function OperationsCenter() {
     ? [
         { key: "egypt", label: "الموافقة الأمنية", value: service.egypt ? egyptRows.length : null, hint: service.egypt ? `${service.egypt.filterCounts.WITHIN_3_DAYS ?? 0} سفر خلال ${leadDays} أيام` : undefined, icon: ShieldCheck, tone: "nile", href: "#egypt-queue" },
         { key: "umrah", label: "العمرة", value: service.umrah ? umrahRows.length : null, hint: service.umrah ? `${umrahRows.filter((r) => (r.umrahQueue?.rank ?? 9) <= 3).length} تحتاج إجراءً منا` : undefined, icon: Sparkles, tone: "gold", href: "#umrah-queue" },
+        { key: "payments", label: "دفعات للمراجعة", value: data ? items.filter(item => matchesQueue(item, "PAYMENT")).length : null, icon: Receipt, tone: "info", href: "#payments" },
         { key: "docs", label: "مستندات للمراجعة", value: service.summary?.queues?.NEEDS_REVIEW ?? null, hint: service.summary ? `${service.summary.queues?.MISSING_DOCUMENTS ?? 0} ناقصة لدى العملاء` : undefined, icon: FileSearch, tone: "info", href: "/admin/cases" },
+        { key: "late", label: "متأخرة عن الموعد", value: hasDeadlines ? items.filter(item => matchesQueue(item, "LATE")).length : null, icon: AlarmClock, tone: "danger", onClick: hasDeadlines ? () => setFilter("LATE") : undefined },
         { key: "travel", label: "سفر قريب", value: service.egypt ? (service.egypt.filterCounts.WITHIN_3_DAYS ?? 0) : null, hint: `الموافقة الأمنية خلال ${leadDays} أيام`, icon: Plane, tone: "warn", href: "#egypt-queue" },
       ]
     : [
+        { key: "payments", label: "دفعات للمراجعة", value: data ? items.filter(item => matchesQueue(item, "PAYMENT")).length : null, icon: Receipt, tone: "info", href: "#payments" },
         { key: "docs", label: "بانتظار مستندات", value: queues.waitingDocuments ?? null, icon: FileSearch, tone: "warn" },
         { key: "customer", label: "بانتظار العميل", value: data ? items.filter(item => matchesQueue(item, "CUSTOMER")).length : null, icon: UserRound, tone: "warn", onClick: () => setFilter("CUSTOMER") },
         { key: "deliver", label: "جاهزة للتسليم", value: data ? items.filter(item => matchesQueue(item, "DELIVER")).length : null, icon: CreditCard, tone: "success", onClick: () => setFilter("DELIVER") },
@@ -277,7 +302,7 @@ export function OperationsCenter() {
         {service.errors.length ? <Notice tone="info">{service.errors.join(" · ")}. باقي الصفحة يعمل.</Notice> : null}
 
         <div className="flex flex-wrap items-center gap-3">
-              <div className="relative min-w-[min(100%,240px)] flex-1"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث بالمرجع أو الاسم أو الهاتف أو الخدمة" aria-label="بحث في الطلبات" className="h-11 w-full rounded-[10px] border border-[var(--nh-line-strong)] bg-background ps-10 pe-3 text-sm outline-none transition focus:border-primary" /></div>
+              <div className="relative min-w-[min(100%,240px)] flex-1"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث بالمرجع أو الاسم أو الهاتف أو الخدمة" aria-label="بحث في الطلبات" className="h-11 w-full rounded-[10px] border border-[var(--nh-line-strong)] bg-background ps-10 pe-3 text-sm outline-none transition focus:border-primary" /></div>
           <a href="#desk-customer" className={cx(btn.base, btn.secondary, btn.md)}><UserRound />بحث بالجواز</a>
           {filtered && <button type="button" onClick={clearFilters} className={cx(btn.base, btn.secondary, btn.md)}>مسح التصفية</button>}
         </div>
@@ -315,10 +340,16 @@ export function OperationsCenter() {
                 <button type="button" className={cx(btn.base, btn.secondary, "h-11 px-4 text-sm")} aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}><SlidersHorizontal />الفلاتر</button>
               </div>
             </div>
+            <div role="group" aria-label="تصفية حسب الإسناد" className="flex flex-wrap gap-2">
+              {([["ALL", "كل الفريق"], [currentUser?.id, "مسندة لي"], ["UNASSIGNED", "بلا موظف"]] as const).map(([id, label]) =>
+                id && <button key={id} type="button" aria-pressed={employeeFilter === id} onClick={() => setEmployeeFilter(id)}
+                  className={cx(btn.base, employeeFilter === id ? btn.primary : btn.secondary, btn.sm)}>{label}</button>
+              )}
+            </div>
             {showFilters ? <div className="grid gap-3 lg:grid-cols-3">
-              <select aria-label="نوع الأولوية" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الطلبات</option><option value="NEW">طلبات جديدة</option><option value="DELIVER">جاهزة للتسليم</option><option value="LATE">متأخرة عن الموعد</option><option value="URGENT">أولوية عالية (دفع أو تسليم)</option><option value="PAYMENT">دفعات للمراجعة</option><option value="STALLED">بلا نشاط 24 ساعة+</option><option value="CUSTOMER">بانتظار العميل</option><option value="UNASSIGNED">بلا موظف (الطلبات المباشرة)</option></select>
+              <select aria-label="نوع الأولوية" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الطلبات</option><option value="NEW">طلبات جديدة</option><option value="DELIVER">جاهزة للتسليم</option><option value="LATE">متأخرة عن الموعد</option><option value="URGENT">أولوية عالية (دفع أو تسليم)</option><option value="PAYMENT">دفعات للمراجعة</option><option value="STALLED">بلا نشاط 24 ساعة+</option><option value="CUSTOMER">بانتظار العميل</option><option value="UNASSIGNED">بلا موظف</option></select>
               <select aria-label="الخدمة" value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الخدمات</option>{canServiceQueues ? <><option value="EGYPT">الموافقة الأمنية لمصر</option><option value="UMRAH">العمرة</option></> : null}{serviceOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
-              <select aria-label="الموظف" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الموظفين</option><option value="UNASSIGNED">بلا موظف</option>{employeeOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+              <select aria-label="الموظف" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الموظفين</option><option value="UNASSIGNED">بلا موظف</option>{currentUser && !employeeOptions.some(([id]) => id === currentUser.id) && <option value={currentUser.id}>مسندة لي</option>}{employeeOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
             </div> : null}
             {showFilters ? <div className="grid gap-3 sm:grid-cols-3">
               <select aria-label="حالة الدفع" value={paymentStatusFilter} onChange={(e) => setPaymentStatusFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل حالات الدفع</option>{paymentStatusOptions.map((value) => <option key={value} value={value}>{paymentLabel(value)}</option>)}</select>
@@ -340,7 +371,7 @@ export function OperationsCenter() {
                 const direct = nextStatus(item);
                 const kind = serviceOf(item, index);
                 const owner = ownerOf(item, index);
-                const canAssignToMe = item.source === "order" && !item.assignedUser && currentUser;
+                const canAssignToMe = item.source === "order" && deskOwner(item, index) === null && currentUser;
                 const claim = item.transferClaim;
                 return (
                   <div role="row" key={`${item.source}-${item.id}`} className={cx("grid gap-3 border-b border-border px-5 py-4 last:border-0 lg:grid-cols-[22%_13%_13%_17%_15%_20%] lg:gap-0", s.level === "late" && "bg-[color-mix(in_srgb,var(--nh-danger-soft)_45%,var(--nh-surface))]")}>
@@ -416,7 +447,7 @@ export function OperationsCenter() {
         </div>
 
         <h2 className="text-lg font-bold">ملخص الأقسام قبل التصفية</h2>
-        <section aria-label="قوائم العمل" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <section aria-label="قوائم العمل" className={cx("grid grid-cols-2 gap-3 md:grid-cols-3", canServiceQueues ? "xl:grid-cols-6" : "xl:grid-cols-5")}>
           {tiles.map((tile) => {
             const Icon = tile.icon;
             const body = (

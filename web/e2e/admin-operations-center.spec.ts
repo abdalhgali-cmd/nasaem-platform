@@ -97,3 +97,32 @@ test.describe("Operations Center — desktop", () => {
     await expect(page).toHaveURL(new RegExp(`/admin/cases\\?requestId=${id}`));
   });
 });
+
+test("desk shortcuts combine ownership, Arabic search and queue status without guessing missing owners", async ({ page }) => {
+  await loginAsSeededAdmin(page);
+  const items = ["أحمد", "مريم", "عمر"].map((customerName, i) => ({
+    source: i === 2 ? "contact_request" : "order", customerName, id: "desk-" + i,
+    reference: "TEST-" + i, phone: "090000123" + i, service: "استفسار",
+    status: i === 1 ? "UNDER_REVIEW" : "NEW", paymentStatus: i === 1 ? "UNDER_REVIEW" : "PENDING",
+    assignedUserId: i === 0 ? "desk-other" : null, assignedUser: i === 0 ? "موظف آخر" : null,
+    nextAction: { key: "REVIEW", label: "مراجعة" }, updatedAt: new Date().toISOString(),
+  }));
+  await page.route("**/dashboard/operations", route => route.fulfill({ json: { success: true, data: { items, queues: {} } } }));
+  await page.goto("/admin");
+  const rows = page.locator('#desk-requests [role="rowgroup"] [role="row"]');
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("button", { name: /طلبات جديدة/ }).click();
+  await expect(rows).toHaveCount(2);
+  const search = page.getByRole("textbox", { name: "بحث في الطلبات" });
+  await search.fill("احمد");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("أحمد");
+  await search.fill("٠٩٠٠ ٠٠١٢٣٢");
+  await expect(rows).toContainText("عمر");
+  await page.getByRole("button", { name: "مسح التصفية" }).click();
+  await page.getByRole("button", { name: "بلا موظف", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("مريم");
+  await page.getByRole("button", { name: /إيصالات للمراجعة/ }).click();
+  await expect(rows).toHaveCount(1);
+});
