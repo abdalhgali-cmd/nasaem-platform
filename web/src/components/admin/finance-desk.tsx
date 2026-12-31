@@ -9,6 +9,7 @@ import { DeskChoices, DeskSearch, deskMatches } from "./desk-controls";
 import { btn, cx, Notice } from "./operations/ops-ui";
 
 const labels = {
+  REFUND_OUT:"تسجيل استرداد نقدي", SALARY:"استحقاق راتب", BONUS:"عمولة أو حافز", ADVANCE:"سلفة موظف", OFFSET:"تسوية سلفة", WAGES:"صرف مستحقات",
   OPEN:"افتتاح الصندوق", CLOSE:"جرد وإقفال", IN:"تغذية نقدية", OUT:"سحب نقدي", RECEIPT:"توريد دفعة معتمدة",
   BILL:"مستحق مورد مستقل", PAY:"سداد مورد", DEBT:"دين عميل مستقل", COLLECT:"تحصيل دين",
   COST:"تكلفة المعاملة", EXPENSE:"مصروف", REVERSE:"عكس قيد",
@@ -20,7 +21,7 @@ type Receipt = {id:string; label:string; amount:string; currency:string};
 type Lot = {id:string;account:string;party:string;currency:string;rate:string;remaining:string;gain:string;memo:string};
 type Group = {dimension:string;id:string|null;label:string;currency:string;count:number;excluded:number;received:string;refunded:string;cost:string;expenses:string;fx:string;overhead:string;result:string};
 type Report = {month:string;undated:number;groups:Group[];balances:{currency:string;cash:string|null;cashDay:string|null;cashClosed:boolean;receivables:string;orderDue:string;advances:string;payables:string}[]};
-type Sale = {foreignCosts:Lot[];fx:string;key:string; name:string; label:string; amount:string; currency:string; received:string; refunded:string;
+type Sale = {openRefunds:Receipt[];foreignCosts:Lot[];fx:string;key:string; name:string; label:string; amount:string; currency:string; received:string; refunded:string;
   outstanding:string; issue:string; cost:string; expenses:string; complete:boolean; net:string|null;
   lines:{id:string;label:string;account?:string;party?:string;recorded:boolean}[]; receipts:Receipt[]};
 type Box = {currency:string; opening:string; incoming:string; outgoing:string; expected:string; counted:string|null; difference:string|null};
@@ -103,6 +104,7 @@ export function FinanceDesk() {
   return <div className="mx-auto max-w-[1560px] space-y-4 px-4 py-5 sm:px-6">
     <div className="nh-desk-panel flex flex-wrap gap-2 bg-card">
       <DeskChoices label="دفاتر المالية" value={section} change={v=>{if(day && (section==="reports" || v==="reports"))refresh("");choose(v);search("");}} options={tabs}/>
+      {(manager || actor?.role==="ACCOUNTANT") && <Link href="/admin/accounts" className={secondary}>الأستاذ العام والرواتب</Link>}
       <Link href="/admin/treasury" className={secondary}>البنوك وشجرة الحسابات</Link>
       <Link href="/admin/payment-review" className={secondary}>مراجعة الدفعات</Link>
       <Link href="/admin/invoices" className={secondary}>الفواتير والتسويات</Link>
@@ -147,9 +149,13 @@ export function FinanceDesk() {
           </div>}
         </section>)}
         {data.day===data.today && <section className={surface}>
-          <h2 className="font-bold">دفعات معتمدة لم تُورّد نقداً · كل التواريخ</h2>
+          <h2 className="font-bold">دفعات واستردادات بانتظار المطابقة · كل التواريخ</h2>
           <p className="text-sm">ورّد فقط المبالغ المستلمة فعلياً في اليد. التحويل البنكي يبقى خارج الصندوق.</p>
-          {!cashReceipts.length && <Empty/>}
+          {!cashReceipts.length && !sales.some(s=>s.openRefunds.length) && <Empty/>}
+          {sales.flatMap(s=>s.openRefunds.map(r=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3" key={r.id}>
+            <span>{s.name} · {r.label}</span><Money value={r.amount} c={r.currency}/>
+            <button className={secondary} onClick={()=>add("REFUND_OUT",{sale:s,receipt:r})}>تسجيل استرداد نقدي</button>
+          </div>))}
           {cashReceipts.map(({s,r})=><div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3" key={r.id}>
             <span>{s.name} · {r.label}</span><Money value={r.amount} c={r.currency}/>
             <button className={secondary} onClick={()=>add("RECEIPT",{sale:s,receipt:r})}>توريد نقدي</button>
@@ -247,7 +253,7 @@ function PostForm({draft,data,cancel,done}:{draft:Draft;data:Data;cancel:()=>voi
   const partyCode=lot?.account||account?.account||supplierLine?.account;
   const partyName=lot?.party||supplierLine?.party||existing?.party;
   const methods=["PAY","COLLECT","EXPENSE"].includes(kind);
-  const [channel,setChannel]=React.useState(methods?(box?"CASH":"BANK"):["RECEIPT","IN","OUT"].includes(kind)?"CASH":"BOOK");
+  const [channel,setChannel]=React.useState(methods?(box?"CASH":"BANK"):["REFUND_OUT","RECEIPT","IN","OUT"].includes(kind)?"CASH":"BOOK");
   const ready=channel!=="CASH"||data.registers.some(b=>b.currency===currency && b.counted===null);
   async function submit(event:React.FormEvent<HTMLFormElement>) {
     event.preventDefault();

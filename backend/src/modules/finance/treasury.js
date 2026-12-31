@@ -1,13 +1,15 @@
+import { snapshot } from "./journal.js";
+import { staffOnly, payrollKinds } from "./payroll.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import prisma from "../../config/database.js";
 import { activeEntries, businessDay, money } from "./journal-model.js";
 
 const roots = {"1":"الأصول","2":"الالتزامات","3":"حقوق الملكية","4":"الإيرادات","5":"المصروفات"};
-const defaults = {"1200":"ذمم العملاء","2100":"ذمم الموردين","3100":"أرصدة افتتاحية","3200":"رأس المال",
+const defaults = {"1300":"سلف العاملين","1400":"تحصيلات قيد المطابقة","2200":"أجور مستحقة","4300":"مردودات خدمات","1200":"ذمم العملاء","2100":"ذمم الموردين","3100":"أرصدة افتتاحية","3200":"رأس المال",
   "4100":"إيرادات خدمات","4200":"مكاسب صرف","5100":"مصروفات تشغيل","5200":"رسوم مصرفية","5300":"خسائر صرف"};
-const system = new Set(["3100","4200","5200","5300"]);
-const counter = {PAY:"2100",COLLECT:"1200",EXPENSE:"5100"};
+const system = new Set(["1400","4300","1300","2200","3100","4200","5200","5300"]);
+const counter = {ADVANCE:"1300",WAGES:"2200",PAY:"2100",COLLECT:"1200",EXPENSE:"5100"};
 const amount = z.string().regex(/^\d{1,14}(\.\d{1,2})?$/);
 const rate = z.string().regex(/^\d{1,12}(\.\d{1,8})?$/);
 const base = {clientKey:z.string().uuid(),memo:z.string().trim().min(2).max(180)};
@@ -31,7 +33,7 @@ const line=(code,amount,value=amount)=>({code,amount:fixed(amount),value:fixed(v
 function sum(lines) {
   return lines.reduce((n,l)=>n.plus(l.value),money(0));
 }
-async function book(tx,organizationId) {
+export async function book(tx,organizationId,sources,user) {
   ensure(organizationId,"تعذر تحديد الوكالة",403);
   const events=await tx.treasuryEvent.findMany({where:{organizationId},
     orderBy:[{createdAt:"desc"},{id:"desc"}],include:{actor:{select:{fullName:true}}}});
@@ -62,18 +64,24 @@ async function book(tx,organizationId) {
       }
     }
     return {id:e.id,day:e.day,kind:e.kind,actor:e.actor.fullName,memo:e.memo,reference:e.reference,rate:e.rate,
-      lines:e.lines,journalId:e.journalId,reverses:e.reverses,reversed:reversed.has(e.id),reversible};
+      fee:e.lines.find(l=>l.code==="5200")?.nativeFee,lines:e.lines,journalId:e.journalId,reverses:e.reverses,reversed:reversed.has(e.id),reversible};
   });
-  const journal=await tx.financeEntry.findMany({where:{organizationId,OR:[{channel:"BANK"},{kind:"REVERSE"}]},
-    select:{id:true,day:true,memo:true,amount:true,currency:true,kind:true,reverses:true},orderBy:{createdAt:"desc"}});
-  const pending=activeEntries(journal).filter(e=>counter[e.kind]&&!linked.has(e.id))
-    .map(e=>({...e,amount:fixed(e.amount),contra:counter[e.kind],direction:e.kind==="COLLECT"?"IN":"OUT"}));
+  const {active,transactions}=sources || await snapshot(tx,organizationId);
+  const pending=active.filter(e=>e.channel==="BANK" && counter[e.kind]&&!linked.has(e.id) &&
+    (staffOnly(user)||!payrollKinds.includes(e.kind)))
+    .map(e=>({id:e.id,day:e.day,memo:e.memo,currency:e.currency,amount:fixed(e.amount),contra:counter[e.kind],direction:e.kind==="COLLECT"?"IN":"OUT"}));
+  for (const sale of transactions) {
+    for(const r of sale.receipts) if(!linked.has(r.id)) pending.push({id:r.id,day:r.day||sale.paidDay,
+      memo:sale.label+" · "+r.label,currency:r.currency,amount:r.amount,contra:"1400",direction:"IN"});
+    for(const r of sale.openRefunds) pending.push({id:r.id,day:sale.returns.find(x=>"refund:"+x.id===r.id)?.day,
+      memo:"استرداد · "+sale.label,currency:r.currency,amount:r.amount,contra:"4300",direction:"OUT"});
+  }
   const chart=[...accounts.values()].sort((a,b)=>a.code.localeCompare(b.code));
   const total=key=>fixed(chart.reduce((s,a)=>s.plus(a[key]),money(0)));
   return {roots,chart,history,pending,debit:total("debit"),credit:total("credit")};
 }
 export function treasuryView(user) {
-  return prisma.$transaction(tx=>book(tx,user.organizationId),{isolationLevel:"RepeatableRead"});
+  return prisma.$transaction(tx=>book(tx,user.organizationId,null,user),{isolationLevel:"RepeatableRead"});
 }
 
 export async function postTreasury(user,body) {
@@ -90,7 +98,7 @@ export async function postTreasury(user,body) {
       ensure(prior.fingerprint===fingerprint,"تغيّر محتوى الحركة",409);
       return {id:prior.id,replayed:true};
     }
-    const {chart,history,pending}=await book(tx,organizationId);
+    const {chart,history,pending}=await book(tx,organizationId,null,user);
     const find=code=>chart.find(a=>a.code===code);
     const lines=[];
     const row={organizationId,actorId,clientKey:b.clientKey,fingerprint,kind:b.kind,day:businessDay(),memo:b.memo,lines};
@@ -141,11 +149,11 @@ export async function postTreasury(user,body) {
         const target=same?principal:valuation(received,dest.currency);
         const difference=principal.minus(target);
         lines.push(line(bank.code,out.negated(),carrying(out).negated()),line(dest.code,received,target));
-        if(fee.gt(0)) lines.push(line("5200",fee));
+        if(fee.gt(0)) lines.push({...line("5200",fee),nativeFee:fixed(b.fee)});
         if(!difference.isZero()) lines.push(line(difference.gt(0)?"5300":"4200",difference));
       } else {
         const contra=find(b.contra);
-        ensure(contra && !contra.currency && !contra.automatic,"الحساب المقابل غير صالح");
+        ensure(contra && !contra.currency && (!contra.automatic || b.journalId),"الحساب المقابل غير صالح");
         if(b.journalId) {
           const j=pending.find(e=>e.id===b.journalId);
           ensure(j && j.direction===b.kind && j.contra===b.contra && j.currency===bank.currency && n.eq(j.amount),

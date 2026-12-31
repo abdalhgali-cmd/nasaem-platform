@@ -161,3 +161,13 @@ test("treasury: bank ledger and chart are reachable without posting a voucher", 
   await page.getByRole("button",{name:"كشف القيود",exact:true}).click();
   await expect(page.getByLabel("بحث بالمرجع أو رمز الحساب أو البيان")).toBeVisible();
 });
+
+test("general ledger: manager can inspect statements, postings and payroll without posting",async ({page})=>{
+  await loginAsSeededAdmin(page);
+  await page.goto("/admin/accounts");
+  await expect(page.getByText(/ميزانية تشغيلية تراكمية/)).toBeVisible();
+  await page.getByRole("button",{name:"القيود التلقائية",exact:true}).click();
+  await expect(page.getByText(/القيود النشطة/)).toBeVisible();
+  await page.getByRole("button",{name:"الرواتب والسلف",exact:true}).click();
+  await expect(page.getByRole("button",{name:"إضافة حركة موظف"})).toBeDisabled();
+});

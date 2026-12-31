@@ -213,3 +213,65 @@ test("bank deposit updates average cost and same currency transfer carries book 
   assert.equal(view.chart.find(a=>a.code==="1103").value,"33000.00");
   assert.equal(view.debit,view.credit);
 });
+
+import { generalLedger } from "../src/modules/finance/general-ledger.js";
+test("service receipts: match once, never also cash; do not duplicate revenue on repeat or on refund",async t=>{
+  const user=await fixture(t);
+  const {organizationId}=user;
+  await postTreasury(user,bank("1100","SDG","0"));
+  const services=["umrah","egypt","ethiopia","uganda","south-sudan","family","ferry","flight"];
+  for(const service of services){
+    await prisma.contactRequest.create({data:{organizationId,name:"TEST",service,phone:"0900000001",message:"TEST",paymentStatus:"CONFIRMED",
+      paymentReceipt:{create:{organizationId,amount:100,currency:"USD",settlementCurrency:"SDG",settlementAmount:1300000,
+        customerName:"TEST",serviceName:service,receiptNo:randomUUID(),paidAt:new Date()}},
+      refunds:{create:{organizationId,amount:100,currency:"SDG",reason:"TEST"}}}});
+  }
+  const sale=(await journalView(user)).transactions[0];
+  const id=sale.receipts[0].id;
+  const link=voucher("IN",{bank:"1100",amount:"1300000",journalId:id,reference:"TEST01",contra:"1400"});
+  await postTreasury(user,link);
+  await assert.rejects(postTreasury(user,{...link,reference:"TEST02",clientKey:randomUUID()}),{statusCode:409});
+  await postEntry(user,row("OPEN","0","BOOK",{currency:"SDG"}));
+  const cash=row("RECEIPT","1300000","CASH",{currency:"SDG",transactionKey:sale.key,component:id});
+  await assert.rejects(postEntry(user,cash),{statusCode:409});
+  const next=(await journalView(user)).transactions.find(s=>s.key!==sale.key);
+  await postEntry(user,{...cash,transactionKey:next.key,component:next.receipts[0].id});
+  assert.equal((await treasuryView(user)).pending.length,14);
+  const refund=sale.openRefunds[0];
+  const out=row("REFUND_OUT","100","CASH",{currency:"SDG",transactionKey:sale.key,component:refund.id});
+  await postEntry(user,out);
+  await assert.rejects(postEntry(user,{...out,clientKey:randomUUID()}),{statusCode:409});
+  assert.equal((await treasuryView(user)).pending.length,13);
+  assert.equal((await journalView(user)).registers[0].expected,"1299900.00");
+  for(let i=0;i<2;i++){
+    const view=await generalLedger(user);
+    assert.equal(view.lines.filter(l=>l.credit==="4100").length,8);
+    assert.equal(view.statements[0].result,"10399200.00");
+    assert.ok(view.statements[0].balanced);
+  }
+});
+
+test("payroll: access, tenant, unique salary month, cash, advance offset and payment caps",async t=>{
+  const user=await fixture(t),other=await fixture(t);
+  await prisma.user.update({where:{id:user.id},data:{status:"ACTIVE"}});
+  const employee={component:user.id};
+  const salary=row("SALARY","100","BOOK",{...employee,category:day.slice(0,7)});
+  await assert.rejects(postEntry(other,salary),{statusCode:404});
+  await assert.rejects(postEntry({...user,role:"ACCOUNTANT"},salary),{statusCode:403});
+  assert.throws(()=>generalLedger({...user,role:"EMPLOYEE",financeAccess:true}),{statusCode:403});
+  await postEntry(user,salary);
+  await assert.rejects(postEntry(user,{...salary,clientKey:randomUUID(),currency:"SDG"}),{statusCode:409});
+  await postEntry(user,row("BONUS","20","BOOK",employee));
+  await postEntry(user,row("OPEN","200"));
+  await postEntry(user,row("ADVANCE","40","CASH",employee));
+  await assert.rejects(postEntry(user,row("OFFSET","41","BOOK",employee)),{statusCode:409});
+  await postEntry(user,row("OFFSET","30","BOOK",employee));
+  await postEntry(user,row("WAGES","90","CASH",employee));
+  await assert.rejects(postEntry(user,row("WAGES","1","CASH",employee)),{statusCode:409});
+  const view=await generalLedger(user);
+  assert.equal(view.payroll[0].due,"0.00");
+  assert.equal(view.payroll[0].advance,"10.00");
+  assert.equal(view.statements[0].result,"-120.00");
+  assert.equal(view.statements[0].assets,"80.00");
+  assert.equal((await journalView(user)).registers[0].expected,"70.00");
+});

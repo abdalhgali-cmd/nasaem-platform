@@ -1,3 +1,4 @@
+import { generalLedger } from "./general-ledger.js";
 import { treasuryView, postTreasury } from "./treasury.js";
 import { journalView, postEntry } from "./journal.js";
 import { Router } from "express";
@@ -10,6 +11,10 @@ import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrec
 const router = Router();
 
 router.use(requireAuth);
+router.get("/general-ledger", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  res.json({success:true,data:await generalLedger(req.user)});
+});
 router.get("/treasury", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req,res)=>{
   res.set("Cache-Control","private, no-store");
   res.json({success:true,data:await treasuryView(req.user)});

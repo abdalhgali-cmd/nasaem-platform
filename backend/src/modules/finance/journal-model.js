@@ -20,7 +20,7 @@ export function register(entries, day, currency) {
   const closing = rows.find(e => e.kind === "CLOSE");
   const cash = rows.filter(e => e.channel === "CASH");
   const incoming = total(cash.filter(e => ["COLLECT","IN","RECEIPT"].includes(e.kind)), e => e.amount);
-  const outgoing = total(cash.filter(e => ["PAY","EXPENSE","OUT"].includes(e.kind)), e => e.amount);
+  const outgoing = total(cash.filter(e => ["PAY","EXPENSE","OUT","ADVANCE","WAGES","REFUND_OUT"].includes(e.kind)), e => e.amount);
   const expected = money(opening?.amount).plus(incoming).minus(outgoing);
   return { day, currency, opening: opening ? fixed(opening.amount) : null,
     incoming: fixed(incoming), outgoing: fixed(outgoing), expected: fixed(expected),
@@ -38,14 +38,18 @@ export function saleRows(orders, requests) {
     const dates=order.payments.filter(p=>p.status==="PAID" && p.kind==="PAYMENT")
       .map(p=>p.paidAt || p.reviewedAt);
     const paidDay=dates.length && dates.every(Boolean) ? businessDay(new Date(Math.max(...dates.map(Number)))) : null;
-    sales.push({ paidDay,staff:order.staff,branch:order.branch,key: "order:"+order.id, label: order.orderNumber, name: order.customer.fullName,
+    sales.push({ createdDay:order.createdAt?businessDay(order.createdAt):null,
+      service:order.items.map(i=>i.service.name).join("، "),
+      returns:order.payments.filter(p=>p.kind==="REFUND" && p.status==="PAID").map(p=>({
+        id:p.id,currency:p.currency,amount:fixed(p.amount),day:businessDay(p.paidAt||p.createdAt||order.createdAt)})),
+      paidDay,staff:order.staff,branch:order.branch,key: "order:"+order.id, label: order.orderNumber, name: order.customer.fullName,
       currency: order.currency, amount: state.total, received: state.confirmedPaid,
       refunded: state.refunded, outstanding: cancelled ? "0.00" : state.outstanding,
       uncertain: cancelled || state.excludedForeignCurrency.length > 0 || order.payments.some(p => p.status === "PARTIAL" || p.status === "REFUNDED"),
       lines: order.items.map(i => ({ id:i.id, label:i.service.name, amount:i.supplierCost == null ? null : fixed(i.supplierCost),
         account:i.supplier?.code, party:i.supplier?.name })),
       receipts: order.payments.filter(p => p.status === "PAID" && p.kind === "PAYMENT" && p.amount > 0)
-        .map(p => ({ id:"pay:"+p.id, amount:fixed(p.amount), currency:p.currency, label:p.receipt?.receiptNo || order.orderNumber })) });
+        .map(p => ({ id:"pay:"+p.id, day:p.paidAt||p.reviewedAt?businessDay(p.paidAt||p.reviewedAt):null, amount:fixed(p.amount), currency:p.currency, label:p.receipt?.receiptNo || order.orderNumber })) });
   }
   for (const r of requests) {
     const receipt = r.paymentReceipt;
@@ -55,7 +59,9 @@ export function saleRows(orders, requests) {
     const cancelled = ["REJECTED","CANCELLED"].includes(r.outcome);
     const refunds = r.refunds.filter(f => f.currency === price.currency);
     const date=receipt?.paidAt || r.paymentConfirmedAt;
-    sales.push({ paidDay:paid && date ? businessDay(date) : null,staff:r.staff,branch:r.branch,key:"request:"+r.id, label:receipt?.orderReference || r.id, name:r.name, currency:price.currency,
+    sales.push({ service:receipt?.serviceName||r.service,
+      returns:r.refunds.map(f=>({id:f.id,currency:f.currency,amount:fixed(f.amount),day:businessDay(f.createdAt)})),
+      paidDay:paid && date ? businessDay(date) : null,staff:r.staff,branch:r.branch,key:"request:"+r.id, label:receipt?.orderReference || r.id, name:r.name, currency:price.currency,
       amount:fixed(price.amount), received:paid ? fixed(price.amount) : "0.00",
       refunded:fixed(total(refunds, f => f.amount)), outstanding:paid || cancelled ? "0.00" : fixed(price.amount),
       uncertain:refunds.length !== r.refunds.length || (paid && !receipt) || Boolean(receipt && !paid),
@@ -125,7 +131,7 @@ export function statement(sales, entries) {
     const issue = conflict || s.uncertain || money(s.received).minus(s.refunded).gt(s.amount) || money(s.refunded).gt(s.received) ? "تحتاج مطابقة"
       : money(s.received).lt(s.amount) ? "بانتظار التحصيل الكامل"
       : !complete ? "التكلفة غير مكتملة" : "";
-    return {...s,foreignCosts,fx:fixed(fx),lines,complete,issue,cost:fixed(cost),expenses:fixed(direct),
+    return {...s,allReceipts:s.receipts,foreignCosts,fx:fixed(fx),lines,complete,issue,cost:fixed(cost),expenses:fixed(direct),
       receipts:s.receipts.filter(r => !classified.has(r.id)),
       net:issue ? null : fixed(money(s.received).minus(s.refunded).minus(cost).minus(direct).plus(fx))};
   });

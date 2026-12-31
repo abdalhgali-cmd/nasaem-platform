@@ -74,7 +74,7 @@ export function TreasuryDesk(){
         </article>)}</div>
       </>}
       {tab==="pending" && <>
-        <p>اختر البنك وأدخل مرجع الإشعار بعد مراجعة الكشف. تظهر هنا الحركات البنكية من المصروفات والتحصيل وسداد الموردين.</p>
+        <p>اختر البنك وأدخل مرجع الإشعار بعد مراجعة الكشف. تظهر هنا الحركات البنكية من الإيصالات والاستردادات والمصروفات والتحصيل وسداد الموردين والموظفين. طابق فقط ما ظهر في البنك.</p>
         {!book.pending.length && <p className={card}>لا توجد حركات معلقة.</p>}
         {book.pending.map(p=><article key={p.id} className={card}>
           <h2>{p.day} · {p.memo} · {names[p.direction]} <Money v={p.amount} c={p.currency}/></h2>
@@ -164,7 +164,7 @@ function Voucher({book,draft,close,done}:{book:Book;draft:Draft;close:()=>void;d
           {amount("fee","رسوم إضافية بعملة المصدر","0")}
         </>:<label>الحساب المقابل<select className={field} name="contra" required defaultValue={pending?.contra||""}>
           <option value="" disabled>اختر الحساب</option>
-          {book.chart.filter(a=>!a.currency&&!a.automatic&&(!pending||a.code===pending.contra)).map(a=><option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
+          {book.chart.filter(a=>!a.currency&&(!!pending||!a.automatic)&&(!pending||a.code===pending.contra)).map(a=><option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}
         </select></label>}
         <label>مرجع البنك<input className={field} name="reference" required minLength={2} maxLength={80}/></label>
       </>}

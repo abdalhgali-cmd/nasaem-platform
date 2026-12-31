@@ -1,3 +1,4 @@
+import { payroll, payrollKinds, staffOnly, validatePayroll } from "./payroll.js";
 import { reports } from "./journal-reports.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -9,7 +10,7 @@ const assignedUser = {select:{id:true,fullName:true,organizationId:true,branch}}
 const price = { amount:true, currency:true };
 const input = z.object({
   clientKey:z.string().uuid(), day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  kind:z.enum(["OPEN","CLOSE","BILL","PAY","DEBT","COLLECT","COST","EXPENSE","IN","OUT","RECEIPT","REVERSE"]),
+  kind:z.enum(["OPEN","CLOSE","BILL","PAY","DEBT","COLLECT","COST","EXPENSE","IN","OUT","RECEIPT","REFUND_OUT","REVERSE",...payrollKinds]),
   amount:z.string().regex(/^\d{1,14}(\.\d{1,2})?$/), currency:z.string().regex(/^[A-Z]{3}$/),
   memo:z.string().trim().min(2).max(220),
   channel:z.enum(["CASH","BANK","BOOK"]),
@@ -26,18 +27,18 @@ function check(ok, message, statusCode = 400) {
   if (!ok) throw Object.assign(new Error(message), { statusCode });
 }
 
-async function snapshot(tx, organizationId) {
+export async function snapshot(tx, organizationId) {
   check(organizationId, "تعذر تحديد الوكالة", 403);
   const entries = await tx.financeEntry.findMany({ where:{organizationId},
     orderBy:[{createdAt:"desc"},{id:"desc"}], include:{actor:{select:{fullName:true}}} });
   const orders = await tx.order.findMany({ where:{organizationId,customer:{organizationId}},
     select:{id:true,branch,assignedUser,orderNumber:true,status:true,currency:true,totalAmount:true,customer:{select:{fullName:true}},
-      items:{select:{id:true,supplierCost:true,service:{select:{name:true}},supplier:{select:{name:true,code:true}}}},
-      payments:{select:{...price,id:true,paidAt:true,reviewedAt:true,status:true,kind:true,reviewStatus:true,receipt:{select:{receiptNo:true}}}}} });
+      createdAt:true,items:{select:{id:true,supplierCost:true,service:{select:{name:true}},supplier:{select:{name:true,code:true}}}},
+      payments:{select:{...price,id:true,createdAt:true,paidAt:true,reviewedAt:true,status:true,kind:true,reviewStatus:true,receipt:{select:{organizationId:true,receiptNo:true}}}}} });
   const requests = await tx.contactRequest.findMany({where:{organizationId,OR:[
     {invoice:{status:"APPROVED"}},{paymentReceipt:{organizationId}},{selectedOfferId:{not:null}}]},
-    select:{id:true,name:true,assignedUser,paymentConfirmedAt:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
-      selectedOffer:{select:{...price,contactRequestId:true}},refunds:{where:{organizationId},select:price},
+    select:{id:true,name:true,service:true,assignedUser,paymentConfirmedAt:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
+      selectedOffer:{select:{...price,contactRequestId:true}},refunds:{where:{organizationId},select:{...price,id:true,createdAt:true}},
       paymentReceipt:{select:{...price,id:true,paidAt:true,organizationId:true,orderReference:true,receiptNo:true,settlementAmount:true,settlementCurrency:true}}}});
   for (const item of [...orders,...requests]) {
     const user=item.assignedUser;
@@ -51,7 +52,21 @@ async function snapshot(tx, organizationId) {
     if (r.selectedOffer?.contactRequestId !== r.id) r.selectedOffer = null;
   }
   const active = activeEntries(entries);
-  return {entries,active,...statement(saleRows(orders,requests),active)};
+  for(const order of orders) for(const payment of order.payments) {
+    if(payment.receipt?.organizationId!==organizationId) payment.receipt=null;
+  }
+  const result=statement(saleRows(orders,requests),active);
+  const matched=await tx.treasuryEvent.findMany({where:{organizationId,OR:[{journalId:{not:null}},{kind:"REVERSE"}]},
+    select:{id:true,journalId:true,reverses:true}});
+  const used=new Set(activeEntries(matched).map(e=>e.journalId));
+  for(const e of active) if(e.kind==="REFUND_OUT") used.add(e.component);
+  for(const sale of result.transactions){
+    sale.receipts=sale.receipts.filter(r=>!used.has(r.id));
+    sale.openRefunds=sale.returns.filter(r=>!used.has("refund:"+r.id)).map(r=>({
+      id:"refund:"+r.id,amount:r.amount,currency:r.currency,label:sale.label
+    }));
+  }
+  return {entries,active,...result};
 }
 
 export async function journalView(user, day = businessDay()) {
@@ -72,7 +87,7 @@ export async function journalView(user, day = businessDay()) {
   return {day,today:businessDay(),report:reports(transactions,accounts,active,day.slice(0,7)),transactions,accounts,expenses:[...expenses.values()],
     pending:unsettled.map(e=>({day:e.day,currency:e.currency})),
     registers:currencies.map(c=>register(active,day,c)),
-    history:entries.filter(e=>e.day===day).map(e=>({
+    history:entries.filter(e=>e.day===day && (staffOnly(user)||!payrollKinds.includes(e.kind))).map(e=>({
       id:e.id,kind:e.kind,amount:money(e.amount).toFixed(2),currency:e.currency,channel:e.channel,memo:e.memo,
       account:e.account,party:e.party,reference:e.transactionKey,rate:e.rate,targetCurrency:e.targetCurrency,
       category:e.category,actor:e.actor.fullName,at:e.createdAt,reverses:e.reverses,active:current.has(e.id)
@@ -102,8 +117,8 @@ export async function postEntry(user, body) {
     const manager = ["SUPER_ADMIN","ADMIN"].includes(user.role);
     const sale = transactions.find(s=>s.key===b.transactionKey);
     const isCash = channel==="CASH";
-    const allowed = ["EXPENSE","COLLECT","PAY"].includes(kind) ? ["BANK","CASH"]
-      : ["RECEIPT","OUT","IN"].includes(kind) ? ["CASH"] : ["BOOK"];
+    const allowed = ["ADVANCE","WAGES","EXPENSE","COLLECT","PAY"].includes(kind) ? ["BANK","CASH"]
+      : ["RECEIPT","REFUND_OUT","OUT","IN"].includes(kind) ? ["CASH"] : ["BOOK"];
     check(allowed.includes(channel),"وسيلة حركة غير صحيحة");
     check(day===today || (kind==="CLOSE" && day<today && box.opening!==null),"سجّل الحركة بتاريخ اليوم بتوقيت السودان",409);
     check(amount.gt(0) || ["COST","OPEN","CLOSE","REVERSE"].includes(kind),"المبلغ يجب أن يكون موجباً");
@@ -111,7 +126,11 @@ export async function postEntry(user, body) {
     if (isCash || kind==="CLOSE") {
       check(box.opening!==null && box.counted===null,"افتح صندوق العملة أولاً أو راجع إقفال اليوم",409);
     }
-    if (isCash && ["PAY","EXPENSE","OUT"].includes(kind)) check(amount.lte(box.expected),"رصيد الصندوق لا يكفي",409);
+    if (isCash && ["REFUND_OUT","ADVANCE","WAGES","PAY","EXPENSE","OUT"].includes(kind)) check(amount.lte(box.expected),"رصيد الصندوق لا يكفي",409);
+    if (payrollKinds.includes(kind)) {
+      check(manager,"اعتماد الرواتب للمدير فقط",403);
+      await validatePayroll(tx,organizationId,active,b,row,check);
+    }
     if (kind==="OPEN") {
       const last = active.filter(e=>e.currency===currency && ["OPEN","CLOSE"].includes(e.kind))
         .sort((a,b)=>b.day.localeCompare(a.day) || a.kind.localeCompare(b.kind))[0];
@@ -136,6 +155,10 @@ export async function postEntry(user, body) {
       }
       if (old.kind==="COST") check(!active.some(e=>e.kind==="PAY" && e.component===old.id),"اعكس دفعات التكلفة المرتبطة أولاً",409);
       if (old.kind==="DEBT") check(amount.lte(accounts.find(a=>a.type==="customer" && a.account===old.account && a.currency===currency)?.balance ?? 0),"اعكس التحصيل أولاً",409);
+      if (payrollKinds.includes(old.kind)) {
+        check(payroll(active.filter(e=>e.id!==old.id)).every(r=>money(r.due).gte(0)&&money(r.advance).gte(0)),
+          "اعكس الدفعات أو الخصم أولاً",409);
+      }
       row.reverses=old.id;
     }
     if (["COST","BILL","PAY","DEBT","COLLECT"].includes(kind) && !(kind==="COST" && amount.isZero())) {
@@ -185,9 +208,17 @@ export async function postEntry(user, body) {
       row.targetCurrency=sale.currency;
       row.rate=b.rate;
     }
+    if(kind==="REFUND_OUT") {
+      const refund=sale?.openRefunds.find(r=>r.id===b.component);
+      check(refund && refund.currency===currency && amount.eq(refund.amount),"رد المبلغ غير مطابق أو سبق تسجيله",409);
+      row.transactionKey=sale.key;
+      row.component=refund.id;
+    }
     if (kind==="RECEIPT") {
       const receipt=sale?.receipts.find(r=>r.id===b.component);
       check(receipt && receipt.currency===currency && amount.eq(receipt.amount),"التحصيل غير مطابق أو سبق إدخاله للصندوق",409);
+      const matched=await tx.treasuryEvent.findMany({where:{organizationId,OR:[{journalId:receipt.id},{kind:"REVERSE"}]}});
+      check(!activeEntries(matched).length,"الإيصال مطابق لبنك بالفعل",409);
       row.transactionKey=sale.key; row.component=receipt.id;
     }
     const entry=await tx.financeEntry.create({data:row});
