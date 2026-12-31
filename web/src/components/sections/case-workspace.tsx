@@ -445,7 +445,7 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
   return (
     <main className="min-h-screen bg-section py-5 sm:py-6">
       <div className="mx-auto max-w-[110rem] px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="nh-desk-panel flex flex-wrap items-center justify-between gap-3 bg-card">
           <div>
             <h1 className="text-2xl font-black text-foreground sm:text-3xl">مساحة عمل الحالات</h1>
             {selectedId ? null : <p className="mt-1 max-w-2xl text-sm leading-7 text-muted-foreground">كل ما يخص الحالة في شاشة واحدة: الجاهزية، المسافرون، المستندات، المهام، والجهة المنفّذة.</p>}
@@ -474,7 +474,7 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
           <div className={`min-w-0 self-start rounded-2xl border border-border bg-card p-4 ${selectedId ? (wide ? "hidden" : "max-lg:hidden") : ""}`}>
             <label className="relative mb-3 block"><span className="sr-only">بحث بالاسم أو الهاتف أو رقم الطلب</span>
               <Search className="pointer-events-none absolute start-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
-              <input ref={searchBox} type="search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="اسم أو هاتف أو رقم الطلب" aria-keyshortcuts="/" className="h-10 w-full rounded-lg border border-border bg-background ps-9 pe-9 text-sm outline-none focus:border-primary" />
+              <input ref={searchBox} aria-label="اسم أو هاتف أو رقم الطلب" type="search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="اسم أو هاتف أو رقم الطلب" aria-keyshortcuts="/" className="h-10 w-full rounded-lg border border-border bg-background ps-9 pe-9 text-sm outline-none focus:border-primary" />
               <kbd aria-hidden="true" className="absolute end-2 top-2 grid size-6 place-items-center rounded border border-border text-xs text-muted-foreground max-lg:hidden">/</kbd></label>
             {/* Wraps on a phone: the heading and both filters never force sideways scrolling. */}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -647,7 +647,7 @@ function QueueSummaryCards({
           { label: "متأخرة", value: summary?.overdue },
           { label: "مكتملة", value: summary?.completed },
         ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div key={card.label} className="nh-desk-card rounded-2xl border border-border bg-card p-4 shadow-sm">
             <p className="text-xs font-bold text-muted-foreground">{card.label}</p>
             <p className="mt-1 text-3xl font-black text-foreground">{card.value ?? <span className="text-sm font-bold text-muted-foreground">غير متاح</span>}</p>
           </div>
@@ -660,6 +660,7 @@ function QueueSummaryCards({
           <button
             key={key}
             type="button"
+            aria-pressed={active === key}
             onClick={() => onSelect(key)}
             className={`min-h-10 rounded-full border px-3 text-sm font-bold transition ${
               active === key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"
@@ -759,7 +760,17 @@ function CaseDetail({
 
   const step = QUEUE_STEP[caseRow.readiness?.queue];
   return (
-    <div className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+    <div className="min-w-0 rounded-2xl border border-border bg-card p-3 [overflow-wrap:anywhere] sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#10274b] px-4 py-3 text-white">
+        <div>
+          <p className="text-xs font-bold text-[#ffcf62]">ملف الطلب</p>
+          <p className="font-bold">{caseRow.serviceRef?.name || caseRow.visaType?.name || caseRow.progress?.serviceKindLabel || "طلب خدمة"}</p>
+        </div>
+        <div className="text-sm">
+          <p>المسؤول: {caseRow.assignedUser?.fullName || "بلا موظف"}</p>
+          <p>الدفع: {PAYMENT_LABEL[caseRow.paymentStatus] || "غير محدد"}</p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-black text-foreground">{caseRow.name}</h2>
@@ -806,7 +817,7 @@ function CaseDetail({
       </div>
 
       {step ? (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-accent/60 bg-accent/5 p-4" data-testid="case-step">
+        <div className="nh-desk-panel mt-4 flex flex-wrap items-center justify-between gap-3 bg-muted" data-testid="case-step">
           <p><span className="block text-xs font-bold text-muted-foreground">الخطوة التالية</span><b className="text-lg">{caseRow.umrahQueue?.nextAction ?? step.text}</b>
             <span className="block text-sm text-muted-foreground">المسؤول: {caseRow.assignedUser?.fullName ?? "بلا موظف"}{caseRow.dueAt ? ` · الموعد: ${formatDate(caseRow.dueAt)}` : ""}</span></p>
           {tab !== step.tab ? <Button type="button" onClick={() => setTab(step.tab)}>افتح القسم</Button> : null}
@@ -844,14 +855,20 @@ function CaseDetail({
         </div>
       ) : null}
 
-      <div className="mt-4 flex gap-1 overflow-x-auto border-b border-border pb-2 lg:flex-wrap" role="group" aria-label="أقسام الملف">
+      <label className="mt-4 grid gap-2 text-sm font-bold lg:hidden">انتقل إلى قسم
+        <select value={tab} className="h-11 min-w-0 rounded-xl border border-border bg-background px-3"
+          onChange={event => setTab(event.target.value as CaseTab)}>
+          {tabs.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select>
+      </label>
+      <div className="mt-3 flex gap-2 overflow-x-auto border-b border-border pb-3 lg:flex-wrap" role="group" aria-label="أقسام الملف">
         {tabs.map((item) => (
           <button
             key={item.key}
             type="button"
             aria-pressed={tab === item.key}
             onClick={() => setTab(item.key)}
-            className={`min-h-10 whitespace-nowrap rounded-lg px-3 text-sm font-bold transition ${
+            className={`nh-choice min-h-11 shrink-0 whitespace-nowrap rounded-xl border border-border px-3 text-sm font-bold transition ${
               tab === item.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
             }`}
           >

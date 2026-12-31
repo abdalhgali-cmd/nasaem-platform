@@ -18,7 +18,7 @@ test("cases: «/» searches, a filter is saved and applied, and «رجوع» ret
   await expect(page.getByRole("button", { name: new RegExp(name) })).toBeVisible({ timeout: 15_000 });
 
   await page.keyboard.press("/");
-  await expect(page.getByRole("searchbox").or(page.locator('input[type="search"], input[placeholder*="بحث"], input[aria-label*="بحث"]')).first()).toBeFocused();
+  await expect(page.getByRole("searchbox", { name: "اسم أو هاتف أو رقم الطلب" })).toBeFocused();
   await page.keyboard.type(name);
   await expect(page.getByRole("button", { name: /TEST-UX ملف/ })).toHaveCount(1, { timeout: 15_000 });
   // What was searched for (a name, a phone) is never in the address.
@@ -51,6 +51,10 @@ test("cases: «/» searches, a filter is saved and applied, and «رجوع» ret
   }
   expect(await a11yProblems(page)).toEqual([]);
   // A refresh, or a link to a section, opens that section.
+  await page.setViewportSize({width: 390, height: 840});
+  await page.getByLabel("انتقل إلى قسم").selectOption("travelers");
+  await expect(page).toHaveURL(/tab=travelers/);
+  await page.setViewportSize({width: 1440, height: 900});
   await tabs.getByRole("button", { name: "السعر والدفع" }).click();
   await expect(page).toHaveURL(/tab=money/);
   await page.reload();
@@ -73,10 +77,63 @@ test("staff pages fit a phone", async ({ browser, page }) => {
   await loginAsSeededAdmin(page);
   const phone = await browser.newContext({ viewport: { width: 393, height: 727 }, isMobile: true, hasTouch: true, locale: "ar", baseURL: "http://localhost:3000", storageState: await page.context().storageState() });
   const small = await phone.newPage();
-  for (const path of ["", "/workboard", "/cases", "/payment-review", "/invoices", "/support", "/umrah", "/umrah/groups", "/egypt", "/ferries", "/services", "/visas", "/service-prices", "/users"]) {
+  for (const path of ["", "/manager", "/workboard", "/cases", "/payment-review", "/invoices", "/support", "/umrah", "/umrah/groups", "/egypt", "/ferries", "/services", "/visas", "/service-prices", "/users"]) {
     await small.goto(`/admin${path}`, { waitUntil: "networkidle" });
     await expect(small.locator("h1, h2").first()).toBeVisible({ timeout: 15_000 });
     expect.soft(await assertNoHorizontalOverflow(small), path || "/admin").toBeLessThanOrEqual(1);
   }
   await phone.close();
+});
+
+test("desk: filter payment evidence without submitting a decision", async ({ page }) => {
+  await loginAsSeededAdmin(page);
+  const items = ["أحمد", "مريم"].map((customerName, i) => ({
+    id: "desk-pay-" + i, reference: "TEST-" + i, customerName, source: "contact_request",
+    paymentStatus: "UNDER_REVIEW", service: "زيارة", amount: 20, currency: "SDG",
+    needsConfirmReason: !i, receiptDocumentId: i ? "test-doc" : null,
+  }));
+  await page.route("**/dashboard/operations", route => route.fulfill({json:{success:true,data:{items}}}));
+  await page.goto("/admin/payment-review");
+  const filters = page.getByRole("group", {name:"قوائم الدفعات"});
+  await filters.getByRole("button", {name:/تحتاج سبب التأكيد/}).click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.locator("article")).toContainText("أحمد");
+  await filters.getByRole("button", {name:/بإيصال مرفق/}).click();
+  await expect(page.getByTestId("payment-receipt-link")).toBeVisible();
+  await page.getByPlaceholder(/بحث بالعميل/).fill("TEST-٠");
+  await expect(page.locator("article")).toHaveCount(0);
+  await page.getByRole("button", {name:"مسح البحث"}).click();
+  await expect(page.locator("article")).toContainText("مريم");
+  await page.goto("/admin/invoices");
+  await page.locator('a[href="#finance-invoices"]').click();
+  await expect(page).toHaveURL(/#finance-invoices$/);
+});
+
+test("desk: filter staff by role and status, then inspect the manager's team by branch", async ({page}) => {
+  await loginAsSeededAdmin(page);
+  const users = ["أحمد","مريم"].map((fullName,i) => ({
+    id:"test-"+i, fullName, employeeNo:"TEST-"+i, role:i?"EMPLOYEE":"ACCOUNTANT",
+    status:i?"ACTIVE":"SUSPENDED", email:"staff"+i+"@example.org",
+  }));
+  await page.route("**/api/users", route => route.fulfill({json:{success:true,data:users}}));
+  await page.goto("/admin/users");
+  await page.getByRole("group",{name:"حالة الموظف"}).getByRole("button",{name:/موقوف/}).click();
+  await expect(page.getByLabel("حالة أحمد")).toBeVisible();
+  await page.getByLabel("تصفية حسب الدور").selectOption("EMPLOYEE");
+  await expect(page.getByText("لا توجد نتائج.",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:/جميع الحسابات/}).click();
+  await expect(page.getByLabel("حالة مريم")).toBeVisible();
+
+  const employees = users.map((u,i)=>({id:u.id,name:u.fullName,branch:i?"كسلا":"بورتسودان",open:i,completed:1}));
+  await page.route("**/manager-overview",route => route.fulfill({json:{success:true,data:{
+    at:"2026-12-31", employees, branches:[], departments:[],
+    cards:[{key:"work",label:"طلبات",group:"العمل",count:1},{key:"money",label:"دفعات",group:"المال",count:1}],
+  }}}));
+  await page.goto("/admin/manager");
+  await page.getByRole("group",{name:"عرض مؤشرات المدير"}).getByRole("button",{name:"المال"}).click();
+  await expect(page.getByTestId("card-money")).toBeVisible();
+  await expect(page.getByTestId("card-work")).toHaveCount(0);
+  await page.getByPlaceholder("بحث بالموظف أو الفرع").fill("كسلا");
+  await expect(page.locator("table tbody tr")).toHaveCount(1);
+  await expect(page.locator("table tbody tr")).toContainText("مريم");
 });

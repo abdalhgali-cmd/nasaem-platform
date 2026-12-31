@@ -21,10 +21,10 @@ export function InvoicesManager() {
   const [notice, setNotice] = React.useState<{ tone: "error" | "success"; text: string } | null>(null);
   const say = React.useCallback<Say>((tone, text) => setNotice({ tone, text }), []);
   return (
-    <div className="mx-auto max-w-6xl space-y-6 px-4 py-7 sm:px-6 lg:px-10">
+    <div className="mx-auto max-w-[1560px] space-y-4 px-4 pb-6 sm:px-6 lg:px-8">
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
-      <Reconciliations say={say} />
-      <Invoices say={say} />
+      <div id="finance-settlements" className="scroll-mt-20"><Reconciliations say={say} /></div>
+      <div id="finance-invoices" className="scroll-mt-20"><Invoices say={say} /></div>
       <Signature say={say} />
     </div>
   );

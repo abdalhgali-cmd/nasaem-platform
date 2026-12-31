@@ -1,6 +1,7 @@
 "use client";
 /* eslint-disable react-hooks/set-state-in-effect -- initial queue data loading synchronizes with the API. */
 
+import { DeskChoices, DeskSearch, deskMatches } from "@/components/admin/desk-controls";
 import * as React from "react";
 import Link from "next/link";
 import { CheckCircle2, CreditCard, ExternalLink, FileText, RefreshCw, XCircle } from "lucide-react";
@@ -37,6 +38,9 @@ function formatAmount(amount: string | number | null | undefined, currency: stri
 }
 
 export default function PaymentReviewPage() {
+  const [query, setQuery] = React.useState("");
+  const [queue, setQueue] = React.useState("all");
+  const [loaded, setLoaded] = React.useState(false);
   const [items, setItems] = React.useState<Item[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [workingId, setWorkingId] = React.useState<string | null>(null);
@@ -55,6 +59,7 @@ export default function PaymentReviewPage() {
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.success) throw new Error(payload?.message || "تعذر تحميل الدفعات");
       const data = payload.data as Payload;
+      setLoaded(true);
       setItems(
         (data.items || []).filter(
           (item) => (item.source === "contact_request" && item.paymentStatus === "UNDER_REVIEW") || (item.source === "order" && item.pendingPayment),
@@ -145,17 +150,25 @@ export default function PaymentReviewPage() {
 
   React.useEffect(() => { void load(); }, []);
 
+  const scoped = items.filter(item => deskMatches(query, [item.reference, item.customerName, item.service, item.phone]));
+  const queues = [
+    {key: "all", label: "كل الدفعات", match: () => true},
+    {key: "receipt", label: "بإيصال مرفق", match: (item: Item) => Boolean(item.receiptDocumentId)},
+    {key: "reason", label: "تحتاج سبب التأكيد", match: (item: Item) => Boolean(item.needsConfirmReason)},
+    {key: "order", label: "طلبات مباشرة", match: (item: Item) => item.source === "order"},
+  ];
+  const visible = scoped.filter(queues.find(option => option.key === queue)?.match ?? (() => true));
   return <AdminShell>
-    <main className="min-h-screen bg-section py-8 sm:py-10">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-7">
+    <main className="min-h-screen bg-section py-5">
+      <div className="mx-auto max-w-[1560px] px-4 sm:px-6 lg:px-8">
+        <div className="nh-desk-panel flex flex-wrap items-center justify-between gap-4 bg-card">
           <div>
-            <p className="text-xs font-bold text-muted-foreground">نسائم الحرمين</p>
+            <p className="text-xs font-bold text-muted-foreground">المركز المالي</p>
             <h1 className="mt-1 text-2xl font-black sm:text-3xl">مراجعة الدفعات</h1>
             <p className="mt-2 text-sm leading-7 text-muted-foreground">طلبات التواصل والطلبات التي أعلن أصحابها عن التحويل وتحتاج تأكيد الموظف أو المحاسب.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
+            <Button type="button" variant="outline" onClick={() => void load()} disabled={loading || workingId !== null}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
             <Button asChild variant="outline"><Link href="/admin/invoices">الفواتير والتسويات</Link></Button>
             <Button asChild variant="gold"><Link href="/admin">مركز العمليات</Link></Button>
           </div>
@@ -164,12 +177,18 @@ export default function PaymentReviewPage() {
         {message ? <div className="mt-5 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-700"><CheckCircle2 className="size-5" />{message}</div> : null}
         {error ? <div className="mt-5 rounded-2xl border border-destructive/20 bg-destructive/5 p-4 text-sm font-bold text-destructive">{error}</div> : null}
 
-        <section className="mt-6 rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
+        <section className="mt-4 grid min-w-0 grid-cols-1 gap-4 rounded-2xl border border-border bg-card p-3 shadow-sm sm:p-5">
+          <DeskSearch label="بحث بالعميل أو الهاتف أو الخدمة أو المرجع" value={query} change={setQuery} />
+          <DeskChoices label="قوائم الدفعات" value={queue} change={setQueue} options={queues.map(({key,label,match}) =>
+            ({key,label,count:loaded && !loading ? scoped.filter(match).length : undefined}))} />
+          {loaded && !loading && <p role="status" className="text-sm text-muted-foreground">عرض {visible.length} من {items.length} دفعة</p>}
+          {loaded && !loading && !visible.length && items.length > 0 &&
+            <button type="button" className="min-h-11 text-sm font-bold text-primary" onClick={() => { setQuery(""); setQueue("all"); }}>لا توجد نتائج مطابقة. عرض كل الدفعات</button>}
           {loading ? <div className="py-10 text-center text-sm text-muted-foreground">جاري تحميل الدفعات...</div> : null}
-          {!loading && items.length === 0 ? <div className="py-10 text-center font-semibold text-emerald-700">لا توجد دفعات بانتظار المراجعة.</div> : null}
+          {loaded && !loading && items.length === 0 ? <div className="py-10 text-center font-semibold text-emerald-700">لا توجد دفعات بانتظار المراجعة.</div> : null}
           <div className="grid gap-4">
-            {items.map((item) => (
-              <article key={`${item.source}-${item.id}`} className="rounded-2xl border border-border bg-background p-4 sm:p-5">
+            {visible.map((item) => (
+              <article key={`${item.source}-${item.id}`} className="nh-desk-card min-w-0 rounded-2xl border border-border bg-background p-4 [overflow-wrap:anywhere] sm:p-5">
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                   <div className="flex items-start gap-3">
                     <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700"><CreditCard className="size-5" /></div>
@@ -190,11 +209,11 @@ export default function PaymentReviewPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button type="button" variant="gold" onClick={() => void confirmPayment(item)} disabled={workingId === item.id}>
+                    <Button type="button" variant="gold" onClick={() => void confirmPayment(item)} disabled={workingId !== null || loading}>
                       <CheckCircle2 className="size-4" />{workingId === item.id ? "جارٍ التأكيد..." : "تأكيد الدفع"}
                     </Button>
                     {item.pendingPayment || item.source === "contact_request" ? (
-                      <Button type="button" variant="outline" className="text-destructive" onClick={() => { setRejectingId(rejectingId === item.id ? null : item.id); setRejectReason(""); }}>
+                      <Button type="button" variant="outline" className="text-destructive" disabled={loading || workingId !== null} onClick={() => { setRejectingId(rejectingId === item.id ? null : item.id); setRejectReason(""); }}>
                         <XCircle className="size-4" />رفض
                       </Button>
                     ) : null}
@@ -243,7 +262,7 @@ export default function PaymentReviewPage() {
                       placeholder="سبب رفض الدفعة (سيصل للعميل)"
                       className="h-11 flex-1 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
                     />
-                    <Button type="button" variant="outline" className="text-destructive" onClick={() => void rejectPayment(item)} disabled={workingId === item.id}>
+                    <Button type="button" variant="outline" className="text-destructive" onClick={() => void rejectPayment(item)} disabled={workingId !== null || loading}>
                       {workingId === item.id ? "جارٍ الرفض..." : "تأكيد الرفض"}
                     </Button>
                   </div>

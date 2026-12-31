@@ -44,7 +44,7 @@ export function BranchesManager() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-7 sm:px-6 lg:px-10" data-testid="branches">
+    <div id="staff-branches" className="mx-auto max-w-[1560px] scroll-mt-20 px-4 pb-7 sm:px-6 lg:px-8" data-testid="branches">
       <Card title="الفروع" icon={<Building2 className="size-4" aria-hidden="true" />} aside={canEdit ? <button type="button" className={cx(btn.base, btn.secondary, btn.sm)} onClick={() => setForm(EMPTY)}><Plus aria-hidden="true" />إضافة فرع</button> : null}>
         <div className="space-y-4 p-5">
           {rows === null ? (notice ? null : <Loader2 className="size-5 animate-spin" aria-label="جارٍ التحميل" />) : rows.length ? (
