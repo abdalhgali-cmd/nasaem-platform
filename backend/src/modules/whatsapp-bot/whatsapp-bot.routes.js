@@ -1,3 +1,8 @@
+import { unlink } from "node:fs/promises";
+import { canLink, requestScope } from "./inbox-image.js";
+import { downloadMedia } from "./transport.js";
+import { requireFeatureEnabled } from "../feature-flags/feature-flags.middleware.js";
+import { CONTACT_REQUEST_DOCUMENT_DIR, detectMimeTypeFromSignature, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
 // «نسيم» HTTP surface.
 //
 // PUBLIC (Meta only): GET/POST /webhook — verify token + X-Hub-Signature-256
@@ -187,7 +192,7 @@ router.get("/admin/conversations", requireRole(...STAFF), async (req, res, next)
 
 router.get("/admin/conversations/:id", requireRole(...STAFF), async (req, res, next) => {
   try {
-    const conversation = await prisma.waConversation.findUnique({ where: { id: req.params.id }, include: { messages: { orderBy: { createdAt: "asc" }, take: 300 } } });
+    const conversation = await prisma.waConversation.findUnique({ where: { id: req.params.id }, include: { messages: { orderBy: { createdAt: "desc" }, take: 300 } } });
     if (!conversation) return res.status(404).json({ success: false, message: "Conversation not found" });
     const names = await staffNames([conversation.assignedUserId, ...conversation.messages.map((m) => m.staffUserId)]);
     // Cost, account and margin are shown only to managers.
@@ -201,8 +206,8 @@ router.get("/admin/conversations/:id", requireRole(...STAFF), async (req, res, n
         trip: tripSummary(conversation.slots || {}),
         assignedTo: names.get(conversation.assignedUserId) || null,
         windowOpen: Boolean(conversation.lastInboundAt && Date.now() - conversation.lastInboundAt.getTime() < 24 * 3600 * 1000),
-        messages: conversation.messages.map((m) => ({
-          id: m.id, direction: m.direction, author: m.author, kind: m.kind, body: m.body, transcript: m.transcript, status: m.status,
+        messages: conversation.messages.slice().reverse().map((m) => ({
+          linked: Boolean(m.meta?.linkedDocument), id: m.id, direction: m.direction, author: m.author, kind: m.kind, body: m.body, transcript: m.transcript, status: m.status,
           intent: m.intent, error: m.error, createdAt: m.createdAt, sentAt: m.sentAt, staffName: names.get(m.staffUserId) || null,
           quote: m.meta?.quote ? (showCost ? m.meta.quote : { kind: m.meta.quote.kind, sale: m.meta.quote.sale, reason: m.meta.quote.reason }) : null,
           parser: m.meta?.parser || null, simulated: Boolean(m.meta?.simulated), deliveryStatus: m.meta?.deliveryStatus || null,
@@ -210,6 +215,70 @@ router.get("/admin/conversations/:id", requireRole(...STAFF), async (req, res, n
       },
     });
   } catch (error) { next(error); }
+});
+
+const imagePath = "/admin/conversations/:id/images/:messageId";
+async function inboxImage(req, res, next) {
+  res.set("Cache-Control", "private, no-store");
+  const row = await prisma.waMessage.findFirst({
+    where: { id: req.params.messageId, conversationId: req.params.id, author: "CUSTOMER", direction: "INBOUND", kind: "IMAGE" },
+    include: { conversation: true }
+  });
+  const scope = requestScope(req.user, row?.conversation);
+  if (!scope || !row?.mediaId || row.meta?.simulated) return res.status(403).json({ success: false, message: "المعاينة للمدير أو الموظف المكلّف بالمحادثة فقط." });
+  if (!canLink(row.meta)) return res.status(409).json({ success: false, message: "تم ربط الصورة مسبقاً." });
+  if (req.user.role === "EMPLOYEE" && !await prisma.contactRequest.findFirst({where: scope, select: {id:true}})) {
+    return res.status(403).json({ success:false, message:"يحتاج الموظف إلى طلب مفتوح مكلّف به لنفس الرقم. حوّل المراجعة للمدير." });
+  }
+  let media;
+  try { media = await downloadMedia(row.mediaId); }
+  catch { return res.status(422).json({ success: false, message: "تعذر تحميل الصورة. اطلب إعادة إرسالها." }); }
+  const mime = detectMimeTypeFromSignature(media.bytes);
+  if (!["image/jpeg", "image/png"].includes(mime) || mime !== media.mimeType.split(";")[0] || media.bytes.length > 5 * 1024 * 1024) {
+    return res.status(422).json({ success: false, message: "اطلب صورة JPG أو PNG بحجم لا يتجاوز ٥ ميغابايت." });
+  }
+  res.locals.inbox = { row, scope, mime, bytes: media.bytes };
+  next();
+}
+router.get(imagePath, requireRole(...STAFF), requireFeatureEnabled("DOCUMENTS"), inboxImage, async (req, res) => {
+  const { row, scope, mime, bytes } = res.locals.inbox;
+  const requests = await prisma.contactRequest.findMany({ where: scope, orderBy: { createdAt: "desc" },
+    select: { id: true, service: true, createdAt: true, travelers: { select: { id: true, fullName: true } } } });
+  await logActivity({ userId: req.user.id, action: "WHATSAPP_IMAGE_VIEW", entity: "WaMessage", entityId: row.id, req });
+  res.json({ success: true, data: { requests, mime, image: bytes.toString("base64") } });
+});
+
+router.post(imagePath + "/passport", requireRole(...STAFF), requireFeatureEnabled("DOCUMENTS"), inboxImage, async (req, res, next) => {
+  const { row, mime, bytes } = res.locals.inbox;
+  const parsed = z.object({ requestId: z.string().min(1), travelerId: z.string().min(1), verified: z.literal(true) }).strict().safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, message: "طابق الصورة مع المسافر أولاً." });
+  const { requestId, travelerId } = parsed.data;
+  const fileName = mime === "image/jpeg" ? "passport.jpg" : "passport.png";
+  const name = generateUniqueFilename(fileName);
+  const id = "wa_" + row.id;
+  let saved;
+  try {
+    const linked = await prisma.$transaction(async tx => {
+      const current = await tx.waConversation.findUnique({ where: { id: row.conversationId } });
+      const scope = requestScope(req.user, current);
+      if (!scope || !await tx.contactRequest.findFirst({ where: { ...scope, id: requestId, travelers: { some: { id: travelerId } } }, select: { id: true } })) return false;
+      const claim = await tx.waMessage.updateMany({ where: { id: row.id, meta: { equals: row.meta } },
+        data: { meta: { ...row.meta, linkedDocument: id, linkedBy: req.user.id } } });
+      if (!claim.count) return false;
+      saved = saveBufferToDirectory(bytes, CONTACT_REQUEST_DOCUMENT_DIR, name);
+      await tx.contactRequestDocument.create({ data: { id, contactRequestId: requestId, travelerId, fileName,
+        storagePath: "contact-request-documents/" + name, label: "صورة الجواز من واتساب", sizeBytes: bytes.length,
+        mimeType: mime, status: "PENDING", classification: "INTERNAL_DOCUMENT" } });
+      return true;
+    }, { isolationLevel: "Serializable" });
+    if (!linked) return res.status(409).json({ success: false, message: "راجع الطلب والمسافر وحالة الربط." });
+  } catch (error) {
+    if (saved && !(await prisma.contactRequestDocument.findUnique({ where: { id } }))) await unlink(saved).catch(() => {});
+    if (["P2002", "P2034"].includes(error.code)) return res.status(409).json({ success: false, message: "تغيّرت البيانات. حدّث المحادثة." });
+    return next(error);
+  }
+  await logActivity({ userId: req.user.id, action: "WHATSAPP_PASSPORT_LINK", entity: "ContactRequestDocument", entityId: id, req });
+  res.json({ success: true });
 });
 
 const ReplyBody = z.object({ text: z.string().trim().min(1).max(4000) });

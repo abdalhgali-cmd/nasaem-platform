@@ -11,6 +11,7 @@
 //   the network or Meta fails; a reply that could not be sent within
 //   replyExpiryMinutes is not sent late — staff are alerted instead.
 // - After a restart the worker resumes stored, unanswered messages.
+import { inboundImage, imageTurn } from "./inbox-image.js";
 import prismaPackage from "@prisma/client";
 import prisma from "../../config/database.js";
 import { createNotification } from "../../utils/notifications.js";
@@ -35,6 +36,8 @@ export const maskPhone = (waId) => (waId ? `${String(waId).slice(0, 5)}•••
 // ---------------------------------------------------------------- inbound
 
 function messageText(message) {
+  const image = inboundImage(message);
+  if (image) return image;
   switch (message.type) {
     case "text": return { kind: "TEXT", body: message.text?.body || "" };
     case "audio": return { kind: "AUDIO", body: null, mediaId: message.audio?.id || null };
@@ -218,7 +221,10 @@ export async function processConversation(conversationId, { config = botConfig()
         const combined = texts.filter(Boolean).join("\n").trim();
         let result;
         let understanding = null;
-        if (!combined) {
+        const review = imageTurn(pending, conversation.slots);
+        if (review) {
+          result = review;
+        } else if (!combined) {
           const voice = pending.some((m) => m.kind === "AUDIO");
           result = { reply: voice ? TEXT.voiceNoTranscript : TEXT.unsupported, intent: voice ? "VOICE_UNREADABLE" : "UNSUPPORTED", slots: conversation.slots || {}, attention: voice ? "VOICE_NOT_TRANSCRIBED" : null };
         } else {
@@ -418,6 +424,7 @@ export function tripSummary(slots = {}) {
   return parts.join(" · ");
 }
 export function reasonLabel(reason) {
+  if (reason === "IMAGE_REVIEW") return "صورة واردة تحتاج مراجعة";
   if (!reason) return "";
   if (reason.startsWith("PRICE_")) return `لا يوجد سعر صالح للعرض (${reason.slice(6)})`;
   return REASONS[reason] || reason;
