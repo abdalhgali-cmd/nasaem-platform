@@ -15,6 +15,7 @@ import { minor, financialDay, checkAllocation, requireIntake as check } from "./
 
 // Evidence and allocations only. The payment that generated each official
 // receipt is already booked. No second Payment, sale, or cash entry here.
+const DROP = "CUSTODY_DEPOSIT";
 const IN = "EXTERNAL_INTAKE";
 const DECISION = "EXTERNAL_DECISION";
 const USED = "EXTERNAL_ALLOCATION";
@@ -58,10 +59,37 @@ async function claimMessage(tx, user, message, id) {
   check(claim.count === 1, "سبق استخدام الرسالة أو تغيّرت");
 }
 
-export async function submitExternal(req, res) {
+const deposit = intake.omit({payer:true}).extend({destination:z.enum(["AGENCY","CASH"])}).strict();
+const depositDecision = z.union([
+  z.object({action:z.literal("APPROVE"), verified:z.literal(true), reason:z.string().trim().min(4).max(500)}).strict(),
+  z.object({action:z.literal("REJECT"), reason:z.string().trim().min(4).max(500)}).strict()
+]);
+function balance(parent, drops, actions) {
+  let remaining=minor(parent.payload.amount);
+  let pending=false;
+  for(const d of drops){
+    const decision=actions.get(d.id);
+    if(!decision) pending=true;
+    if(decision?.payload.action==="APPROVE") remaining-=minor(d.payload.amount);
+  }
+  check(remaining>=0,"راجع رصيد العهدة");
+  return {remaining:(remaining/100).toFixed(2),pending};
+}
+async function custody(tx,organizationId,id) {
+  const parent=await tx.financeControl.findFirst({where:{organizationId,id,kind:IN}});
+  check(parent && parent.payload.destination==="PERSONAL" && parent.payload.holder?.id,"العهدة غير موجودة",404);
+  const drops=await tx.financeControl.findMany({where:{organizationId,kind:DROP,payload:{path:["parentId"],equals:id}}});
+  const decisions=await tx.financeControl.findMany({where:{organizationId,kind:DECISION,scope:{in:[id,...drops.map(d=>d.id)]}}});
+  const actions=new Map(decisions.map(d=>[d.scope,d]));
+  check(actions.get(id)?.payload.action==="MATCH","طابق سندات التحصيل أولاً");
+  return {parent,...balance(parent,drops,actions)};
+}
+export const submitExternal=(req,res)=>submit(req,res,null);
+export const submitDeposit=(req,res)=>submit(req,res,req.params.id);
+async function submit(req, res, parentId) {
   const user = req.user;
   const organizationId = org(user);
-  const parsed = intake.safeParse(req.body);
+  const parsed = (parentId ? deposit : intake).safeParse(req.body);
   check(parsed.success, "أكمل بيانات التحصيل وتحقق من العملة", 400);
   const input = parsed.data;
   const reference = normalizeTransferReference(input.reference);
@@ -82,8 +110,14 @@ export async function submitExternal(req, res) {
   try {
     result = await prisma.$transaction(async tx => {
       await lock(tx, organizationId);
+      if(parentId){
+        const {parent,pending,remaining}=await custody(tx,organizationId,parentId);
+        check(!pending,"هناك توريد قيد المراجعة");
+        check(input.day>=parent.payload.day,"تاريخ التوريد يسبق التحصيل",400);
+        check(input.currency===parent.payload.currency && remaining!=="0.00" && minor(amount)<=minor(remaining),"راجع عملة العهدة والمبلغ المتبقي");
+      }
       const matches = await tx.financeControl.findMany({
-        where:{ organizationId, kind:IN, OR:[
+        where:{ organizationId, kind:{in:[IN,DROP]}, OR:[
           {payload:{path:["reference"],equals:reference}},
           {payload:{path:["fingerprint"],equals:fingerprint}}
         ]}, select:{id:true}
@@ -98,7 +132,8 @@ export async function submitExternal(req, res) {
         select:{id:true,fullName:true}
       }) : null;
       check(input.destination !== "PERSONAL" || holder, "راجع الرقم الوظيفي لصاحب العهدة", 400);
-      const row = await record(tx,user,IN,name,{
+      const row = await record(tx,user,parentId ? DROP : IN,name,{
+        ...(parentId ? {parentId} : {}),
         ...input, reference, amount, holder, fingerprint, mime,
         channel:inbox ? "WHATSAPP" : "MANUAL", messageId:inbox?.row.id ?? null
       });
@@ -109,20 +144,37 @@ export async function submitExternal(req, res) {
     await unlink(file).catch(()=>{});
     throw error;
   }
-  await audit(req,"EXTERNAL_SUBMITTED",result.id);
+  await audit(req,parentId ? "CUSTODY_SUBMITTED" : "EXTERNAL_SUBMITTED",result.id);
   res.status(201).json({success:true,data:result});
 }
 
 export async function externalQueue(req,res) {
   const organizationId = org(req.user);
   const rows = await prisma.financeControl.findMany({
-    where:{organizationId,kind:{in:[IN,DECISION]}}, include:{actor}, orderBy:{createdAt:"desc"}
+    where:{organizationId,kind:{in:[IN,DROP,DECISION]}}, include:{actor}, orderBy:{createdAt:"desc"}
   });
   const actions = new Map(rows.filter(r=>r.kind===DECISION).map(r=>[r.scope,r]));
+  const grouped=new Map();
+  for(const row of rows.filter(r=>r.kind===DROP)){
+    const id=row.payload.parentId;
+    if(!grouped.has(id)) grouped.set(id,[]);
+    grouped.get(id).push(row);
+  }
   const data = rows.filter(r=>r.kind===IN).map(r=>{
     const {amount,currency,payer,day,reference,channel,receiver,destination,holder,note} = r.payload;
     const d = actions.get(r.id);
-    return {id:r.id,amount,currency,payer,day,reference,channel,receiver,destination,note,
+    const deposits=grouped.get(r.id)??[];
+    const custody=holder && d?.payload.action==="MATCH" ? {
+      ...balance(r,deposits,actions),
+      deposits:deposits.map(x=>{
+        const decision=actions.get(x.id);
+        const {amount,day,reference,receiver,destination,note}=x.payload;
+        return {id:x.id,amount,day,reference,receiver,destination,note,by:x.actor.fullName,
+          canReview:!decision && ![x.actorId,r.actorId,holder.id].includes(req.user.id),
+          decision:decision ? {...decision.payload,by:decision.actor.fullName,at:decision.createdAt}:null};
+      })
+    }:null;
+    return {custody,id:r.id,amount,currency,payer,day,reference,channel,receiver,destination,note,
       holder:holder?.fullName, enteredBy:r.actor.fullName, createdAt:r.createdAt,
       canReview:!d && req.user.id!==r.actorId && req.user.id!==holder?.id,
       decision:d ? {...d.payload,by:d.actor.fullName,at:d.createdAt} : null};
@@ -137,7 +189,7 @@ async function loadProof(row) {
   return bytes;
 }
 export async function externalProof(req,res) {
-  const row = await prisma.financeControl.findFirst({where:{organizationId:org(req.user),id:req.params.id,kind:IN}});
+  const row = await prisma.financeControl.findFirst({where:{organizationId:org(req.user),id:req.params.id,kind:{in:[IN,DROP]}}});
   check(row,"التحصيل غير موجود",404);
   const bytes = await loadProof(row);
   await audit(req,"EXTERNAL_PROOF_VIEW",row.id);
@@ -189,4 +241,27 @@ export async function reviewExternal(req,res) {
   },{isolationLevel:"ReadCommitted",timeout:15000});
   await audit(req,"EXTERNAL_"+b.action,req.params.id);
   res.set("Cache-Control","private, no-store").json({success:true,data:result});
+}
+
+export async function decideDeposit(req,res){
+  const user=req.user;
+  const organizationId=org(user);
+  const parsed=depositDecision.safeParse(req.body);
+  check(parsed.success,"أدخل سبب القرار وأكّد التحقق عند الاعتماد",400);
+  const b=parsed.data;
+  const result=await prisma.$transaction(async tx=>{
+    await lock(tx,organizationId);
+    const row=await tx.financeControl.findFirst({where:{organizationId,id:req.params.id,kind:DROP}});
+    check(row,"التوريد غير موجود",404);
+    const {parent,remaining}=await custody(tx,organizationId,row.payload.parentId);
+    check(![row.actorId,parent.actorId,parent.payload.holder.id].includes(user.id),"يلزم مراجع مستقل للتوريد",403);
+    check(!await tx.financeControl.findFirst({where:{organizationId,kind:DECISION,scope:row.id}}),"سبق حسم التوريد");
+    if(b.action==="APPROVE"){
+      check(row.payload.currency===parent.payload.currency && remaining!=="0.00" && minor(row.payload.amount)<=minor(remaining),"راجع رصيد العهدة");
+      await loadProof(row);
+    }
+    return record(tx,user,DECISION,row.id,{...b,parentId:parent.id});
+  },{isolationLevel:"ReadCommitted",timeout:15000});
+  await audit(req,"CUSTODY_"+b.action,req.params.id);
+  res.json({success:true,data:result});
 }

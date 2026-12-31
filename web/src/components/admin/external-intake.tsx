@@ -10,7 +10,9 @@ const box = "min-w-0 space-y-3 rounded-2xl border bg-card p-4 [overflow-wrap:any
 const dest = { AGENCY:"حساب الوكالة", CASH:"نقد في الصندوق", PERSONAL:"عهدة شخصية" };
 type Line = {id:string;receiptNo:string;customer:string;amount:string;currency:string;order?:string;reference?:string};
 type Preview = { revision:string; lines:Line[] };
-type Entry = { id:string; day:string; channel:string; reference:string; amount:string; currency:string; payer:string; receiver:string;
+type Deposit = {id:string;amount:string;day:string;reference:string;receiver:string;destination:"CASH"|"AGENCY";by:string;note:string;canReview:boolean;
+  decision:null|{action:"APPROVE"|"REJECT";reason:string;by:string;at:string}};
+type Entry = { custody:null|{remaining:string;pending:boolean;deposits:Deposit[]}; id:string; day:string; channel:string; reference:string; amount:string; currency:string; payer:string; receiver:string;
   destination:keyof typeof dest; holder?:string; enteredBy:string; note:string; canReview:boolean; createdAt:string;
   decision:null|{action:"MATCH"|"REJECT";reason:string;by:string;at:string;lines?:Line[]} };
 const message = (e:unknown) => e instanceof Error ? e.message : "تعذر تنفيذ العملية";
@@ -100,7 +102,7 @@ function Review({entry,refresh}:{entry:Entry;refresh:(text:string)=>void}) {
     <p>المرجع <bdi>{entry.reference}</bdi> · {dest[entry.destination]} · {entry.holder} {entry.receiver}</p>
     <p>{entry.channel==="WHATSAPP"?"واتساب":"إدخال يدوي"} · سجّله {entry.enteredBy} · {time(entry.createdAt)}</p>
     {entry.note && <p>{entry.note}</p>}
-    {entry.holder && <p className="font-bold">المطابقة مع السندات لا تُسقط العهدة الشخصية.</p>}
+    {entry.holder && !entry.custody && <p className="font-bold">المطابقة مع السندات لا تُسقط العهدة الشخصية.</p>}
     <button type="button" className={secondary} disabled={busy} onClick={()=>{if(proof){show("");verify(false);}else void run("VIEW");}}>{proof?"إخفاء الإثبات":"عرض الإثبات"}</button>
     {proof && <div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -120,8 +122,86 @@ function Review({entry,refresh}:{entry:Entry;refresh:(text:string)=>void}) {
           <button className={secondary} type="button" disabled={reason.trim().length<4} onClick={()=>void run("REJECT")}>رفض الإثبات</button>
         </div>
       </fieldset>}
+    <Custody entry={entry} refresh={refresh}/>
     {error && <p role="alert" className="text-destructive">{error}</p>}
   </div>;
+}
+
+type Refresh = (s:string)=>void;
+function DepositRow({item,refresh,currency}:{item:Deposit;refresh:Refresh;currency:string}){
+  const [proof,show]=React.useState("");
+  const [busy,lock]=React.useState(false);
+  const [error,fail]=React.useState("");
+  const [reason,explain]=React.useState("");
+  const [verified,verify]=React.useState(false);
+  async function run(action:"VIEW"|"APPROVE"|"REJECT"){
+    if(busy)return;
+    lock(true);fail("");
+    try{
+      const url=endpoint+"/"+encodeURIComponent(item.id);
+      if(action==="VIEW"){
+        const {data}=await adminRequest<{data:{mime:string;image:string}}>(url+"/proof");
+        show("data:"+data.mime+";base64,"+data.image);
+        return;
+      }
+      await post(url+"/deposit-review",action==="APPROVE"?{action,verified,reason}:{action,reason});
+      refresh(action==="APPROVE"?"اعتُمد التوريد وتحدّث الرصيد":"رُفض التوريد وبقي الرصيد كما هو");
+    }catch(e){fail(message(e));}finally{lock(false);}
+  }
+  const d=item.decision;
+  return <div className={box}>
+    <strong>{d?(d.action==="APPROVE"?"توريد معتمد":"توريد مرفوض"):"توريد بانتظار المراجعة"} · <bdi>{item.amount} {currency}</bdi></strong>
+    <p>{item.day} · {dest[item.destination]} · {item.receiver} · <bdi>{item.reference}</bdi></p>
+    <p>سجّله {item.by} · {item.note}</p>
+    <button type="button" className={secondary} disabled={busy} onClick={()=>{if(proof){show("");verify(false);}else void run("VIEW");}}>{proof?"إخفاء السند":"عرض سند التوريد"}</button>
+    {proof && <div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img className="max-h-[60vh] w-full object-contain" src={proof} alt="سند التوريد"/>
+    </div>}
+    {d?<p>{d.by} · {time(d.at)} · {d.reason}</p>:!item.canReview?<p>بانتظار مراجع مستقل عن صاحب العهدة ومدخلي التحصيل والتوريد.</p>:
+      <fieldset disabled={busy} className="space-y-3">
+        <label><input type="checkbox" disabled={!proof} checked={verified} onChange={e=>verify(e.target.checked)}/> تحققت من وصول المبلغ ومرجعه في كشف الوكالة أو سجل الصندوق</label>
+        <label className="block">بيان الاعتماد أو سبب الرفض<input className={input} maxLength={500} value={reason} onChange={e=>explain(e.target.value)}/></label>
+        <div className="flex flex-wrap gap-2">
+          <button className={button} type="button" disabled={!verified||reason.trim().length<4} onClick={()=>void run("APPROVE")}>اعتماد التوريد</button>
+          <button className={secondary} type="button" disabled={reason.trim().length<4} onClick={()=>void run("REJECT")}>رفض التوريد</button>
+        </div>
+      </fieldset>}
+    {error&&<p role="alert">{error}</p>}
+  </div>;
+}
+function Custody({entry,refresh}:{entry:Entry;refresh:Refresh}){
+  const [busy,lock]=React.useState(false);
+  const [error,fail]=React.useState("");
+  const c=entry.custody;
+  if(!c)return null;
+  async function send(event:React.FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(busy)return;
+    const body=new FormData(event.currentTarget);
+    body.set("currency",entry.currency);
+    lock(true);fail("");
+    try{
+      await post(endpoint+"/"+encodeURIComponent(entry.id)+"/deposit",body);
+      refresh("أُرسل التوريد للمراجعة. يبقى الرصيد حتى الاعتماد.");
+    }catch(e){fail(message(e));}finally{lock(false);}
+  }
+  return <section className="space-y-3 border-t pt-3">
+    <strong>عهدة {entry.holder} · {c.remaining==="0.00"?"مغلقة":"المتبقي"} <bdi>{c.remaining} {entry.currency}</bdi></strong>
+    {!c.pending&&c.remaining!=="0.00"&&<form onSubmit={send}>
+      <fieldset className="grid min-w-0 gap-3" disabled={busy}>
+        <label>مبلغ التوريد ({entry.currency})<input name="amount" inputMode="decimal" className={input} required defaultValue={c.remaining}/></label>
+        <label>تاريخ التوريد<input name="day" type="date" min={entry.day} className={input} required/></label>
+        <label>وجهة التوريد<select name="destination" className={input} required defaultValue=""><option value="" disabled>اختر الوجهة</option><option value="AGENCY">حساب الوكالة</option><option value="CASH">صندوق الوكالة</option></select></label>
+        <label>اسم الصندوق أو البنك ورمز الحساب<input name="receiver" className={input} required maxLength={120}/></label>
+        <label>مرجع التوريد الجديد<input name="reference" className={input} required maxLength={120}/></label>
+        <label>إثبات التوريد (صورة حتى ٥ ميغابايت)<input name="image" type="file" accept="image/png,image/jpeg" className={input} required/></label>
+        <button type="submit" className={button}>إرسال التوريد للمراجعة</button>
+      </fieldset>
+    </form>}
+    {error&&<p role="alert">{error}</p>}
+    {c.deposits.map(item=><DepositRow key={item.id} item={item} currency={entry.currency} refresh={refresh}/>)}
+  </section>;
 }
 
 export function ExternalIntake() {
@@ -129,7 +209,7 @@ export function ExternalIntake() {
   const [error,fail]=React.useState("");
   const [notice,say]=React.useState("");
   const [version,bump]=React.useReducer(n=>n+1,0);
-  const [history,toggle]=React.useState(false);
+  const [history,toggle]=React.useState<boolean|"open">(false);
   const [active,select]=React.useState("");
   const [query,search]=React.useState("");
   function refresh(msg:string){say(msg);fail("");setRows(undefined);select("");bump();}
@@ -138,13 +218,14 @@ export function ExternalIntake() {
     adminRequest<{data:Entry[]}>(endpoint).then(r=>{if(live)setRows(r.data);}).catch(e=>{if(live)fail(message(e));});
     return ()=>{live=false;};
   },[version]);
-  const visible=rows?.filter(r=>Boolean(r.decision)===history && [r.id,r.reference,r.payer,r.receiver,r.holder,r.enteredBy,r.note].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  const visible=rows?.filter(r=>(history==="open"?r.custody&&r.custody.remaining!=="0.00":Boolean(r.decision)===history) && [r.id,r.reference,r.payer,r.receiver,r.holder,r.enteredBy,r.note].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
     <IntakeForm saved={id=>{toggle(false);search("");refresh("حُفظ للمراجعة · "+id);}}/>
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap gap-2">
         <button type="button" className={history?secondary:button} onClick={()=>toggle(false)}>بانتظار المراجعة ({rows?.filter(r=>!r.decision).length??0})</button>
-        <button type="button" className={history?button:secondary} onClick={()=>toggle(true)}>سجل القرارات</button>
+        <button type="button" className={history===true?button:secondary} onClick={()=>toggle(true)}>سجل القرارات</button>
+        <button type="button" className={history==="open"?button:secondary} onClick={()=>toggle("open")}>العهد المفتوحة ({rows?.filter(r=>r.custody&&r.custody.remaining!=="0.00").length??0})</button>
         <button type="button" className={secondary} onClick={()=>refresh("")}>تحديث السجل</button>
       </div>
       <input className={input} type="search" aria-label="بحث في التحصيل" placeholder="ابحث بالمرجع أو الدافع أو المستلم" value={query} onChange={e=>search(e.target.value)}/>
@@ -156,6 +237,7 @@ export function ExternalIntake() {
         <button type="button" className="w-full text-start" aria-expanded={active===r.id} onClick={()=>select(active===r.id?"":r.id)}>
           <span className="flex flex-wrap justify-between gap-2 font-bold"><span>{r.payer}</span><bdi>{r.amount} {r.currency}</bdi></span>
           <span className="text-sm">{r.day} · {dest[r.destination]} · <bdi>{r.reference}</bdi> · {r.decision?(r.decision.action==="MATCH"?"مطابق":"مرفوض"):"للمراجعة"}</span>
+          {r.custody&&<span className="block font-bold">{r.holder} · {r.custody.remaining==="0.00"?"عهدة مغلقة":"متبقي العهدة "+r.custody.remaining+" "+r.currency} {r.custody.pending?"· توريد للمراجعة":""}</span>}
         </button>
         {active===r.id && <Review entry={r} refresh={refresh}/>}
       </article>)}

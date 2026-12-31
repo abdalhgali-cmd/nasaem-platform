@@ -1,4 +1,6 @@
 {
+  "POST /api/finance/external/:id/deposit": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
+  "POST /api/finance/external/:id/deposit-review": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/finance/external": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "POST /api/finance/external": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/finance/external/:id/proof": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
