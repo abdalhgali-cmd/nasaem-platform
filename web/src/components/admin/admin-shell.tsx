@@ -182,6 +182,7 @@ export function AdminShell({ children, title, description }: { children: React.R
   const [open, setOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [unreadCount, setUnreadCount] = React.useState(0);
+  const [menuSearch, setMenuSearch] = React.useState("");
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({ daily: true, finance: true });
 
   React.useEffect(() => {
@@ -239,12 +240,22 @@ export function AdminShell({ children, title, description }: { children: React.R
   const activeItem = activeGroup?.items.find((item) => isActive(item.href));
 
   function navigationContent(onNavigate?: () => void) {
-    return visibleGroups.map((group) => {
+    const normalize = (value: string) => value.trim().replace(/[أإآ]/g, "ا").replace(/[ً-ْـ]/g, "");
+    const term = normalize(menuSearch);
+    const groups = visibleGroups.map(group => ({
+      ...group, items: group.items.filter(item => normalize(group.label + " " + item.label).includes(term)),
+    })).filter(group => group.items.length);
+    return <>
+      <input type="search" aria-label="بحث في أقسام الإدارة" placeholder="ابحث عن قسم أو أداة" value={menuSearch}
+        onChange={e => setMenuSearch(e.target.value)}
+        className="my-2 h-11 w-full rounded-xl border border-[var(--nh-sidebar-line)] bg-[var(--nh-sidebar-hover)] px-3 text-sm text-[var(--nh-sidebar-ink)] placeholder:text-[var(--nh-sidebar-ink-muted)]" />
+      {!groups.length && <p role="status" className="p-3 text-sm text-[var(--nh-sidebar-ink)]">لا يوجد قسم بهذا الاسم</p>}
+      {groups.map((group) => {
       const hasActiveItem = group.items.some((item) => isActive(item.href));
-      const expanded = expandedGroups[group.id] || hasActiveItem;
+      const expanded = Boolean(term) || expandedGroups[group.id] || hasActiveItem;
       return (
         <div key={group.id} className="border-b border-[var(--nh-sidebar-line)] py-2 last:border-0">
-          <button type="button" className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11.5px] font-bold text-[var(--nh-sidebar-ink-muted)] transition hover:text-[var(--nh-sidebar-ink)]" aria-expanded={expanded} onClick={() => setExpandedGroups((current) => ({ ...current, [group.id]: !expanded }))}>
+          <button type="button" className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11.5px] font-bold text-[var(--nh-sidebar-ink-muted)] transition hover:text-[var(--nh-sidebar-ink)]" disabled={Boolean(term)} aria-expanded={expanded} onClick={() => setExpandedGroups((current) => ({ ...current, [group.id]: !expanded }))}>
             {group.label}<ChevronDown className={`size-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} />
           </button>
           {expanded ? <div className="space-y-0.5 pt-1">{group.items.map((item) => {
@@ -254,7 +265,7 @@ export function AdminShell({ children, title, description }: { children: React.R
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={onNavigate}
+                onClick={() => { setMenuSearch(""); onNavigate?.(); }}
                 aria-current={active ? "page" : undefined}
                 className={`relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[13.5px] font-semibold transition ${active ? "bg-[var(--nh-sidebar-active)] text-[var(--nh-sidebar-ink)] before:absolute before:inset-y-2.5 before:-start-3 before:w-[3px] before:rounded-e-full before:bg-[var(--nh-gold-500)]" : "text-[var(--nh-sidebar-ink-muted)] hover:bg-[var(--nh-sidebar-hover)] hover:text-[var(--nh-sidebar-ink)]"}`}
               >
@@ -265,7 +276,7 @@ export function AdminShell({ children, title, description }: { children: React.R
           })}</div> : null}
         </div>
       );
-    });
+    })}</>;
   }
 
   const brand = (
@@ -369,4 +380,3 @@ export function AdminShell({ children, title, description }: { children: React.R
 }
 
 export function roleLabel(role: AdminUser["role"]) { return roleLabels[role]; }
-
