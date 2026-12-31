@@ -53,6 +53,7 @@ export function TreasuryDesk(){
         {key:"banks",label:"الحسابات البنكية"},{key:"pending",label:"بانتظار المطابقة",count:book?.pending.length},
         {key:"tree",label:"شجرة الحسابات"},{key:"history",label:"كشف القيود"}]}/>
       <button className={alt} onClick={refresh}>تحديث</button>
+      {user?.role!=="EMPLOYEE" && <Link className={alt} href="/admin/oversight">رفع كشف البنك</Link>}
       <Link href="/admin/ledger" className={alt}>الدفتر المالي</Link>
     </div>
     {error?<Notice tone="error">{error}</Notice>:!book && <p role="status">جارٍ تحميل الأرصدة…</p>}
@@ -105,7 +106,7 @@ export function TreasuryDesk(){
           {manager && e.reversible && <button className={alt} onClick={()=>edit({kind:"REVERSE",old:e})}>عكس قيد</button>}
         </article>)}
       </>}
-      {draft && <Voucher book={book} draft={draft} close={()=>edit(undefined)} done={id=>{edit(undefined);say("حُفظ القيد "+id);refresh();}}/>}
+      {draft && <Voucher book={book} draft={draft} close={()=>edit(undefined)} done={id=>{edit(undefined);say(id.startsWith("pending:")?"بانتظار موافقة مستقلة في الرقابة والتخطيط · "+id.slice(8):"حُفظ القيد "+id);refresh();}}/>}
     </>}
   </div>;
 }
@@ -134,8 +135,8 @@ function Voucher({book,draft,close,done}:{book:Book;draft:Draft;close:()=>void;d
     if(kind==="ACCOUNT"&&!currency)values.amount="0";
     lock(true);fail("");
     try{
-      const r=await adminRequest<{data:{id:string}}>("/finance/treasury",{method:"POST",body:JSON.stringify({...values,clientKey,kind,id:old?.id,journalId:pending?.id})});
-      done(r.data.id);
+      const r=await adminRequest<{data:{id:string;pending?:boolean}}>("/finance/treasury",{method:"POST",body:JSON.stringify({...values,clientKey,kind,id:old?.id,journalId:pending?.id})});
+      done(r.data.pending?"pending:"+ r.data.id:r.data.id);
     }catch(err){fail(err instanceof Error?err.message:"تعذر تسجيل القيد");lock(false);}
   }
   return <dialog ref={ref} aria-labelledby="bank-form" className="m-auto max-h-[90dvh] w-[min(94vw,510px)] overflow-auto rounded-2xl bg-card p-5 text-foreground backdrop:bg-black/50" onCancel={e=>{e.preventDefault();if(!busy)close();}}>

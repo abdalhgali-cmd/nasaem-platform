@@ -356,3 +356,138 @@ test("closed month preserves approved report and flags a later upstream receipt"
   assert.equal(result.report.totals[0].income,"300.00");
   assert.equal(result.archived.length,1);
 });
+
+import {operate,oversight} from "../src/modules/finance/oversight.js";
+import {reconcile} from "../src/modules/finance/statement-import.js";
+
+test("maker/checker is atomic, includes admin cap, rejects replay and isolates agencies",async t=>{
+  const u=await fixture(t),foreign=await fixture(t);
+  const admin={...u,role:"SUPER_ADMIN"};
+  const key=randomUUID();
+  await prisma.user.update({where:{id:u.id},data:{role:"SUPER_ADMIN",status:"ACTIVE"}});
+  const staff=await prisma.user.create({data:{fullName:"TEST second",employeeNo:key,passwordHash:"disabled",
+    organizationId:u.organizationId,email:key+"@example.invalid",role:"ADMIN",status:"ACTIVE"}});
+  try{
+    await operate(admin,{kind:"LIMIT",currency:"SAR",threshold:"50",ceiling:"90"});
+    const payload=row("EXPENSE","80","BANK",{category:"TEST"});
+    const task=await postEntry(admin,payload);
+    assert.ok(task.pending);
+    assert.equal((await postEntry(admin,payload)).id,task.id);
+    assert.equal((await journalView(admin)).expenses.length,0);
+    const decision={kind:"DECISION",id:task.id,decision:"APPROVE",memo:"TEST"};
+    await assert.rejects(operate(admin,decision),{statusCode:403});
+    await assert.rejects(operate(foreign,decision),{statusCode:403});
+    const results=await Promise.allSettled([operate(staff,decision),operate(staff,decision)]);
+    assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+    assert.equal((await journalView(admin)).expenses[0].amount,"80.00");
+    const open=await postTreasury(staff,bank("1100","SAR","150","3400"));
+    assert.ok(open.pending);
+    await assert.rejects(operate({...admin,role:"ADMIN"},{...decision,id:open.id}),{statusCode:403});
+    await operate(admin,{...decision,id:open.id});
+    assert.equal((await treasuryView(admin)).chart.find(a=>a.code==="1100").balance,"150.00");
+  }finally{
+    await prisma.financeControl.deleteMany({where:{organizationId:u.organizationId}});
+    await prisma.treasuryEvent.deleteMany({where:{organizationId:u.organizationId}});
+    await prisma.user.delete({where:{id:staff.id}});
+  }
+});
+
+test("bank statement: match signed money, suppress duplicate, mismatched and ambiguous rows",async t=>{
+  const u=await fixture(t);
+  await postTreasury(u,bank("1100","SDG","0"));
+  await postTreasury(u,voucher("IN",{bank:"1100",reference:"TX123",amount:"1000",contra:"3200"}));
+  const file={kind:"IMPORT",bank:"1100",csv:"التاريخ,المرجع,مدين,دائن\n"+day+",TX-١٢٣,,\"1,000.00\"\n"+day+",MISSING,20,"};
+  const preview=await operate(u,file);
+  assert.deepEqual(preview.rows.map(r=>r.status),["MATCH","UNKNOWN"]);
+  await operate(u,{...file,revision:preview.revision});
+  assert.equal((await operate(u,file)).rows[0].status,"DUPLICATE");
+  await assert.rejects(operate(u,{...file,revision:preview.revision}),{statusCode:409});
+  const book=await treasuryView(u);
+  book.pending=[{id:"one",bankRef:"TRY",amount:"20.00",currency:"SDG",direction:"IN",day}];
+  const result=reconcile(book,"1100","date,reference,amount\n"+day+",TX123,-1000\n"+day+",TRY,20\n"+day+",XX,1\n"+day+",XX,1",[]);
+  assert.deepEqual(result.rows.map(r=>r.status),["CONFLICT","PROPOSED","DUPLICATE","DUPLICATE"]);
+});
+
+test("asset schedule, provision, planning, foreign balances, cash flows and supplier ceiling",async t=>{
+  const u=await fixture(t);
+  const run=body=>operate(u,body);
+  await postTreasury(u,bank("1100","SAR","1000","3000"));
+  await postTreasury(u,voucher("ACCOUNT",{code:"1600",name:"TEST car",amount:"0"}));
+  await postTreasury(u,voucher("OUT",{bank:"1100",amount:"600",reference:"BUY",contra:"1600"}));
+  await run({kind:"CLASS",account:"1600",category:"investing"});
+  await run({kind:"ASSET",start:day.slice(0,7),reference:"TT",account:"1600",currency:"SAR",amount:"600",residual:"60",months:"12",memo:"TEST"});
+  await run({kind:"DEPRECIATE",asset:"TT",expected:"45"});
+  await assert.rejects(run({kind:"DEPRECIATE",asset:"TT",expected:"45"}));
+  await run({kind:"LEVY",type:"tax",period:day.slice(0,7),currency:"SAR",base:"100",rate:"3",memo:"TEST"});
+  await run({kind:"BUDGET",month:day.slice(0,7),currency:"SAR",amount:"40",account:"5.depr"});
+  await run({kind:"SUPPLIER",currency:"SAR",account:"TEST-S",amount:"50",days:"30"});
+  await assert.rejects(postEntry(u,row("BILL","51","BOOK",party)),{statusCode:409});
+  await postEntry(u,row("BILL","50","BOOK",party));
+  assert.equal((await oversight(u)).combined,null);
+  await run({kind:"FX",currency:"SAR",rate:"3100"});
+  const info=await oversight(u);
+  assert.equal(info.assets[0].remaining,"555.00");
+  assert.equal(info.budgets[0].remaining,"-5.00");
+  assert.equal(info.flows[0].investing,"-600.00");
+  assert.equal(info.combined.bankDifference,"40000.00");
+  assert.equal(info.combined.result,"-148800.00");
+  assert.equal(info.forecast[0].current,"400.00");
+});
+
+test("year close carries profit, checks ownership shares, records distributions only once",async t=>{
+  const u=await fixture(t);
+  const organizationId=u.organizationId;
+  await prisma.contactRequest.create({data:{organizationId,name:"TEST",phone:"0900000001",message:"TEST",paymentStatus:"CONFIRMED",
+    paymentReceipt:{create:{organizationId,amount:300,currency:"SDG",customerName:"TEST",serviceName:"Umrah",receiptNo:randomUUID(),paidAt:new Date("2020-01-01T12:00:00Z")}}}});
+  const end={kind:"YEAR",year:"2020",memo:"TEST"};
+  await assert.rejects(operate(u,end));
+  const {report}=await centerView(u,"2020-01");
+  await control(u,{kind:"CLOSE",period:"2020-01",revision:report.revision,memo:"TEST"});
+  await operate(u,end);
+  await assert.rejects(operate(u,end));
+  assert.equal((await generalLedger(u)).statements[0].result,"0.00");
+  await postTreasury(u,voucher("ACCOUNT",{code:"3300",name:"TEST capital",amount:"0"}));
+  await operate(u,{kind:"PARTNER",account:"3300",currency:"SDG",share:"25",memo:"TEST owner"});
+  const share={kind:"ALLOCATE",year:"2020",currency:"SDG",account:"3300"};
+  await operate(u,share);
+  await assert.rejects(operate(u,share));
+  assert.equal((await oversight(u)).partners[0].distributed,"75.00");
+  const balance=(await generalLedger(u)).statements[0];
+  assert.deepEqual([balance.assets,balance.liabilities,balance.equity],["300.00","75.00","225.00"]);
+  const payout=(await treasuryView(u)).pending.find(p=>p.id.startsWith("obligation:"));
+  await postTreasury(u,bank("1100","SDG","100"));
+  await postTreasury(u,voucher("OUT",{bank:"1100",amount:"75",reference:"DIV1",journalId:payout.id,contra:payout.contra}));
+  assert.equal((await generalLedger(u)).statements[0].liabilities,"0.00");
+});
+
+test("a unique verified service receipt can be matched from a statement but never bypasses review",async t=>{
+  const u=await fixture(t);
+  const organizationId=u.organizationId;
+  await postTreasury(u,bank("1100","SDG","0"));
+  await prisma.contactRequest.create({data:{organizationId,name:"TEST",phone:"0900000001",message:"TEST",paymentStatus:"CONFIRMED",
+    paymentReceipt:{create:{organizationId,amount:15,currency:"SDG",customerName:"TEST",serviceName:"TEST",receiptNo:randomUUID(),paidAt:new Date()}},
+    documents:{create:{status:"ACCEPTED",label:"TEST",fileName:"test",storagePath:"test",sizeBytes:1,mimeType:"image/png",transferReference:"TF111"}}}});
+  const file={kind:"IMPORT",bank:"1100",csv:"date,reference,amount,currency\n"+day+",TF111,15,SDG"};
+  const preview=await operate(u,file);
+  assert.equal(preview.rows[0].status,"PROPOSED");
+  await operate({...u,role:"SUPER_ADMIN"},{kind:"LIMIT",currency:"SDG",threshold:"10",ceiling:"100"});
+  const task=await operate(u,{...file,revision:preview.revision,proposed:"TF111"});
+  assert.equal(task.pending,true);
+  assert.equal((await treasuryView(u)).chart.find(a=>a.code==="1100").balance,"0.00");
+});
+
+test("a stricter destination limit escalates a foreign transfer and closing waits for reviewers",async t=>{
+  const u=await fixture(t),boss={...u,role:"SUPER_ADMIN"};
+  await postTreasury(u,bank("1100","SDG","5000"));
+  await postTreasury(u,bank("1101","SAR","0"));
+  for(const [currency,ceiling] of [["SDG","5000"],["SAR","1"]]){
+    await operate(boss,{kind:"LIMIT",currency,threshold:"1",ceiling});
+  }
+  const task=await postTreasury(u,voucher("TRANSFER",{bank:"1100",to:"1101",amount:"4000",received:"2",fee:"0",reference:"T2",rate:"2000"}));
+  assert.equal(task.pending,true);
+  assert.ok((await oversight(boss)).queue[0].superOnly);
+  assert.ok((await centerView(boss,day)).blocked.some(s=>s.includes("الموافقات")));
+  await operate(u,{kind:"DECISION",id:task.id,decision:"CANCEL",memo:"TEST cancel"});
+  assert.equal((await oversight(u)).queue[0].decision,"CANCEL");
+  assert.equal((await treasuryView(u)).chart.find(a=>a.code==="1100").balance,"5000.00");
+});

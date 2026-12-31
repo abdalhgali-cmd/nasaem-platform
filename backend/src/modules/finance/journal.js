@@ -1,3 +1,4 @@
+import {review,write} from "./review.js";
 import { checkPeriod, commissions } from "./period.js";
 import { payroll, payrollKinds, staffOnly, validatePayroll } from "./payroll.js";
 import { reports } from "./journal-reports.js";
@@ -35,10 +36,10 @@ export async function snapshot(tx, organizationId) {
   const orders = await tx.order.findMany({ where:{organizationId,customer:{organizationId}},
     select:{id:true,branch,assignedUser,orderNumber:true,status:true,currency:true,totalAmount:true,customer:{select:{fullName:true}},
       createdAt:true,items:{select:{id:true,supplierCost:true,service:{select:{name:true}},supplier:{select:{name:true,code:true}}}},
-      payments:{select:{...price,id:true,createdAt:true,paidAt:true,reviewedAt:true,status:true,kind:true,reviewStatus:true,receipt:{select:{organizationId:true,receiptNo:true}}}}} });
+      payments:{select:{...price,id:true,referenceNumber:true,createdAt:true,paidAt:true,reviewedAt:true,status:true,kind:true,reviewStatus:true,receipt:{select:{organizationId:true,receiptNo:true}}}}} });
   const requests = await tx.contactRequest.findMany({where:{organizationId,OR:[
     {invoice:{status:"APPROVED"}},{paymentReceipt:{organizationId}},{selectedOfferId:{not:null}}]},
-    select:{id:true,name:true,service:true,assignedUser,paymentConfirmedAt:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
+    select:{id:true,name:true,service:true,documents:{where:{status:"ACCEPTED",supersededAt:null,transferReference:{not:null}},select:{transferReference:true}},assignedUser,paymentConfirmedAt:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
       selectedOffer:{select:{...price,contactRequestId:true}},refunds:{where:{organizationId},select:{...price,id:true,createdAt:true}},
       paymentReceipt:{select:{...price,id:true,paidAt:true,organizationId:true,serviceName:true,orderReference:true,receiptNo:true,settlementAmount:true,settlementCurrency:true}}}});
   for (const item of [...orders,...requests]) {
@@ -95,14 +96,14 @@ export async function journalView(user, day = businessDay()) {
     }))};
 }
 
-export async function postEntry(user, body) {
+export async function postEntry(user, body, approval) {
   check(user?.id && user.organizationId,"تعذر تحديد الموظف والوكالة",403);
   const result = input.safeParse(body);
   check(result.success,"راجع المبلغ والعملة والبيان. المبلغ بخانتين عشريتين كحد أقصى.");
   const b = result.data;
   const {organizationId,id:actorId} = user;
   const fingerprint = createHash("sha256").update(JSON.stringify([actorId,b])).digest("hex");
-  return prisma.$transaction(async tx => {
+  return write(prisma,approval,async tx => {
     // Serialize writes per agency, including empty registers and retries.
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
     const prior = await tx.financeEntry.findUnique({where:{organizationId_clientKey:{organizationId,clientKey:b.clientKey}}});
@@ -231,6 +232,13 @@ export async function postEntry(user, body) {
       check(!activeEntries(matched).length,"الإيصال مطابق لبنك بالفعل",409);
       row.transactionKey=sale.key; row.component=receipt.id;
     }
+    if(["BILL","COST"].includes(kind) && row.account){
+      const cap=await tx.financeControl.findFirst({where:{organizationId,kind:"SUPPLIER",scope:JSON.stringify([row.account,currency])},orderBy:{createdAt:"desc"}});
+      const balance=accounts.find(a=>a.type==="supplier"&&a.account===row.account&&a.currency===currency)?.balance;
+      if(cap) check(money(balance).plus(amount).lte(cap.payload.amount),"تجاوز حد ائتمان المورد",409);
+    }
+    const waiting=await review(tx,user,"journal",b,amount,currency,approval);
+    if(waiting)return waiting;
     const entry=await tx.financeEntry.create({data:row});
     return {id:entry.id,replayed:false};
   },{timeout:15000,isolationLevel:"ReadCommitted"});

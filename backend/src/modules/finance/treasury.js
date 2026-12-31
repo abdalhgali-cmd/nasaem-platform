@@ -1,3 +1,4 @@
+import {review,write} from "./review.js";
 import { checkPeriod } from "./period.js";
 import { snapshot } from "./journal.js";
 import { staffOnly, payrollKinds } from "./payroll.js";
@@ -28,7 +29,7 @@ function ensure(ok,message,statusCode=400) {
   if (!ok) throw Object.assign(new Error(message),{statusCode});
 }
 const fixed=n=>money(n).toFixed(2);
-const normalize=s=>s.normalize("NFKC").replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).toUpperCase().replace(/[\s-]/g,"");
+export const normalize=s=>s.normalize("NFKC").replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632)).toUpperCase().replace(/[\s-]/g,"");
 const managed=user=>["ADMIN","SUPER_ADMIN"].includes(user.role);
 const line=(code,amount,value=amount)=>({code,amount:fixed(amount),value:fixed(value)});
 function sum(lines) {
@@ -72,10 +73,16 @@ export async function book(tx,organizationId,sources,user) {
     (staffOnly(user)||!payrollKinds.includes(e.kind)))
     .map(e=>({id:e.id,day:e.day,memo:e.memo,currency:e.currency,amount:fixed(e.amount),contra:counter[e.kind],direction:e.kind==="COLLECT"?"IN":"OUT"}));
   for (const sale of transactions) {
-    for(const r of sale.receipts) if(!linked.has(r.id)) pending.push({id:r.id,day:r.day||sale.paidDay,
+    for(const r of sale.receipts) if(!linked.has(r.id)) pending.push({id:r.id,bankRef:r.bankRef,day:r.day||sale.paidDay,
       memo:sale.label+" · "+r.label,currency:r.currency,amount:r.amount,contra:"1400",direction:"IN"});
     for(const r of sale.openRefunds) pending.push({id:r.id,day:sale.returns.find(x=>"refund:"+x.id===r.id)?.day,
       memo:"استرداد · "+sale.label,currency:r.currency,amount:r.amount,contra:"4300",direction:"OUT"});
+  }
+  for (const c of await tx.financeControl.findMany({where:{organizationId,kind:{in:["ALLOCATE","LEVY"]}}})){
+    const id="obligation:"+c.id;
+    if(linked.has(id)||!staffOnly(user))continue;
+    const p=c.payload;
+    pending.push({id,day:c.day,memo:p.memo,currency:p.currency,amount:p.amount,contra:"2100",direction:"OUT"});
   }
   const chart=[...accounts.values()].sort((a,b)=>a.code.localeCompare(b.code));
   const total=key=>fixed(chart.reduce((s,a)=>s.plus(a[key]),money(0)));
@@ -85,14 +92,14 @@ export function treasuryView(user) {
   return prisma.$transaction(tx=>book(tx,user.organizationId,null,user),{isolationLevel:"RepeatableRead"});
 }
 
-export async function postTreasury(user,body) {
+export async function postTreasury(user,body,approval,nested) {
   const {organizationId,id:actorId}=user;
   ensure(organizationId && actorId,"تعذر تحديد الوكالة",403);
   const parsed=input.safeParse(body);
   ensure(parsed.success,"راجع بيانات الحساب والمبالغ والمرجع");
   const b=parsed.data;
   const fingerprint=createHash("sha256").update(JSON.stringify([actorId,b])).digest("hex");
-  return prisma.$transaction(async tx=>{
+  return write(prisma,approval||nested,async tx=>{
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
     const prior=await tx.treasuryEvent.findFirst({where:{organizationId,clientKey:b.clientKey}});
     if(prior) {
@@ -102,6 +109,7 @@ export async function postTreasury(user,body) {
     const {chart,history,pending}=await book(tx,organizationId,null,user);
     const find=code=>chart.find(a=>a.code===code);
     const lines=[];
+    let statementDate;
     const row={organizationId,actorId,clientKey:b.clientKey,fingerprint,kind:b.kind,day:businessDay(),memo:b.memo,lines};
     await checkPeriod(tx,organizationId,row.day);
     const n=money(b.amount);
@@ -128,6 +136,8 @@ export async function postTreasury(user,body) {
       ensure(managed(user),"العكس للمدير فقط",403);
       const old=history.find(e=>e.id===b.id);
       ensure(old?.reversible && old.day===row.day,"يمكن عكس آخر حركة نشطة لليوم على الحسابات المتأثرة فقط",409);
+      const imports=await tx.financeControl.findMany({where:{organizationId,kind:"IMPORT"}});
+      ensure(!imports.some(c=>c.payload.rows.some(r=>r.entry===old.id&&r.status==="MATCH")),"لا يمكن عكس قيد طابق كشفاً معتمداً. سجّل قيداً مقابلاً",409);
       row.reverses=old.id;
       lines.push(...old.lines.map(l=>line(l.code,money(l.amount).negated(),money(l.value).negated())));
     } else {
@@ -161,13 +171,35 @@ export async function postTreasury(user,body) {
           ensure(j && j.direction===b.kind && j.contra===b.contra && j.currency===bank.currency && n.eq(j.amount),
             "الحركة غير مطابقة أو سبق ربطها",409);
           row.journalId=j.id;
+          if(j.bankRef && j.day && normalize(j.bankRef)===row.reference) {
+            statementDate=j.day;
+          }
         }
         ensure(b.kind==="IN"||!b.rate,"يقيّم الصرف بالمتوسط الدفتري");
         const v=b.kind==="IN"?valuation(n,bank.currency):carrying(n).negated();
-        lines.push(line(bank.code,b.kind==="IN"?n:n.negated(),v),line(b.contra,v.negated()));
+        lines.push({...line(bank.code,b.kind==="IN"?n:n.negated(),v),...(statementDate?{statementDate:statementDate}:{})},line(b.contra,v.negated()));
       }
     }
     ensure(sum(lines).isZero() && lines.every(l=>!money(l.value).isZero()),"قيد غير متوازن أو أقل من دقة العملة");
+    if(b.kind==="ACCOUNT" && b.currency && !lines.length){
+      const waiting=await review(tx,user,"treasury",b,0,b.currency,approval);
+      if(waiting)return waiting;
+    }
+    const exposure=lines.filter(l=>find(l.code)?.currency || l.code===b.code);
+    // Either side of a transfer may require the higher approval level.
+    if(exposure.length>1){
+      const limits=await tx.financeControl.findMany({where:{organizationId,kind:"LIMIT"}});
+      const rank=l=>{
+        const p=limits.find(c=>c.scope===find(l.code)?.currency)?.payload;
+        const total=money(l.amount).abs();
+        return !p||total.lt(p.threshold)?0:total.gt(p.ceiling)?2:1;
+      };
+      exposure.sort((a,b)=>rank(b)-rank(a));
+    }
+    for(const l of exposure){
+      const waiting=await review(tx,user,"treasury",b,money(l.amount).abs(),find(l.code)?.currency||b.currency,approval);
+      if(waiting)return waiting;
+    }
     const created=await tx.treasuryEvent.create({data:row});
     return {id:created.id,replayed:false};
   },{timeout:15000});

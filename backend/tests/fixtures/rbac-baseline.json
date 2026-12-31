@@ -74,6 +74,8 @@
   "GET /api/finance/treasury": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/finance/general-ledger": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/finance/center": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
+  "GET /api/finance/oversight": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
+  "POST /api/finance/oversight": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "POST /api/finance/center": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "POST /api/finance/treasury": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/flight-bookings/:id": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],

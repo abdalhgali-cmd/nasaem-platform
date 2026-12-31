@@ -181,3 +181,13 @@ test("finance center: report, export and close controls are reachable without ap
   await page.getByRole("button",{name:"العمولات",exact:true}).click();
   await expect(page.getByText(/نسبة من صافي المعاملة/)).toBeVisible();
 });
+
+test("oversight: the manager can inspect the bank import and controls without posting",async ({page})=>{
+  await loginAsSeededAdmin(page);
+  await page.goto("/admin/oversight");
+  await page.getByRole("button",{name:"كشوف البنوك",exact:true}).click();
+  await expect(page.getByLabel("ملف الكشف")).toBeVisible();
+  await expect(page.getByRole("button",{name:"معاينة المطابقات"})).toBeDisabled();
+  await page.getByRole("button",{name:"السيولة والتقييم",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"التقييم الإداري بالجنيه السوداني"})).toBeVisible();
+});

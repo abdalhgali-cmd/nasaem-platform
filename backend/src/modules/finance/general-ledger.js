@@ -1,3 +1,4 @@
+import {classes,carryForward,planLines,planningKinds} from "./planning.js";
 import prisma from "../../config/database.js";
 import { money, businessDay, register } from "./journal-model.js";
 import { snapshot } from "./journal.js";
@@ -7,7 +8,7 @@ import { payroll, payrollKinds, staffOnly } from "./payroll.js";
 // Read model over the original documents. Rebuilding it never writes into the
 // operational ledger or back into the customer payment / refund workflows.
 export function buildLedger({transactions,active},treasury) {
-  const labels=new Map(treasury.chart.map(a=>[a.code,a.name]));
+  const labels=new Map([...Object.entries(classes),...treasury.chart.map(a=>[a.code,a.name])]);
   const lines=[];
   const notices=[];
   const bankCodes=new Set(treasury.chart.filter(a=>a.currency).map(a=>a.code));
@@ -74,11 +75,14 @@ export function buildLedger({transactions,active},treasury) {
     } else {
       const bank=banks[0];
       const positive=money(bank.amount).gt(0);
-      const other=h.journalId?(positive?clearing:outgoing):h.lines.find(l=>l.code!==bank.code).code;
+      const obligation=h.journalId?.startsWith("obligation:")?treasury.adjustments?.find(c=>c.id===h.journalId.slice(11)):null;
+      const other=obligation?(obligation.kind==="ALLOCATE"?"2.dividend":"2."+obligation.payload.type):
+        h.journalId?(positive?clearing:outgoing):h.lines.find(l=>l.code!==bank.code).code;
       post(currency(bank),money(bank.amount).abs(),positive?bank.code:other,positive?other:bank.code);
     }
   }
-  for(const adjustment of treasury.adjustments||[]) {
+  carryForward(lines,treasury.adjustments||[],labels);
+  for(const adjustment of planLines(treasury.adjustments||[])) {
     const v=adjustment.payload;
     pair(adjustment.id,adjustment.day,v.memo,v.currency,v.amount,v.debit,v.credit);
   }
@@ -115,7 +119,7 @@ export function generalLedger(user) {
   return prisma.$transaction(async tx=>{
     const sources=await snapshot(tx,user.organizationId);
     const treasury=await book(tx,user.organizationId,sources,user);
-    treasury.adjustments=await tx.financeControl.findMany({where:{organizationId:user.organizationId,kind:"ADJUST"}});
+    treasury.adjustments=await tx.financeControl.findMany({where:{organizationId:user.organizationId,kind:{in:["ADJUST",...planningKinds]}}});
     const employees=await tx.user.findMany({where:{organizationId:user.organizationId},
       select:{id:true,employeeNo:true,fullName:true,status:true},orderBy:{fullName:"asc"}});
     return {...buildLedger(sources,treasury),employees,today:businessDay(),payroll:payroll(sources.active),

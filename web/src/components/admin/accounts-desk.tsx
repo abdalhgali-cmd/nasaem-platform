@@ -102,7 +102,7 @@ export function AccountsDesk(){
       {history.map(e=><article key={e.id} className={panel}><b>{name(e.staffId)} · {labels[e.kind]} · {e.amount} {e.currency}</b>
         <p>{e.day} · {e.month} {e.memo} · {e.id}</p></article>)}
       {dialog && employee && <Pay employee={employee} day={book.today} close={()=>open(false)}
-        done={id=>{open(false);say("تم تسجيل الحركة "+id);refresh();}}/>}
+        done={id=>{open(false);say(id.startsWith("pending:")?"بانتظار موافقة مستقلة في الرقابة والتخطيط · "+id.slice(8):"تم تسجيل الحركة "+id);refresh();}}/>}
     </>}
   </div>;
 }
@@ -121,9 +121,9 @@ function Pay({employee,day,close,done}:{employee:Employee;day:string;close:()=>v
     new FormData(e.currentTarget).forEach((v,k)=>{form[k]=String(v);});
     lock(true);fail("");
     try{
-      const r=await adminRequest<{data:{id:string}}>("/finance/journal",{method:"POST",
+      const r=await adminRequest<{data:{id:string;pending?:boolean}}>("/finance/journal",{method:"POST",
         body:JSON.stringify({channel:"BOOK",...form,kind,component:employee.id,day,clientKey:key})});
-      done(r.data.id);
+      done(r.data.pending?"pending:"+ r.data.id:r.data.id);
     }catch(err){fail(err instanceof Error?err.message:"تعذر الحفظ");lock(false);}
   }
   return <dialog ref={ref} aria-labelledby="staff-title" className="m-auto max-h-[90dvh] w-[min(94vw,490px)] overflow-auto rounded-2xl bg-card p-5 text-foreground backdrop:bg-black/50" onCancel={e=>{e.preventDefault();if(!busy)close();}}>

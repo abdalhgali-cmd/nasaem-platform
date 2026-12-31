@@ -68,8 +68,8 @@ export function FinanceCenter(){
     if(busy)return;
     lock(true);fail("");say("");
     try{
-      await adminRequest(path,{method:"POST",body:JSON.stringify(payload)});
-      say("تم الحفظ وتحديث الحسابات");refresh();
+      const result=await adminRequest<{data:{pending?:boolean}}>(path,{method:"POST",body:JSON.stringify(payload)});
+      say(result.data.pending?"بانتظار موافقة مستقلة في الرقابة والتخطيط":"تم الحفظ وتحديث الحسابات");refresh();
     }catch(e){fail(e instanceof Error?e.message:"تعذر التسجيل");}
     finally{lock(false);window.scrollTo(0,0);}
   }
@@ -89,6 +89,7 @@ export function FinanceCenter(){
         {key:"result",label:"النتائج"},{key:"alerts",label:"تنبيهات حالية",count:data?.alerts.length},
         {key:"banks",label:"مقارنة الكشف"},{key:"commissions",label:"العمولات"},{key:"manual",label:"قيود التسوية"},{key:"close",label:"الإقفال والأرشيف"}]}/>
       <button className={alt} disabled={busy} onClick={()=>refresh()}>تحديث</button>
+      <Link className={alt} href="/admin/oversight">الرقابة والتخطيط</Link>
       <Link className={alt} href="/admin/accounts">الأستاذ العام</Link>
     </div>
     {error && <Notice tone="error">{error}</Notice>}

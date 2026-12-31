@@ -49,7 +49,7 @@ export function saleRows(orders, requests) {
       lines: order.items.map(i => ({ id:i.id, label:i.service.name, amount:i.supplierCost == null ? null : fixed(i.supplierCost),
         account:i.supplier?.code, party:i.supplier?.name })),
       receipts: order.payments.filter(p => p.status === "PAID" && p.kind === "PAYMENT" && p.amount > 0)
-        .map(p => ({ id:"pay:"+p.id, day:p.paidAt||p.reviewedAt?businessDay(p.paidAt||p.reviewedAt):null, amount:fixed(p.amount), currency:p.currency, label:p.receipt?.receiptNo || order.orderNumber })) });
+        .map(p => ({ id:"pay:"+p.id,bankRef:p.referenceNumber, day:p.paidAt||p.reviewedAt?businessDay(p.paidAt||p.reviewedAt):null, amount:fixed(p.amount), currency:p.currency, label:p.receipt?.receiptNo || order.orderNumber })) });
   }
   for (const r of requests) {
     const receipt = r.paymentReceipt;
@@ -65,7 +65,7 @@ export function saleRows(orders, requests) {
       amount:fixed(price.amount), received:paid ? fixed(price.amount) : "0.00",
       refunded:fixed(total(refunds, f => f.amount)), outstanding:paid || cancelled ? "0.00" : fixed(price.amount),
       uncertain:refunds.length !== r.refunds.length || (paid && !receipt) || Boolean(receipt && !paid),
-      lines:[], receipts:paid && receipt ? [{id:"receipt:"+receipt.id, label:receipt.receiptNo,
+      lines:[], receipts:paid && receipt ? [{id:"receipt:"+receipt.id,bankRef:r.documents?.length===1?r.documents[0].transferReference:null, label:receipt.receiptNo,
         currency:receipt.settlementCurrency || receipt.currency, amount:fixed(receipt.settlementAmount ?? receipt.amount)}] : [] });
   }
   return sales;

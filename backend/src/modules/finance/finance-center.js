@@ -1,3 +1,4 @@
+import {review,write} from "./review.js";
 import {z} from "zod";
 import prisma from "../../config/database.js";
 import {money,businessDay,register} from "./journal-model.js";
@@ -25,7 +26,7 @@ function endDay(period,today) {
   return period;
 }
 
-function report(ledger,period,end,accounts) {
+export function report(ledger,period,end,accounts) {
   const labels=new Map(ledger.statements.flatMap(s=>s.rows.map(a=>[a.code,a.name])));
   const through=ledger.lines.filter(l=>l.day && l.day<=end);
   const lines=through.filter(l=>l.day.startsWith(period));
@@ -33,7 +34,7 @@ function report(ledger,period,end,accounts) {
   const isLiquid=code=>code==="1.cash"||code.startsWith("11");
   const totals=statements.map(s=>{
     const currency=s.currency;
-    const inCurrency=lines.filter(l=>l.currency===currency);
+    const inCurrency=lines.filter(l=>!l.carry&&l.currency===currency);
     const totals={income:money(0),expenses:money(0),incoming:money(0),outgoing:money(0)};
     for(const l of inCurrency){
       if(l.credit.startsWith("4"))totals.income=totals.income.plus(l.amount);
@@ -59,7 +60,7 @@ async function state(tx,user,period) {
   const bank=await book(tx,org,src,user);
   const controls=await tx.financeControl.findMany({where:{organizationId:org},orderBy:[{createdAt:"desc"},{id:"desc"}],
     include:{actor:{select:{fullName:true}}}});
-  bank.adjustments=controls.filter(c=>c.kind==="ADJUST");
+  bank.adjustments=controls;
   const ledger=buildLedger(src,bank);
   const live=report(ledger,period,end,src.accounts);
   const closes=controls.filter(c=>c.kind==="CLOSE");
@@ -67,6 +68,9 @@ async function state(tx,user,period) {
   const frozen=closed?.payload.report;
   const blockers=[];
   const alerts=[...ledger.notices];
+  if(controls.some(c=>c.kind==="YEAR"&&c.scope===period.slice(0,4))) blockers.push("السنة مقفلة.");
+  const decisions=new Set(controls.filter(c=>c.kind==="DECISION").map(c=>c.scope));
+  if(controls.some(c=>c.kind==="REVIEW"&&!decisions.has(c.id)&&c.day.startsWith(period))) blockers.push("احسم الموافقات المالية المعلقة قبل الإقفال.");
   const closedMonths=closes.filter(c=>c.scope.length===7);
   if(period.length===7 && period===today.slice(0,7))blockers.push("يمكن إقفال الشهر بعد انتهائه.");
   if(period.length===10&&closedMonths.some(c=>period.startsWith(c.scope)))blockers.push("الشهر مقفل بالفعل.");
@@ -109,14 +113,14 @@ export function centerView(user,period=businessDay().slice(0,7)) {
   check(staffOnly(user)&&user.organizationId,"غير مصرح",403);
   return prisma.$transaction(tx=>state(tx,user,period),{isolationLevel:"RepeatableRead",timeout:25000});
 }
-export async function control(user,body) {
+export async function control(user,body,approval) {
   const {id:actorId,organizationId}=user;
   check(organizationId&&actorId&&staffOnly(user),"غير مصرح",403);
   const parsed=command.safeParse(body);
   check(parsed.success,"راجع حقول الطلب",400);
   const b=parsed.data;
   check(b.kind==="CHECK"||["ADMIN","SUPER_ADMIN"].includes(user.role),"الاعتماد للمدير فقط",403);
-  return prisma.$transaction(async tx=>{
+  return write(prisma,approval,async tx=>{
     await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId} FOR UPDATE`;
     const day=businessDay();
     const view=await state(tx,user,b.period||day);
@@ -143,6 +147,10 @@ export async function control(user,body) {
       scope=b.reference.toUpperCase();
     }
     check(!await tx.financeControl.findFirst({where:{organizationId,kind,scope}}),"سبق تسجيل نفس المرجع أو القاعدة لهذه الفترة");
+    if(kind==="ADJUST"){
+      const waiting=await review(tx,user,"center",b,b.amount,b.currency,approval);
+      if(waiting)return waiting;
+    }
     return tx.financeControl.create({data:{actorId,organizationId,day,kind,scope,payload},select:{id:true}});
   },{timeout:25000});
 }

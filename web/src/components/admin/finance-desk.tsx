@@ -227,7 +227,7 @@ export function FinanceDesk() {
       </>}
     </>}
     {draft && data && <PostForm draft={draft} data={data} cancel={()=>edit(null)} done={id=>{
-      setSuccess("حُفظ القيد رقم "+id);edit(null);refresh();
+      setSuccess(id.startsWith("pending:")?"بانتظار موافقة مستقلة في الرقابة والتخطيط · "+id.slice(8):"حُفظ القيد رقم "+id);edit(null);refresh();
     }}/>}
   </div>;
 }
@@ -264,8 +264,8 @@ function PostForm({draft,data,cancel,done}:{draft:Draft;data:Data;cancel:()=>voi
     try {
       const payload={...form,amount,currency,day,kind,channel,clientKey:key,transactionKey:sale?.key,
         component:lot?.id || receipt?.id || component || (kind==="CLOSE"?box?.expected:undefined),reverses:entry?.id};
-      const response=await adminRequest<{data:{id:string}}>("/finance/journal",{method:"POST",body:JSON.stringify(payload)});
-      done(response.data.id);
+      const response=await adminRequest<{data:{id:string;pending?:boolean}}>("/finance/journal",{method:"POST",body:JSON.stringify(payload)});
+      done(response.data.pending?"pending:"+ response.data.id:response.data.id);
     } catch(e) {setError(e instanceof Error?e.message:"تعذر الحفظ");setBusy(false);}
   }
   return <dialog ref={dialog} aria-labelledby="post-title" onCancel={e=>{e.preventDefault();if(!busy)cancel();}}

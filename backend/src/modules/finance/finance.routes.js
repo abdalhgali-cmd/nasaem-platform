@@ -1,3 +1,4 @@
+import {operate,oversight} from "./oversight.js";
 import { centerView, control } from "./finance-center.js";
 import { workbook } from "./finance-export.js";
 import { generalLedger } from "./general-ledger.js";
@@ -13,6 +14,13 @@ import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrec
 const router = Router();
 
 router.use(requireAuth);
+router.get("/oversight", requireRole("SUPER_ADMIN","ADMIN","ACCOUNTANT"),async(req,res)=>{
+  res.set("Cache-Control","private, no-store");
+  res.json({success:true,data:await oversight(req.user)});
+});
+router.post("/oversight", requireRole("SUPER_ADMIN","ADMIN","ACCOUNTANT"),async(req,res)=>{
+  res.status(200).json({success:true,data:await operate(req.user,req.body)});
+});
 router.get("/center", requireRole("SUPER_ADMIN","ADMIN","ACCOUNTANT"), async(req,res)=>{
   res.set("Cache-Control","private, no-store");
   const data=await centerView(req.user,req.query.period);

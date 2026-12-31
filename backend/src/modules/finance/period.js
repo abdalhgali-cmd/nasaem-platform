@@ -6,7 +6,7 @@ export function requireFinance(ok,message,statusCode=409) {
 }
 export const digest=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 export async function checkPeriod(tx,organizationId,day) {
-  const closed=await tx.financeControl.findFirst({where:{organizationId,kind:"CLOSE",scope:{in:[day,day.slice(0,7)]}},select:{id:true}});
+  const closed=await tx.financeControl.findFirst({where:{organizationId,OR:[{kind:"CLOSE",scope:{in:[day,day.slice(0,7)]}},{kind:"YEAR",scope:day.slice(0,4)}]},select:{id:true}});
   requireFinance(!closed,"الفترة مقفلة. لا يمكن تغيير دفتر هذه الفترة.");
 }
 
