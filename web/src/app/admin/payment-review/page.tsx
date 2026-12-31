@@ -169,6 +169,7 @@ export default function PaymentReviewPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => void load()} disabled={loading || workingId !== null}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
+            <Button asChild variant="outline"><Link href="/admin/ledger">الدفتر المالي</Link></Button>
             <Button asChild variant="outline"><Link href="/admin/invoices">الفواتير والتسويات</Link></Button>
             <Button asChild variant="gold"><Link href="/admin">مركز العمليات</Link></Button>
           </div>

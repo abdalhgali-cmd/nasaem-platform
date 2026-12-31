@@ -137,3 +137,17 @@ test("desk: filter staff by role and status, then inspect the manager's team by 
   await expect(page.locator("table tbody tr")).toHaveCount(1);
   await expect(page.locator("table tbody tr")).toContainText("مريم");
 });
+
+test("finance ledger: open a draft without posting and browse the six workspaces", async ({ page }) => {
+  await loginAsSeededAdmin(page);
+  await page.goto("/admin/ledger");
+  await page.getByRole("button", { name: "افتتاح صندوق عملة" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("المبلغ")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  for (const section of ["الموردون", "المديونيات", "المصروفات", "ربح المعاملات", "سجل اليوم", "الصندوق اليومي"]) {
+    await page.getByText(section, { exact: true }).first().click();
+  }
+  await expect(page.getByRole("button", { name: "افتتاح صندوق عملة" })).toBeVisible();
+});

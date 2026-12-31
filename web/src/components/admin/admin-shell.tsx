@@ -102,6 +102,7 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     toolItem("new-order", FilePlus2),
   ] },
   { id: "finance", label: "المال والتقارير", items: [
+    { href: "/admin/ledger", label: "الدفتر المالي", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/payment-review", label: "مراجعة الدفعات", icon: CreditCard, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/invoices", label: "الفواتير والتسويات", icon: ReceiptText, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/service-prices", label: "أسعار الخدمات والصرف", icon: Coins, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },

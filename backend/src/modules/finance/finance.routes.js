@@ -1,3 +1,4 @@
+import { journalView, postEntry } from "./journal.js";
 import { Router } from "express";
 
 import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
@@ -8,6 +9,14 @@ import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrec
 const router = Router();
 
 router.use(requireAuth);
+router.get("/journal", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
+  res.json({ success: true, data: await journalView(req.user, req.query.day) });
+});
+router.post("/journal", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req, res) => {
+  const data = await postEntry(req.user, req.body);
+  res.status(data.replayed ? 200 : 201).json({ success: true, data });
+});
 
 router.get("/reports", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), getReport);
 

@@ -131,6 +131,7 @@ enum RequirementConditionOperator {
 }
 
 model Organization {
+  financeEntries FinanceEntry[]
   id        String   @id @default(cuid())
   slug      String   @unique
   name      String
@@ -397,6 +398,7 @@ model ProviderSubmissionDocument {
 }
 
 model User {
+  financeEntries FinanceEntry[]
   id             String     @id @default(cuid())
   employeeNo     String     @unique
   fullName       String
@@ -2960,4 +2962,36 @@ model HomepageBanner {
   updatedAt   DateTime  @updatedAt
 
   @@index([visible, sortOrder])
+}
+
+// Append-only. Reversals are new rows, never changes to posted amounts.
+model FinanceEntry {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorId        String
+  day            String
+  kind           String
+  currency       String
+  amount         Decimal  @db.Decimal(16, 2)
+  channel        String
+  party          String?
+  account        String?
+  transactionKey String?
+  component      String?
+  rate           Decimal? @db.Decimal(20, 8)
+  targetCurrency String?
+  category       String?
+  memo           String
+  reverses       String?
+  clientKey      String
+  fingerprint    String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, clientKey])
+  @@unique([organizationId, reverses])
+  @@index([organizationId, day, currency])
+  @@index([organizationId, transactionKey])
 }
