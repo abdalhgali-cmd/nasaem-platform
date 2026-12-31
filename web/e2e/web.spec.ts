@@ -53,7 +53,7 @@ test.describe("Operations Center — mobile viewport", () => {
     const bodyOverflow = await assertNoHorizontalOverflow(page);
     expect(bodyOverflow, "page body should not force horizontal scroll on a mobile viewport").toBeLessThanOrEqual(1);
 
-    const search = page.locator('input[placeholder*="بحث"]');
+    const search = page.getByRole("textbox", { name: "بحث في الطلبات", exact: true });
     await expect(search).toBeVisible();
     const searchBox = await search.boundingBox();
     expect(searchBox).not.toBeNull();
