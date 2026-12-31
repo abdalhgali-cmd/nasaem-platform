@@ -1,8 +1,11 @@
+import { reports } from "./journal-reports.js";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import prisma from "../../config/database.js";
 import { activeEntries, businessDay, money, register, saleRows, statement } from "./journal-model.js";
 
+const branch = {select:{id:true,name:true,organizationId:true}};
+const assignedUser = {select:{id:true,fullName:true,organizationId:true,branch}};
 const price = { amount:true, currency:true };
 const input = z.object({
   clientKey:z.string().uuid(), day:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -28,14 +31,21 @@ async function snapshot(tx, organizationId) {
   const entries = await tx.financeEntry.findMany({ where:{organizationId},
     orderBy:[{createdAt:"desc"},{id:"desc"}], include:{actor:{select:{fullName:true}}} });
   const orders = await tx.order.findMany({ where:{organizationId,customer:{organizationId}},
-    select:{id:true,orderNumber:true,status:true,currency:true,totalAmount:true,customer:{select:{fullName:true}},
+    select:{id:true,branch,assignedUser,orderNumber:true,status:true,currency:true,totalAmount:true,customer:{select:{fullName:true}},
       items:{select:{id:true,supplierCost:true,service:{select:{name:true}},supplier:{select:{name:true,code:true}}}},
-      payments:{select:{...price,id:true,status:true,kind:true,reviewStatus:true,receipt:{select:{receiptNo:true}}}}} });
+      payments:{select:{...price,id:true,paidAt:true,reviewedAt:true,status:true,kind:true,reviewStatus:true,receipt:{select:{receiptNo:true}}}}} });
   const requests = await tx.contactRequest.findMany({where:{organizationId,OR:[
     {invoice:{status:"APPROVED"}},{paymentReceipt:{organizationId}},{selectedOfferId:{not:null}}]},
-    select:{id:true,name:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
+    select:{id:true,name:true,assignedUser,paymentConfirmedAt:true,outcome:true,paymentStatus:true,invoice:{select:{...price,status:true}},
       selectedOffer:{select:{...price,contactRequestId:true}},refunds:{where:{organizationId},select:price},
-      paymentReceipt:{select:{...price,id:true,organizationId:true,orderReference:true,receiptNo:true,settlementAmount:true,settlementCurrency:true}}}});
+      paymentReceipt:{select:{...price,id:true,paidAt:true,organizationId:true,orderReference:true,receiptNo:true,settlementAmount:true,settlementCurrency:true}}}});
+  for (const item of [...orders,...requests]) {
+    const user=item.assignedUser;
+    const staff=user?.organizationId===organizationId ? user : null;
+    const location="branch" in item ? item.branch : staff?.branch;
+    item.staff=staff ? {id:staff.id,name:staff.fullName} : null;
+    item.branch=location?.organizationId===organizationId ? {id:location.id,name:location.name} : null;
+  }
   for (const r of requests) {
     if (r.paymentReceipt?.organizationId !== organizationId) r.paymentReceipt = null;
     if (r.selectedOffer?.contactRequestId !== r.id) r.selectedOffer = null;
@@ -59,7 +69,7 @@ export async function journalView(user, day = businessDay()) {
     group.amount = money(group.amount).plus(e.amount).toFixed(2);
     expenses.set(key,group);
   }
-  return {day,today:businessDay(),transactions,accounts,expenses:[...expenses.values()],
+  return {day,today:businessDay(),report:reports(transactions,accounts,active,day.slice(0,7)),transactions,accounts,expenses:[...expenses.values()],
     pending:unsettled.map(e=>({day:e.day,currency:e.currency})),
     registers:currencies.map(c=>register(active,day,c)),
     history:entries.filter(e=>e.day===day).map(e=>({
@@ -120,6 +130,7 @@ export async function postEntry(user, body) {
         check(box.counted===null,"لا يمكن تعديل صندوق مقفل",409);
         check(money(register(active.filter(e=>e.id!==old.id),day,currency).expected).gte(0),"العكس يجعل الرصيد سالباً",409);
       }
+      if (old.kind==="COST") check(!active.some(e=>e.kind==="PAY" && e.component===old.id),"اعكس دفعات التكلفة المرتبطة أولاً",409);
       if (old.kind==="DEBT") check(amount.lte(accounts.find(a=>a.type==="customer" && a.account===old.account && a.currency===currency)?.balance ?? 0),"اعكس التحصيل أولاً",409);
       row.reverses=old.id;
     }
@@ -158,6 +169,17 @@ export async function postEntry(user, body) {
           row.category=b.category;
         }
       }
+    }
+    if (kind==="PAY" && (b.component || b.rate || b.transactionKey)) {
+      const link=sale?.foreignCosts.find(c=>c.id===b.component);
+      check(link && link.currency===currency && link.account===b.account && link.party===b.party,
+        "راجع التكلفة وحساب المورد وعملة السداد",409);
+      check(amount.lte(link.remaining),"تجاوز السداد الرصيد غير المخصص لهذه التكلفة",409);
+      check(b.rate && money(b.rate).gt(0),"أدخل سعر الصرف الفعلي عند السداد");
+      row.component=link.id;
+      row.transactionKey=sale.key;
+      row.targetCurrency=sale.currency;
+      row.rate=b.rate;
     }
     if (kind==="RECEIPT") {
       const receipt=sale?.receipts.find(r=>r.id===b.component);

@@ -20,6 +20,7 @@ async function fixture(t) {
     await prisma.financeEntry.deleteMany({where:{organizationId}});
     await prisma.contactRequest.deleteMany({where:{organizationId}});
     await prisma.user.delete({where:{id:actor.id}});
+    await prisma.branch.deleteMany({where:{organizationId}});
     await prisma.organization.delete({where:{id:organizationId}});
   });
   return actor;
@@ -112,4 +113,38 @@ test("paid request: isolate agencies, freeze FX, subtract refund, no second cost
   view=await journalView(user);
   assert.equal(view.transactions[0].net,"300.00");
   assert.equal(view.registers[0].expected,"700.00");
+});
+
+test("monthly results separate currency, branch and staff, and only recognize linked FX once",async t=>{
+  const user=await fixture(t);
+  const {organizationId}=user;
+  const branch=await prisma.branch.create({data:{organizationId,code:randomUUID(),name:randomUUID()}});
+  await prisma.user.update({where:{id:user.id},data:{branchId:branch.id}});
+  const request=await prisma.contactRequest.create({data:{
+    organizationId,name:"TEST FX",phone:"0900000001",message:"TEST",assignedUserId:user.id,paymentStatus:"CONFIRMED",
+    paymentReceipt:{create:{organizationId,amount:700,currency:"SAR",customerName:"TEST",serviceName:"Umrah",receiptNo:randomUUID(),paidAt:new Date()}},
+  }});
+  const transactionKey="request:"+request.id;
+  const before=await journalView(user);
+  assert.equal(before.report.groups.find(g=>g.dimension==="all").excluded,1);
+  const cost=await postEntry(user,row("COST","100","BOOK",{...party,transactionKey,category:"FINAL",currency:"USD",rate:"3.75"}));
+  const link={...party,transactionKey,component:cost.id,currency:"USD",rate:"3.85"};
+  await postEntry(user,row("PAY","40","BANK",link));
+  await assert.rejects(postEntry(user,row("PAY","61","BANK",link)),{statusCode:409});
+  await assert.rejects(postEntry(user,row("REVERSE","100","BOOK",{currency:"USD",reverses:cost.id})),{statusCode:409});
+  const payment=await postEntry(user,row("PAY","60","BANK",{...link,rate:"3.70"}));
+  await postEntry(user,row("EXPENSE","20","BANK",{category:"TEST"}));
+  await postEntry(user,row("EXPENSE","5","BANK",{currency:"USD",category:"TEST"}));
+  const {report,transactions}=await journalView(user);
+  assert.equal(transactions[0].fx,"-1.00");
+  assert.equal(transactions[0].foreignCosts[0].remaining,"0.00");
+  assert.equal(report.groups.find(g=>g.dimension==="all"&&g.currency==="SAR").result,"304.00");
+  assert.equal(report.groups.find(g=>g.currency==="USD").result,"-5.00");
+  assert.equal(report.groups.find(g=>g.id===branch.id).result,"324.00");
+  assert.equal(report.groups.find(g=>g.id===user.id).result,"324.00");
+  assert.equal((await journalView(user,"2001-01-01")).report.groups.length,0);
+  await postEntry(user,row("REVERSE","60","BOOK",{currency:"USD",reverses:payment.id}));
+  const updated=await journalView(user);
+  assert.equal(updated.report.balances.find(b=>b.currency==="USD").payables,"60.00");
+  assert.equal(updated.transactions[0].fx,"-4.00");
 });

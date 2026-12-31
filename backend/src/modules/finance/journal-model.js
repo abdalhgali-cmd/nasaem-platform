@@ -35,7 +35,10 @@ export function saleRows(orders, requests) {
   for (const order of orders) {
     const state = computeSettlement(order, order.payments);
     const cancelled = ["CANCELLED","REJECTED"].includes(order.status);
-    sales.push({ key: "order:"+order.id, label: order.orderNumber, name: order.customer.fullName,
+    const dates=order.payments.filter(p=>p.status==="PAID" && p.kind==="PAYMENT")
+      .map(p=>p.paidAt || p.reviewedAt);
+    const paidDay=dates.length && dates.every(Boolean) ? businessDay(new Date(Math.max(...dates.map(Number)))) : null;
+    sales.push({ paidDay,staff:order.staff,branch:order.branch,key: "order:"+order.id, label: order.orderNumber, name: order.customer.fullName,
       currency: order.currency, amount: state.total, received: state.confirmedPaid,
       refunded: state.refunded, outstanding: cancelled ? "0.00" : state.outstanding,
       uncertain: cancelled || state.excludedForeignCurrency.length > 0 || order.payments.some(p => p.status === "PARTIAL" || p.status === "REFUNDED"),
@@ -51,7 +54,8 @@ export function saleRows(orders, requests) {
     const paid = r.paymentStatus === "CONFIRMED";
     const cancelled = ["REJECTED","CANCELLED"].includes(r.outcome);
     const refunds = r.refunds.filter(f => f.currency === price.currency);
-    sales.push({ key:"request:"+r.id, label:receipt?.orderReference || r.id, name:r.name, currency:price.currency,
+    const date=receipt?.paidAt || r.paymentConfirmedAt;
+    sales.push({ paidDay:paid && date ? businessDay(date) : null,staff:r.staff,branch:r.branch,key:"request:"+r.id, label:receipt?.orderReference || r.id, name:r.name, currency:price.currency,
       amount:fixed(price.amount), received:paid ? fixed(price.amount) : "0.00",
       refunded:fixed(total(refunds, f => f.amount)), outstanding:paid || cancelled ? "0.00" : fixed(price.amount),
       uncertain:refunds.length !== r.refunds.length || (paid && !receipt) || Boolean(receipt && !paid),
@@ -94,6 +98,17 @@ export function statement(sales, entries) {
     let cost = total(costs,convert);
     const direct = total(expenses,convert);
     let missing = 0, conflict = [...costs,...expenses].some(e => e.targetCurrency !== s.currency);
+    let fx=money(0);
+    const foreignCosts=costs.filter(e=>e.rate && e.account && e.targetCurrency===s.currency).map(e=>{
+      const payments=rows.filter(p=>p.kind==="PAY" && p.component===e.id);
+      const paid=total(payments,p=>p.amount);
+      const remaining=money(e.amount).minus(paid);
+      // Keep rounding on the remaining lot so full settlement reconciles to the cent.
+      const gain=convert(e).minus(remaining.mul(e.rate).toDecimalPlaces(2)).minus(total(payments,convert));
+      fx=fx.plus(gain);
+      return {id:e.id,account:e.account,party:e.party,currency:e.currency,rate:String(e.rate),
+        remaining:fixed(remaining),gain:fixed(gain),memo:e.memo};
+    });
     const lines = s.lines.map(line => {
       const manual = costs.find(e => e.component === line.id);
       if (manual && line.amount != null) conflict = true;
@@ -110,9 +125,9 @@ export function statement(sales, entries) {
     const issue = conflict || s.uncertain || money(s.received).minus(s.refunded).gt(s.amount) || money(s.refunded).gt(s.received) ? "تحتاج مطابقة"
       : money(s.received).lt(s.amount) ? "بانتظار التحصيل الكامل"
       : !complete ? "التكلفة غير مكتملة" : "";
-    return {...s,lines,complete,issue,cost:fixed(cost),expenses:fixed(direct),
+    return {...s,foreignCosts,fx:fixed(fx),lines,complete,issue,cost:fixed(cost),expenses:fixed(direct),
       receipts:s.receipts.filter(r => !classified.has(r.id)),
-      net:issue ? null : fixed(money(s.received).minus(s.refunded).minus(cost).minus(direct))};
+      net:issue ? null : fixed(money(s.received).minus(s.refunded).minus(cost).minus(direct).plus(fx))};
   });
   return {transactions, accounts:[...accounts.values()].map(a => ({...a,
     charges:fixed(a.charges),paid:fixed(a.paid),balance:fixed(a.charges.minus(a.paid))}))};

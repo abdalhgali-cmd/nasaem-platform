@@ -146,7 +146,7 @@ test("finance ledger: open a draft without posting and browse the six workspaces
   await expect(dialog.getByLabel("المبلغ")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  for (const section of ["الموردون", "المديونيات", "المصروفات", "ربح المعاملات", "سجل اليوم", "الصندوق اليومي"]) {
+  for (const section of ["الموردون", "المديونيات", "المصروفات", "ربح المعاملات", "سجل اليوم", "الأرباح الشهرية", "حسب الفرع", "حسب الموظف", "المركز المالي", "الصندوق اليومي"]) {
     await page.getByText(section, { exact: true }).first().click();
   }
   await expect(page.getByRole("button", { name: "افتتاح صندوق عملة" })).toBeVisible();

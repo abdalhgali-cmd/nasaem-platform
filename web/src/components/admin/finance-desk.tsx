@@ -17,18 +17,22 @@ type Kind = keyof typeof labels;
 type Account = {type:string; account:string; party:string; currency:string; balance:string; charges:string; paid:string;
   movements:{id:string; day:string|null; memo:string; paid:boolean; amount:string; transactionKey?:string}[]};
 type Receipt = {id:string; label:string; amount:string; currency:string};
-type Sale = {key:string; name:string; label:string; amount:string; currency:string; received:string; refunded:string;
+type Lot = {id:string;account:string;party:string;currency:string;rate:string;remaining:string;gain:string;memo:string};
+type Group = {dimension:string;id:string|null;label:string;currency:string;count:number;excluded:number;received:string;refunded:string;cost:string;expenses:string;fx:string;overhead:string;result:string};
+type Report = {month:string;undated:number;groups:Group[];balances:{currency:string;cash:string|null;cashDay:string|null;cashClosed:boolean;receivables:string;orderDue:string;advances:string;payables:string}[]};
+type Sale = {foreignCosts:Lot[];fx:string;key:string; name:string; label:string; amount:string; currency:string; received:string; refunded:string;
   outstanding:string; issue:string; cost:string; expenses:string; complete:boolean; net:string|null;
   lines:{id:string;label:string;account?:string;party?:string;recorded:boolean}[]; receipts:Receipt[]};
 type Box = {currency:string; opening:string; incoming:string; outgoing:string; expected:string; counted:string|null; difference:string|null};
 type Entry = {id:string; actor:string; at:string; kind:Kind; party?:string; account?:string; memo:string; active:boolean; amount:string;
   currency:string; channel:string; reference?:string; rate?:string; targetCurrency?:string; reverses?:string};
-type Data = {today:string;day:string;accounts:Account[];transactions:Sale[];registers:Box[];pending:{day:string;currency:string}[];
+type Data = {report:Report;today:string;day:string;accounts:Account[];transactions:Sale[];registers:Box[];pending:{day:string;currency:string}[];
   expenses:{direct:boolean;category:string;amount:string;currency:string}[];history:Entry[]};
-type Draft = {kind:Kind; box?:Box; sale?:Sale; account?:Account; receipt?:Receipt; entry?:Entry; day:string};
+type Draft = {lot?:Lot;kind:Kind; box?:Box; sale?:Sale; account?:Account; receipt?:Receipt; entry?:Entry; day:string};
 const tabs = [
   {key:"cash",label:"الصندوق اليومي"},{key:"suppliers",label:"الموردون"},{key:"debts",label:"المديونيات"},
   {key:"expenses",label:"المصروفات"},{key:"profit",label:"ربح المعاملات"},{key:"history",label:"سجل اليوم"},
+  {key:"reports",label:"الأرباح الشهرية"},{key:"position",label:"المركز المالي"},
 ];
 const primary = cx(btn.base,btn.primary,"min-h-11 px-4 text-sm");
 const secondary = cx(btn.base,btn.secondary,"min-h-11 px-3 text-sm");
@@ -45,6 +49,26 @@ function Stats({data,c}:{data:Record<string,string|null>;c:string}) {
   </dl>;
 }
 function Empty() { return <p className="py-4 text-sm text-muted-foreground">لا توجد سجلات مطابقة.</p>; }
+
+function Monthly({report}:{report:Report}) {
+  const [mode,setMode]=React.useState("all");
+  const groups=report.groups.filter(g=>g.dimension===mode);
+  return <>
+    <DeskChoices label="تقسيم النتائج" value={mode} change={setMode} options={[
+      {key:"all",label:"الوكالة"},{key:"branch",label:"حسب الفرع"},{key:"staff",label:"حسب الموظف"}
+    ]}/>
+    <p className="text-sm">يعرض التقرير نتيجة المعاملات حسب شهر آخر تحصيل معتمد، مع أحدث التكاليف والاستردادات وفروق الصرف المرتبطة بها. قد تتغير نتيجة شهر سابق.</p>
+    <p className="text-sm">{mode==="all"?"تُخصم المصروفات العامة في شهر تسجيلها لكل عملة على حدة.":"قبل المصروفات العامة. الإسناد حسب الموظف الحالي وفرع الطلب أو فرع الموظف لطلبات الخدمات."}</p>
+    {report.undated>0 && <p>معاملات محصّلة بلا تاريخ مستبعدة من جميع الأشهر ({report.undated})</p>}
+    {!groups.length && <Empty/>}
+    {groups.map(g=><article className={surface} key={JSON.stringify([g.id,g.currency])}>
+      <h2 className="font-bold">{mode==="all"?"الوكالة":g.label} · {g.currency} · المعاملات المحتسبة ({g.count})</h2>
+      {g.excluded>0 && <p className="font-bold">نتيجة جزئية، استُبعدت {g.excluded} معاملة غير مكتملة أو تحتاج إلى مطابقة.</p>}
+      <Stats c={g.currency} data={{المحصّل:g.received,الاسترداد:g.refunded,"تكاليف الموردين":g.cost,"مصروف مباشر":g.expenses,"فرق الصرف":g.fx,
+        ...(mode==="all"?{"مصروف عام":g.overhead}:{}),[Number(g.result)<0?"خسارة":"ربح"]:g.result}}/>
+    </article>)}
+  </>;
+}
 
 export function FinanceDesk() {
   const actor=useAdminUser();
@@ -78,22 +102,35 @@ export function FinanceDesk() {
   const cashReceipts=sales.flatMap(s=>s.receipts.map(r=>({s,r})));
   return <div className="mx-auto max-w-[1560px] space-y-4 px-4 py-5 sm:px-6">
     <div className="nh-desk-panel flex flex-wrap gap-2 bg-card">
-      <DeskChoices label="دفاتر المالية" value={section} change={v=>{choose(v);search("");}} options={tabs}/>
+      <DeskChoices label="دفاتر المالية" value={section} change={v=>{if(day && (section==="reports" || v==="reports"))refresh("");choose(v);search("");}} options={tabs}/>
       <Link href="/admin/payment-review" className={secondary}>مراجعة الدفعات</Link>
       <Link href="/admin/invoices" className={secondary}>الفواتير والتسويات</Link>
     </div>
     <div className="flex flex-wrap items-end gap-3">
       {daily && <label className="min-w-0 text-sm font-bold">يوم العمل<input type="date" className={field} max={data?.today}
         value={day||data?.today||""} onChange={e=>refresh(e.target.value)}/></label>}
+      {section==="reports" && <label className="text-sm font-bold">شهر التحصيل<input type="month" className={field}
+        max={data?.today.slice(0,7)} value={(day||data?.today||"").slice(0,7)}
+        onChange={e=>refresh(e.target.value?e.target.value+"-01":"")}/></label>}
       {daily && day && <button className={secondary} onClick={()=>refresh("")}>اليوم</button>}
       <button className={secondary} disabled={loading} onClick={()=>refresh()}><RefreshCw/>تحديث</button>
-      <span className="text-sm text-muted-foreground">{daily?"الحركات اليومية":"الأرصدة الحالية لجميع التواريخ"}</span>
+      <span className="text-sm text-muted-foreground">{daily?"الحركات اليومية":section==="reports"?"حسب عملة المعاملة":"الأرصدة الحالية لجميع التواريخ"}</span>
     </div>
     {error && <Notice tone="error">{error}</Notice>}
     {success && <Notice tone="success">{success}</Notice>}
     {loading && <p role="status">جارٍ تحميل الحسابات…</p>}
     {data && !error && !loading && <>
-      {section!=="expenses" && <DeskSearch label={section==="cash"?"بحث في الدفعات المعتمدة":section==="history"?"بحث بالموظف أو البيان أو المرجع":"بحث بالاسم أو الرمز أو المرجع"} value={query} change={search}/>}
+      {section==="reports" && <Monthly report={data.report}/>}
+      {section==="position" && <>
+        <h2 className="font-bold">المركز المالي الجزئي · الأرصدة الحالية</h2>
+        <p>لا يشمل البنوك والأصول الثابتة ورأس المال. متبقي الطلبات منفصل عن الديون المسجلة وقد يتضمن عروضاً لم تُحصّل بعد.</p>
+        {!data.report.balances.length && <Empty/>}
+        {data.report.balances.map(a=><section key={a.currency} className={surface}>
+          <h3 className="font-bold">{a.currency} · {a.cashDay?(a.cashClosed?"آخر جرد فعلي ":"رصيد متوقع ")+a.cashDay:"لا يوجد صندوق مسجل"}</h3>
+          <Stats c={a.currency} data={{الصندوق:a.cash,"ديون العملاء":a.receivables,"متبقي الطلبات":a.orderDue,"مقدم للموردين":a.advances,"علينا للموردين":a.payables}}/>
+        </section>)}
+      </>}
+      {!["expenses","reports","position"].includes(section) && <DeskSearch label={section==="cash"?"بحث في الدفعات المعتمدة":section==="history"?"بحث بالموظف أو البيان أو المرجع":"بحث بالاسم أو الرمز أو المرجع"} value={query} change={search}/>}
       {section==="cash" && <>
         <div className="flex flex-wrap gap-2">
           {data.day===data.today && <button className={primary} onClick={()=>add("OPEN")}>افتتاح صندوق عملة</button>}
@@ -152,11 +189,15 @@ export function FinanceDesk() {
         <button className={secondary} onClick={()=>{choose("history");search("مصروف");}}>تفاصيل المصروفات</button>
       </section>}
       {section==="profit" && <>
-        <p className="text-sm">صافي المعاملة = المحصّل المعتمد − المبالغ المستردة − تكلفة الموردين − المصروفات المباشرة. لا يشمل مصاريف الوكالة العامة.</p>
+        <p className="text-sm">صافي المعاملة = المحصّل المعتمد − المبالغ المستردة − تكلفة الموردين − المصروفات المباشرة + فرق الصرف المحقق. لا يشمل مصاريف الوكالة العامة.</p>
         {!sales.length && <Empty/>}
         {sales.map(s=><article key={s.key} className={surface}>
           <h2 className="font-bold">{s.name} · <bdi>{s.label}</bdi></h2>
-          <Stats c={s.currency} data={{السعر:s.amount,المحصّل:s.received,المسترد:s.refunded,"التكلفة المسجلة":s.cost,المصروفات:s.expenses,"صافي المعاملة":s.net}}/>
+          <Stats c={s.currency} data={{السعر:s.amount,المحصّل:s.received,المسترد:s.refunded,"التكلفة المسجلة":s.cost,المصروفات:s.expenses,"فرق الصرف":s.fx,"صافي المعاملة":s.net}}/>
+          {s.foreignCosts.map(lot=><div key={lot.id} className="space-y-2 rounded-xl bg-muted p-3">
+            <p>{lot.party} · {lot.memo} · سعر التكلفة {lot.rate} · فرق الصرف <Money value={lot.gain} c={s.currency}/></p>
+            {Number(lot.remaining)>0 && <button className={secondary} onClick={()=>add("PAY",{sale:s,lot})}>سداد مرتبط بالتكلفة · <Money value={lot.remaining} c={lot.currency}/></button>}
+          </div>)}
           {s.issue && <p className="text-sm font-bold text-[var(--nh-warning-ink)]">{s.issue}</p>}
           <div className="flex flex-wrap gap-2">
             {!s.complete && (s.key.startsWith("request:") || s.lines.some(l=>!l.recorded)) &&
@@ -185,15 +226,15 @@ export function FinanceDesk() {
 }
 
 function PostForm({draft,data,cancel,done}:{draft:Draft;data:Data;cancel:()=>void;done:(id:string)=>void}) {
-  const {kind,account,box,sale,receipt,entry,day}=draft;
+  const {kind,account,box,sale,receipt,entry,day,lot}=draft;
   const dialog=React.useRef<HTMLDialogElement>(null);
   React.useEffect(()=>{const node=dialog.current;node?.showModal();return ()=>node?.close();},[]);
   const [key]=React.useState(()=>crypto.randomUUID());
   const [busy,setBusy]=React.useState(false);
   const [error,setError]=React.useState("");
-  const locked=box?.currency||account?.currency||entry?.currency||receipt?.currency;
+  const locked=lot?.currency||box?.currency||account?.currency||entry?.currency||receipt?.currency;
   const [currency,setCurrency]=React.useState(locked||sale?.currency||"SDG");
-  const [amount,setAmount]=React.useState(entry?.amount||receipt?.amount||"");
+  const [amount,setAmount]=React.useState(entry?.amount||receipt?.amount||lot?.remaining||"");
   const cost=kind==="COST";
   const lines=cost?sale?.lines.filter(l=>!l.recorded)||[]:[];
   const [component,setComponent]=React.useState(lines[0]?.id||"");
@@ -202,8 +243,8 @@ function PostForm({draft,data,cancel,done}:{draft:Draft;data:Data;cancel:()=>voi
   const [code,setCode]=React.useState("");
   const existing=account||data.accounts.find(a=>a.type===partyKind && a.account===code.trim());
   const partyRequired=["BILL","PAY","DEBT","COLLECT","COST"].includes(kind) && !(cost && amount!=="" && Number(amount)===0);
-  const partyCode=account?.account||supplierLine?.account;
-  const partyName=supplierLine?.party||existing?.party;
+  const partyCode=lot?.account||account?.account||supplierLine?.account;
+  const partyName=lot?.party||supplierLine?.party||existing?.party;
   const methods=["PAY","COLLECT","EXPENSE"].includes(kind);
   const [channel,setChannel]=React.useState(methods?(box?"CASH":"BANK"):["RECEIPT","IN","OUT"].includes(kind)?"CASH":"BOOK");
   const ready=channel!=="CASH"||data.registers.some(b=>b.currency===currency && b.counted===null);
@@ -215,7 +256,7 @@ function PostForm({draft,data,cancel,done}:{draft:Draft;data:Data;cancel:()=>voi
     setBusy(true);setError("");
     try {
       const payload={...form,amount,currency,day,kind,channel,clientKey:key,transactionKey:sale?.key,
-        component:receipt?.id || component || (kind==="CLOSE"?box?.expected:undefined),reverses:entry?.id};
+        component:lot?.id || receipt?.id || component || (kind==="CLOSE"?box?.expected:undefined),reverses:entry?.id};
       const response=await adminRequest<{data:{id:string}}>("/finance/journal",{method:"POST",body:JSON.stringify(payload)});
       done(response.data.id);
     } catch(e) {setError(e instanceof Error?e.message:"تعذر الحفظ");setBusy(false);}
@@ -226,6 +267,7 @@ function PostForm({draft,data,cancel,done}:{draft:Draft;data:Data;cancel:()=>voi
       <h2 id="post-title" className="text-lg font-bold">{labels[kind]} · {day}</h2>
       <fieldset className="mt-4 grid min-w-0 gap-3 text-sm font-bold" disabled={busy}>
         {sale && <p className="break-words">{sale.name} · {sale.label}</p>}
+        {lot && <p>أدخل سعر الصرف عند السداد. المتبقي هنا يخص هذه التكلفة فقط. راجع كشف المورد لتجنب تكرار دفعة مستقلة سابقة.</p>}
         {entry && <p>{entry.memo} · {entry.party} · {entry.id}</p>}
         {box && kind==="CLOSE" && <p>المتوقع <Money value={box.expected} c={currency}/> · الإقفال يمنع أي حركة نقدية إضافية لهذا اليوم.</p>}
         {lines.length>0 && <label>البند<select className={field} value={component} onChange={e=>setComponent(e.target.value)}>
