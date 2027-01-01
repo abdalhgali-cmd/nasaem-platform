@@ -147,27 +147,32 @@ export async function findDuplicateWarnings(contactRequest) {
 
   if (passportNumbers.length === 0) return [];
 
-  const others = await prisma.contactRequest.findMany({
-    where: {
-      id: { not: contactRequest.id },
-      organizationId: contactRequest.organizationId,
-      status: { not: "CLOSED" },
-      ...(contactRequest.serviceId ? { serviceId: contactRequest.serviceId } : {}),
-      ...(contactRequest.visaTypeId ? { visaTypeId: contactRequest.visaTypeId } : {}),
-      travelers: { some: { passportNo: { in: passportNumbers } } },
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      travelers: { where: { passportNo: { in: passportNumbers } }, select: { passportNo: true, fullName: true } },
-    },
-    take: 5,
+  const where = {
+    id: { not: contactRequest.id },
+    organizationId: contactRequest.organizationId,
+    status: { not: "CLOSED" },
+    ...(contactRequest.serviceId ? { serviceId: contactRequest.serviceId } : {}),
+    ...(contactRequest.visaTypeId ? { visaTypeId: contactRequest.visaTypeId } : {}),
+    travelers: { some: { passportNo: { in: passportNumbers, mode: "insensitive" } } },
+  };
+  const select = {
+    id: true, createdAt: true, travelEntryDate: true,
+    travelers: { where: where.travelers.some, select: { fullName: true }, take: 1 },
+  };
+  const find = (filter, take) => prisma.contactRequest.findMany({
+    where: filter, select, take, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   });
-
-  return others.map((other) => ({
+  const date = contactRequest.travelEntryDate;
+  const same = date ? await find({ ...where, travelEntryDate: date }, 5) : [];
+  const others = same.length === 5 ? [] : await find(date
+    ? { ...where, OR: [{ travelEntryDate: null }, { travelEntryDate: { not: date } }] }
+    : where, 5 - same.length);
+  return [...same, ...others].map((other) => ({
     code: "POSSIBLE_DUPLICATE_APPLICATION",
     contactRequestId: other.id,
-    message: `يوجد طلب آخر نشط لنفس الخدمة بنفس رقم الجواز (${other.travelers[0]?.fullName ?? ""})`,
+    message: same.includes(other)
+      ? `احتمال تكرار الطلب لنفس الجواز والخدمة وتاريخ السفر ${new Date(date).toISOString().slice(0, 10)}. راجع الطلب المفتوح قبل المتابعة.`
+      : `يوجد طلب آخر نشط لنفس الخدمة بنفس رقم الجواز (${other.travelers[0]?.fullName ?? ""})`,
     createdAt: other.createdAt,
   }));
 }

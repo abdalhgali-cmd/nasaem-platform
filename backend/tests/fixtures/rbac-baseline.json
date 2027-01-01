@@ -1,4 +1,8 @@
 {
+  "POST /api/contact-requests/:id/approval-delivery": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/contact-requests/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/contact-requests/:id/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/contact-requests/:id/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/finance/external/:id/deposit": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "POST /api/finance/external/:id/deposit-review": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],
   "GET /api/finance/external": ["ACCOUNTANT", "ADMIN", "SUPER_ADMIN"],

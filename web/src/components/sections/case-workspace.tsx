@@ -16,6 +16,7 @@ import {
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ShiftHandoff } from "@/components/admin/shift-handoff";
 import { API_URL } from "@/lib/api-url";
 import { CaseWorkflowPanel, PAYMENT_LABEL } from "@/components/sections/case-workflow-panel";
 import { EgyptCasePanel } from "@/components/admin/egypt/egypt-case-panel";
@@ -222,6 +223,7 @@ const PAYMENT_CHIP_CLASS: Record<string, string> = {
 };
 
 type Warning = {
+  contactRequestId?: string;
   code: string;
   message: string;
   documentId?: string | null;
@@ -834,6 +836,9 @@ function CaseDetail({
             {warnings.map((warning, index) => (
               <li key={`${warning.code}-${index}`}>
                 {warning.message}
+                {warning.code === "POSSIBLE_DUPLICATE_APPLICATION" && warning.contactRequestId && (
+                  <a className="ms-2 font-bold underline" href={"/admin/cases?requestId=" + encodeURIComponent(warning.contactRequestId)}>فتح الطلب الآخر</a>
+                )}
                 {warning.entered && warning.extracted ? (
                   <span className="text-muted-foreground" dir="ltr">
                     {" "}
@@ -878,6 +883,7 @@ function CaseDetail({
       </div>
 
       <div className="mt-4">
+        {tab === "overview" && caseRow.status !== "CLOSED" && <ShiftHandoff key={caseRow.id} requestId={caseRow.id} onChanged={onChanged} />}
         {tab === "overview" ? <OverviewTab caseRow={caseRow} staff={staff} busy={busy} run={run} /> : null}
         {tab === "umrah" && isUmrah ? <UmrahCasePanel caseRow={caseRow as unknown as UmrahCase} onOpenTab={setTab} /> : null}
         {tab === "egypt" && isEgypt ? <EgyptCasePanel caseId={caseRow.id} travelers={caseRow.travelers} onChanged={onChanged} /> : null}

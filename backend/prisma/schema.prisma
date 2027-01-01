@@ -1577,6 +1577,7 @@ model UmrahQueueEntry {
 }
 
 model ContactRequest {
+  shiftHandoffs ShiftHandoff[]
   umrahQueueEntry          UmrahQueueEntry?
   id                       String                      @id @default(cuid())
   // Client-generated key for one submission (the mobile app keeps it across
@@ -3050,4 +3051,25 @@ model FinanceControl {
 
   @@unique([organizationId, kind, scope])
   @@index([organizationId, day])
+}
+
+model ShiftHandoff {
+  id             String @id @default(cuid())
+  organizationId String
+  requestId      String
+  request        ContactRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  fromId         String
+  toId           String
+  fromName       String
+  toName         String
+  lastAction     String
+  nextAction     String
+  dueAt          DateTime
+  createdAt      DateTime @default(now())
+  outcome        String @default("PENDING")
+  resolvedAt     DateTime?
+  resolvedBy     String?
+
+  @@index([organizationId, outcome, dueAt])
+  @@index([requestId, createdAt])
 }

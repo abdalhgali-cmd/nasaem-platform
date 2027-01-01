@@ -13,6 +13,7 @@ import {
   AlarmClock, BarChart3, ChevronLeft, ChevronRight, ClipboardList, CreditCard, ExternalLink, FileSearch, Plane,
   Receipt, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, UserRound, UsersRound,
 } from "lucide-react";
+import { ShiftHandoff } from "@/components/admin/shift-handoff";
 import { API_URL } from "@/lib/api-url";
 import {
   type CurrentUser, type EgyptQueue, type EgyptRow, type Level, type OperationItem, type OperationPayload, type QueueSummary,
@@ -244,6 +245,23 @@ export function OperationsCenter() {
 
   // «ابدأ من هنا»: missed deadlines first, then the amber signals, from the
   // Egypt and Umrah queues and the payment receipts waiting for review.
+  const reissues = egyptRows.filter(r => r.reissue);
+  const deliveryRows = egyptRows.filter(r => r.delivery && r.delivery.result !== "CONFIRMED")
+    .sort((a,b) => Number(b.daysUntil === 0 || b.daysUntil === 1) - Number(a.daysUntil === 0 || a.daysUntil === 1));
+  const results: Record<string, string> = { WHATSAPP: "أُرسلت بالواتساب", NO_ANSWER: "لم يرد", NOT_RECEIVED: "لم تصله · أعد الإرسال", CONFIRMED: "أكّد الاستلام" };
+  async function saveDelivery(row: EgyptRow, result: string) {
+    if (!row.delivery || !window.confirm("تسجيل نتيجة المتابعة — " + results[result] + " · " + row.name + "؟")) return;
+    setWorkingId(row.id);
+    try {
+      const response = await fetch(API_URL + "/contact-requests/" + encodeURIComponent(row.id) + "/approval-delivery", {
+        credentials: "include", method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result, revision: row.delivery.revision, lastId: row.delivery.lastId }),
+      });
+      if (!response.ok) throw Error();
+      await load();
+    } catch { setError("تعذّر تسجيل النتيجة. حدّث الصفحة وراجع المسؤول والموافقة الحالية."); }
+    finally { setWorkingId(null); }
+  }
   const urgentTravel = canServiceQueues && !error ? urgentEgyptTravel(egyptRows, isManager) : [];
   const followupCount = urgentTravel.filter(item => item.review).length;
   const needsOwner = urgentTravel.filter(item => item.needsAssignment).length;
@@ -315,8 +333,25 @@ export function OperationsCenter() {
 
         {error ? <Notice tone="error">{error}</Notice> : null}
         {success ? <Notice tone="success">{success}</Notice> : null}
+        {canServiceQueues && <ShiftHandoff key={loadedAt || "initial"} />}
         {service.errors.length ? <Notice tone="info">{service.errors.join(" · ")}. باقي الصفحة يعمل.</Notice> : null}
 
+        {canServiceQueues && reissues.length > 0 && <section className="rounded-xl border border-border bg-card p-4">
+          <h2 className="font-bold">بانتظار إعادة التعميم ({reissues.length})</h2>
+          {reissues.map(r => <Link key={r.id} className="block py-2 underline" href={caseHref(r.id)}>{r.name} · {r.travelDate ? formatDay(r.travelDate) : "راجع التاريخ"} · {r.assignedUser?.fullName || "غير مسند"}</Link>)}
+        </section>}
+        {canServiceQueues && deliveryRows.length > 0 && <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer font-bold">متابعة استلام الموافقة ({deliveryRows.length}) · سفر اليوم وغداً ({deliveryRows.filter(r => r.daysUntil === 0 || r.daysUntil === 1).length})</summary>
+          <p className="py-2 text-xs">تسجيل فقط. اتصل بالحالات القريبة غير المؤكدة بعد الإرسال.</p>
+          <div className="max-h-80 overflow-y-auto">{deliveryRows.map(r => <div key={r.id} className="grid gap-2 border-t border-border py-3 text-sm">
+            <Link href={caseHref(r.id)} className="font-bold underline">{r.name} · {r.travelDate ? formatDay(r.travelDate) : "بدون موعد"} · {r.assignedUser?.fullName || "غير مسند"}</Link>
+            <p>{results[r.delivery?.result || ""] || "راجع الإرسال"} {r.delivery?.at && formatDateTime(r.delivery.at)}
+              {(r.daysUntil === 0 || r.daysUntil === 1) && r.delivery?.result !== "READY" && " · متابعة عاجلة بالاتصال"}</p>
+            {(isManager || (currentUser?.id && currentUser.id === r.assignedUser?.id)) && <div className="flex flex-wrap gap-2">
+              {Object.entries(results).map(([key,label]) => <button type="button" key={key} disabled={!!workingId} className="rounded-lg border border-border px-3 py-2" onClick={() => void saveDelivery(r,key)}>{label}</button>)}
+            </div>}
+          </div>)}</div>
+        </details>}
         {urgentTravel.length > 0 && (
           <section aria-labelledby="urgent-travel-title" className="rounded-[14px] border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">

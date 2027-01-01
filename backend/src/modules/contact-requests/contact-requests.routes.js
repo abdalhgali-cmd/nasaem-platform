@@ -1,3 +1,5 @@
+import { recordDelivery } from "../egypt-clearance/delivery-review.js";
+import { listHandoffs, updateHandoff } from "./shift-handoff.js";
 import { confirmRateHandler, postReconciliation, postResolution } from "../payment-settlement/payment-settlement.controller.js";
 import { mountStaffFamilyVisit } from "../family-visit/family-visit.routes.js";
 import { mountStaffFlight } from "../flight-reservations/flight-reservations.routes.js";
@@ -83,6 +85,10 @@ import { uploadContactRequestDocument } from "../../middleware/upload.middleware
 import { getPaymentAccess, postPaymentAccessReceipt } from "../contact-request-payment-access/payment-access.controller.js";
 
 const router = Router();
+router.post("/:id/approval-delivery", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), recordDelivery);
+router.get("/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), listHandoffs);
+router.get("/:id/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), listHandoffs);
+router.post("/:id/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), updateHandoff);
 
 function handleDeliverableUpload(req, res, next) {
   uploadContactRequestDeliverable(req, res, (error) => {

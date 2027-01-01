@@ -1,3 +1,4 @@
+import { attachReviews } from "./delivery-review.js";
 import { flagPendingFollowups } from "./pending-followups.js";
 // Staff queue and travel schedule for Egypt security approval requests of
 // one organization. Every stage is derived from the request's stored facts
@@ -215,6 +216,7 @@ export async function listEgyptQueue(organizationId, { stage, filter, entryMode,
   if (entryMode) rows = rows.filter((row) => row.entryMode === entryMode);
   if (route) rows = rows.filter((row) => Object.values(row.route || {}).some((value) => String(value).includes(route)));
   if (view === "schedule") {
+    await attachReviews(rows, requests, organizationId);
     await flagPendingFollowups(prisma, organizationId, rows, viewerRole);
     // Nearest travel date first; same date: higher priority first.
     rows.sort((a, b) => {
