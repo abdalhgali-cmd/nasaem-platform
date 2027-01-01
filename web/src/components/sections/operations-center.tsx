@@ -25,6 +25,18 @@ import { Avatar, Card, Notice, ServiceTag, SignalBadge, ViewAll, btn, cx } from 
 
 const PAGE_SIZE = 15;
 
+function urgentEgyptTravel(rows: EgyptRow[], manager: boolean) {
+  return rows
+    .filter(row => row.approvalIssued === false && row.travelDate && (row.daysUntil === 0 || row.daysUntil === 1))
+    .sort((a, b) => Number(a.daysUntil) - Number(b.daysUntil) ||
+      Number(a.assignedUser !== null) - Number(b.assignedUser !== null) ||
+      Number(b.pastDue) - Number(a.pastDue))
+    .map(row => ({
+      row, day: row.daysUntil === 0 ? "اليوم" : "غداً",
+      needsAssignment: manager && row.assignedUser === null,
+    }));
+}
+
 function searchText(value: string) {
   return value.toLowerCase().replace(/[أإآ]/g, "ا").replace(/[ً-ْـ]/g, "")
     .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16))
@@ -231,6 +243,8 @@ export function OperationsCenter() {
 
   // «ابدأ من هنا»: missed deadlines first, then the amber signals, from the
   // Egypt and Umrah queues and the payment receipts waiting for review.
+  const urgentTravel = canServiceQueues && !error ? urgentEgyptTravel(egyptRows, isManager) : [];
+  const needsOwner = urgentTravel.filter(item => item.needsAssignment).length;
   const focus = React.useMemo(() => {
     type FocusCard = { key: string; level: Level; kind: "egypt" | "umrah" | null; title: string; signal: Signal; why: string; owner: string | null; ownerKnown: boolean; href: string; action: string };
     const cards: FocusCard[] = [];
@@ -300,6 +314,33 @@ export function OperationsCenter() {
         {error ? <Notice tone="error">{error}</Notice> : null}
         {success ? <Notice tone="success">{success}</Notice> : null}
         {service.errors.length ? <Notice tone="info">{service.errors.join(" · ")}. باقي الصفحة يعمل.</Notice> : null}
+
+        {urgentTravel.length > 0 && (
+          <section aria-labelledby="urgent-travel-title" className="rounded-[14px] border border-border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <h2 id="urgent-travel-title" className="flex items-center gap-2 font-bold">
+                <Plane className="size-5" aria-hidden="true" />سفر اليوم وغداً · بانتظار موافقة مصر ({urgentTravel.length})
+              </h2>
+              {needsOwner > 0 && <span className="text-sm font-bold text-[var(--nh-danger-ink)]" role="status">بحاجة إلى تعيين مسؤول ({needsOwner})</span>}
+            </div>
+            <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
+              {urgentTravel.map(({ row, day, needsAssignment }) => (
+                <li key={row.id}>
+                  <Link href={caseHref(row.id)} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm hover:bg-muted focus-visible:outline-offset-[-3px]">
+                    <strong>{day} · {formatDay(row.travelDate)}</strong>
+                    <span className="font-bold">{row.name}</span>
+                    <span className={needsAssignment ? "font-bold text-[var(--nh-danger-ink)]" : ""}>
+                      {needsAssignment ? "عيّن مسؤولاً" : row.assignedUser?.fullName || "غير مسند"}
+                    </span>
+                    <span className="min-w-[10rem] flex-1">{row.nextAction || "متابعة الموافقة"}</span>
+                    {row.pastDue && <span className="font-bold text-[var(--nh-danger-ink)]">فات موعد المتابعة</span>}
+                    <span className="text-primary">فتح الحالة</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <div className="flex flex-wrap items-center gap-3">
               <div className="relative min-w-[min(100%,240px)] flex-1"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث بالمرجع أو الاسم أو الهاتف أو الخدمة" aria-label="بحث في الطلبات" className="h-11 w-full rounded-[10px] border border-[var(--nh-line-strong)] bg-background ps-10 pe-3 text-sm outline-none transition focus:border-primary" /></div>
