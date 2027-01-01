@@ -7,6 +7,8 @@ export function priorityOf(message) {
   const trip = s
     .replace(/بعد (?:بكره|بكرا|غدا)|(?:the )?day after tomorrow/g, "لاحقا")
     .replace(/(?:^|\s)(?:ما|مش|مو|م) (?:مسافر|ح?اسافر|حسافر|سفري|رحلتي|في المطار|بالمطار)/g, "");
+  // A greeting or a name can precede a present-tense airport report.
+  if (/(?:^|[\s،.!؟])انا (?:هس[عاهي]|حسي) (?:في مطار|بمطار) [ء-ي]+/.test(trip)) return 2;
   if (/^(?:انا )?(?:(?:هس[عاهي]|حسي) )?(?:في مطار|بمطار) (?:بورت سودان|اديس ابابا|[ء-ي]+)(?: هس[عاهي]| حسي)?[.!،]?$/.test(trip) && !/بكره|بكرا|غدا|لاحقا|امس/.test(trip)) return 2;
   if (/(?:انا |^)(?:(?:هس[عاهي]|حسي) )?(?:في المطار|بالمطار)(?! (?:بكره|بكرا|لاحقا|غدا))|(?:عالق|واقف|محتجز|مشكله).{0,18}المطار|المطار.{0,18}(?:عالق|واقف|محتجز)|stuck at the airport/.test(trip)) return 2;
   if (!/سفر|مسافر|سافر|رحل|طيران|اقلاع|تعميم|معبر|تذكر|مطار|طيارتي|الطياره|البوردنق|flight|travel/.test(trip)) return 0;
@@ -62,4 +64,8 @@ export async function inboxAlerts(db, now, mode = null) {
       )
     ORDER BY m."createdAt" DESC, m.id DESC`;
   return pendingAlerts(messages, now);
+}
+
+export function hasUnreadVoice(messages, texts) {
+  return messages.some((m, i) => m.kind === "AUDIO" && !texts[i]?.trim());
 }
