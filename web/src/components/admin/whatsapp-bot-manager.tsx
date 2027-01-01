@@ -13,7 +13,7 @@ import { useAdminUser } from "@/components/admin/admin-shell";
 import { KnowledgePanel } from "@/components/admin/whatsapp-bot-knowledge";
 import { LearningPanel, ReplyFeedback } from "@/components/admin/whatsapp-bot-learning";
 
-type Conversation = { id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
+type Conversation = { alert?: { level: number; minutes: number; mine: boolean; escalated: boolean } | null; id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
 type Quote = { kind?: string; reason?: string; sale?: { perTravelerSdg: number; totalSdg: number }; internal?: { account?: string; currency?: string; costAmount?: number; costSdg?: number; marginSdg?: number; marginPercent?: number; rate?: number } };
 type Message = { intake?: boolean; linked?: boolean; id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; deliveryStatus?: string | null; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
 type Detail = Omit<Conversation, "lastMessage"> & { windowOpen: boolean; messages: Message[] };
@@ -166,6 +166,10 @@ function Inbox({ manager }: { manager: boolean }) {
           </select>
           <button type="button" aria-label="تحديث" onClick={() => void loadList()} className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border"><RefreshCw className="size-4" /></button>
         </div>
+        <div role="status" className="text-sm font-bold text-destructive">
+          {items.some(c => c.alert?.escalated) && <p>للمدير · {items.filter(c => c.alert?.escalated).length} محادثات عاجلة بانتظار رد الموظف منذ ١٠ دقائق أو أكثر</p>}
+          {items.some(c => c.alert?.mine) && <p>عاجل ومسند إليك · {items.filter(c => c.alert?.mine).length}</p>}
+        </div>
         <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
           {items.length === 0 ? <li className="p-6 text-center text-sm text-muted-foreground">لا توجد محادثات.</li> : null}
           {items.map((c) => (
@@ -173,6 +177,10 @@ function Inbox({ manager }: { manager: boolean }) {
               <button type="button" onClick={() => setSelected(c.id)} className={`w-full rounded-2xl border p-3 text-start ${selected === c.id ? "border-primary bg-primary/5" : "border-border"}`}>
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-black">{c.displayName || c.waId}</span>{c.mode === "HUMAN" ? <UserRound className="size-4 text-amber-600" aria-label="مع موظف" /> : <Bot className="size-4 text-emerald-600" aria-label="مع نسيم" />}</div>
                 <p className="mt-1 truncate text-xs text-muted-foreground">{c.lastMessage?.body || c.lastMessage?.transcript || (c.lastMessage?.kind === "IMAGE" ? "صورة واردة" : c.lastMessage?.kind === "AUDIO" ? "🎙️ رسالة صوتية" : "")}</p>
+                {c.alert && <p className="mt-1 text-xs font-black text-destructive">
+                  {c.alert.level === 2 ? "عاجل جداً" : "عاجل"} · {c.alert.minutes} د
+                  {c.alert.mine && " · مسند إليك"}{c.alert.escalated && " · تصعيد للمدير"}
+                </p>}
                 {c.needsAttention ? <p className="mt-1 text-xs font-bold text-destructive">{c.handoffReasonLabel || "تحتاج متابعة"}</p> : null}
                 {c.trip ? <p className="mt-1 truncate text-xs text-muted-foreground">{c.trip}</p> : null}
               </button>
