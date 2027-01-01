@@ -18,7 +18,7 @@ import { deriveRequestProgress } from "../contact-request-progress/request-progr
 import { arrangeUmrahQueue, UMRAH_QUEUE_CAP, UMRAH_QUEUE_SORTS } from "../umrah/umrah-queue-list.js";
 import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AGE_MS, QUEUE_HEAL_BATCH, QUEUE_STALE_BATCH, queueOrderBy, sameEntry, UMRAH_FOCUS } from "../umrah/umrah-queue-index.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
-import { attachGuarantorsAtSubmission, GuarantorLimitError, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
+import { checkPermitLinks, attachGuarantorsAtSubmission, GuarantorLimitError, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { autoAssignRequest } from "../staff-departments/auto-assign.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
@@ -341,6 +341,11 @@ async function createContactRequestOnce(data, req, files) {
       travelerIndex: documentTravelerIndexes[i] == null || documentTravelerIndexes[i] === "" ? null : Number(documentTravelerIndexes[i]) })),
   });
   if (passportError) return passportError;
+  if (umrahGuarantors) {
+    const missingPermit = checkPermitLinks(data.guarantors, requirementsSnapshot,
+      files.map((_, i) => ({ requirementId: documentRequirementIds[i], index: guarantorRef(documentGuarantorIndexes[i]) ?? 0 })));
+    if (missingPermit) return missingPermit;
+  }
 
   if (ocrSignalOnly) {
     const egyptError = validateEgyptIntake({ ...data, travelers, requirements: requirementsSnapshot,

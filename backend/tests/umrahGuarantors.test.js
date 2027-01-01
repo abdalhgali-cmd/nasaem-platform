@@ -134,7 +134,7 @@ describe("submission", () => {
   });
 
   test("refusals: duplicate iqama, invalid or expired iqama, a pilgrim without a guarantor, 8 on one of two", async () => {
-    const two = (a, b) => [{ fullName: "أ", phone: "+966 50 000 4444", iqamaNumber: a, iqamaExpiry: inAYear() }, { fullName: "ب", iqamaNumber: b, iqamaExpiry: inAYear() }];
+    const two = (a, b) => [{ fullName: "أ", phone: "+966 50 000 4444", iqamaNumber: a, iqamaExpiry: inAYear() }, { fullName: "ب", phone: "+966500000044", iqamaNumber: b, iqamaExpiry: inAYear() }];
     const before = await prisma.contactRequest.count();
     const cases = [
       [{ travelers: [{ fullName: "م", guarantorIndex: 0 }], guarantors: two(IQAMA(21), IQAMA(21)) }, "IQAMA_NUMBER_DUPLICATE"],
@@ -161,7 +161,7 @@ describe("editing guarantors and the assignment", () => {
     customer = await registerCustomer();
     const guarantors = [
       { fullName: "TEST ضامن 1", phone: "+966 50 000 5555", iqamaNumber: IQAMA(31), iqamaExpiry: inAYear() },
-      { fullName: "TEST ضامن 2", iqamaNumber: IQAMA(32), iqamaExpiry: inAYear() },
+      { fullName: "TEST ضامن 2", phone: "+966500000032", iqamaNumber: IQAMA(32), iqamaExpiry: inAYear() },
     ];
     const travelers = names(9).map((fullName, i) => ({ fullName, guarantorIndex: i < 5 ? 0 : 1 }));
     const res = await submission({ travelers, guarantors, guarantorPhone: null, agent: customer.agent });
@@ -295,7 +295,7 @@ describe("draft submission", () => {
 
     const guarantors = [
       { fullName: "TEST ضامن مسودة 1", phone: "+966 50 000 6666", iqamaNumber: IQAMA(41), iqamaExpiry: inAYear() },
-      { fullName: "TEST ضامن مسودة 2", iqamaNumber: IQAMA(42), iqamaExpiry: inAYear() },
+      { fullName: "TEST ضامن مسودة 2", phone: "+966500000042", iqamaNumber: IQAMA(42), iqamaExpiry: inAYear() },
     ];
     const sent = await request(app).post(`/api/intake-drafts/${token}/submit`).send({ acceptedTotal: String(PRICE * 3), acceptedCurrency: "SAR", submissionKey: randomUUID(), guarantors });
     assert.equal(sent.status, 201, JSON.stringify(sent.body));

@@ -9,7 +9,7 @@ import { normalizeTransferReference } from "../www/js/payment-receipt.js";
 import { umrahTripFacts } from "../www/js/umrah-view.js";
 
 const TODAY = "2026-12-14";
-const g = (iqama, extra = {}) => ({ ...emptyGuarantor(), fullName: "ضامن اختبار", iqamaNumber: iqama, iqamaExpiry: "2027-12-01", ...extra });
+const g = (iqama, extra = {}) => ({ ...emptyGuarantor(), phone: "+966500000001", fullName: "ضامن اختبار", iqamaNumber: iqama, iqamaExpiry: "2027-12-01", ...extra });
 const pilgrims = (n, guarantorIndex) => Array.from({ length: n }, () => ({ fullName: "معتمر", guarantorIndex }));
 
 test("iqama: 10 digits starting with 2; Arabic digits and spaces accepted", () => {
@@ -26,27 +26,11 @@ test("7 pilgrims per guarantor accepted, 8 refused; 2 × 7 accepted", () => {
   assert.deepEqual(validateGuarantors([g("2000000001"), g("2000000002")], fourteen, { today: TODAY }), []);
 });
 
-test("duplicate iqama, missing name/expiry, expired iqama and an unassigned pilgrim are each named", () => {
-  const problems = validateGuarantors([g("2000000001"), g("2000000001", { fullName: "", iqamaExpiry: "2020-01-01" })], [...pilgrims(1, 0), { fullName: "x" }], { today: TODAY }).join(" | ");
-  assert.match(problems, /مكرر/);
-  assert.match(problems, /أدخل اسم الضامن \(الضامن 2\)/);
-  assert.match(problems, /منتهية/);
-  assert.match(problems, /اختر الضامن لكل معتمر/);
-  assert.match(validateGuarantors([], [], { today: TODAY })[0], /ضامنًا واحدًا/);
-});
-
 test("with one guarantor an unset choice means that one; counts follow the choices", () => {
   assert.equal(guarantorOf({}, 1), 0);
   assert.equal(guarantorOf({}, 2), undefined);
   assert.equal(guarantorOf({ guarantorIndex: 5 }, 2), undefined);
   assert.deepEqual(pilgrimCounts(2, [{ guarantorIndex: 0 }, { guarantorIndex: 1 }, { guarantorIndex: 1 }]), [1, 2]);
-});
-
-test("payload: first guarantor carries the request's guarantor phone; iqama normalized", () => {
-  assert.deepEqual(guarantorsPayload([g("٢٠٠٠٠٠٠٠٠١"), g("2000000002", { phone: " 0500 " })], "+966 50 000 0000"), [
-    { fullName: "ضامن اختبار", phone: "+966 50 000 0000", iqamaNumber: "2000000001", iqamaExpiry: "2027-12-01" },
-    { fullName: "ضامن اختبار", phone: "0500", iqamaNumber: "2000000002", iqamaExpiry: "2027-12-01" },
-  ]);
 });
 
 test("removing a guarantor: its pilgrims unassigned, later ones and their files move down", () => {
@@ -80,4 +64,13 @@ test("package facts: duration and dates only — no seat counter", () => {
   const facts = umrahTripFacts({ durationDays: 14, departureDate: "2027-02-01T00:00:00.000Z", returnDate: "2027-02-15T00:00:00.000Z", seatsTotal: 1, seatsReserved: 1 });
   assert.deepEqual(facts, { facts: ["المدة: 14 يومًا", "المغادرة: 2027-02-01 · العودة: 2027-02-15"] });
   assert.deepEqual(umrahTripFacts({}), { facts: [] });
+});
+
+test("each guarantor needs a phone, customer payload omits permit metadata", () => {
+  const rows = [{phone: "+966500000001"}, {phone: "+966500000002"}];
+  const people = [{guarantorIndex: 0}, {guarantorIndex: 1}];
+  assert.deepEqual(validateGuarantors(rows, people), []);
+  assert.deepEqual(guarantorsPayload(rows, rows[0].phone), rows);
+  assert.match(validateGuarantors([rows[0], emptyGuarantor()], people).join(" "), /للضامن 2/);
+  assert.match(validateGuarantors(rows, [{}]).join(" "), /اختر الضامن/);
 });

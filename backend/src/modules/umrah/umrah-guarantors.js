@@ -121,7 +121,14 @@ export function validateGuarantors(guarantors, travelers, { now = new Date(), re
  */
 export function submissionGuarantors(data, travelers) {
   const structured = Array.isArray(data.guarantors) && data.guarantors.length > 0;
-  if (structured) return validateGuarantors(data.guarantors, travelers);
+  if (structured) {
+    // Customers attach the permit. Staff can complete verified identity fields later.
+    const checked = validateGuarantors(data.guarantors, travelers, { requireIqama: false });
+    if (checked.error) return checked;
+    const index = checked.guarantors.findIndex(g => !g.phone || g.phone.replace(/\D/g, "").length < 6);
+    if (index >= 0) return { error: "GUARANTOR_PHONE_INVALID", details: { guarantorIndex: index } };
+    return checked;
+  }
   return validateGuarantors([{ phone: data.guarantorPhone }], travelers, { requireIqama: false });
 }
 
@@ -332,6 +339,7 @@ export function guarantorRef(value) {
 // Arabic answers for every refusal above (shared by the intake, draft,
 // customer and staff endpoints).
 export const GUARANTOR_ERROR_MESSAGES = Object.freeze({
+  GUARANTOR_PERMIT_REQUIRED: "أرفق صورة إقامة لكل ضامن.",
   GUARANTOR_REQUIRED: "أضف ضامنًا واحدًا على الأقل لطلب العمرة.",
   GUARANTOR_LIMIT_EXCEEDED: `عدد الضامنين أكبر من المسموح (${MAX_GUARANTORS}).`,
   GUARANTOR_PILGRIM_LIMIT: `لا يمكن ربط أكثر من ${MAX_PILGRIMS_PER_GUARANTOR} معتمرين بضامن واحد. أضف ضامنًا آخر أو انقل بعض المعتمرين إليه.`,
@@ -348,3 +356,13 @@ export const GUARANTOR_ERROR_MESSAGES = Object.freeze({
   UMRAH_GUARANTORS_LOCKED: "لا يمكن تعديل الضامنين بعد تأكيد الدفع أو بدء تنفيذ الطلب. تواصل مع الوكالة.",
   TRAVELER_NOT_FOUND: "هذا المعتمر لا يتبع هذا الطلب.",
 });
+
+// Phone-only customer intake must retain a permit for each guarantor.
+// Existing clients without structured guarantors keep their legacy flow.
+export function checkPermitLinks(rows, requirements, files) {
+  if (!rows?.length) return null;
+  const ids = new Set((requirements || []).filter(r => r.scope === "GUARANTOR").map(r => r.id));
+  const linked = new Set(files.filter(f => ids.has(f.requirementId)).map(f => guarantorRef(f.index)));
+  const index = rows.findIndex((row, i) => !row.iqamaNumber?.trim() && !linked.has(i));
+  return index < 0 ? null : { error: "GUARANTOR_PERMIT_REQUIRED", details: { guarantorIndex: index } };
+}

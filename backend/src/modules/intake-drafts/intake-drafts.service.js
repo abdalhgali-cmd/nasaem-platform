@@ -16,7 +16,7 @@ import { resolveEgyptTicket } from "../egypt-clearance/egypt-ticket-option.js";
 import { applicationForm } from "../application-forms/application-forms.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, resolveEgyptRoute } from "../egypt-clearance/egypt-clearance-variants.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
-import { attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors } from "../umrah/umrah-guarantors.js";
+import { checkPermitLinks, attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { announceNewContactRequest } from "../contact-requests/contact-requests.service.js";
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
 import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
@@ -474,6 +474,11 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
       travelerIndex: travelerRefs[d.id] == null || travelerRefs[d.id] === "" ? null : Number(travelerRefs[d.id]) })),
   });
   if (passportError) return passportError;
+  if (umrahGuarantors) {
+    const missingPermit = checkPermitLinks(guarantors, requirementsSnapshot,
+      draft.documents.map(d => ({ requirementId: d.requirementId, index: travelerRefs[`g:${d.id}`] })));
+    if (missingPermit) return missingPermit;
+  }
 
   const contactRequest = await prisma.$transaction(async (tx) => {
     // Same row lock as an upload: a file or autosave that landed after the

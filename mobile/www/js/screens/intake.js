@@ -155,8 +155,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       travelers: Array.from({ length: startCount }, (_, index) => ({ fullName: index === 0 ? customer?.fullName || "" : "", passportNo: "", nationality: "" })),
       answers: {},
       guarantorPhone: "",
-      // Umrah: name, iqama number and expiry per guarantor (the first one's
-      // phone is guarantorPhone); each pilgrim picks one (≤ 7 per guarantor).
+      // Each guarantor supplies a phone and a permit. The first phone is also the legacy contact.
       guarantors: [emptyGuarantor()],
       preferredTravelDate: "",
       departureCity: EGYPT_AIR_ROUTE_DEFAULTS.departureCity,
@@ -292,11 +291,9 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
     if (needsGuarantor) {
       state.values.guarantorPhone = read("guarantorPhone").trim();
       state.values.preferredTravelDate = read("preferredTravelDate").trim();
-      state.values.guarantors = state.values.guarantors.map((guarantor, index) => (stepBody.querySelector(`[name="g_name_${index}"]`) ? {
-        fullName: read(`g_name_${index}`).trim(),
+      state.values.guarantors = state.values.guarantors.map((guarantor, index) => (stepBody.querySelector(index === 0 ? '[name="guarantorPhone"]' : `[name="g_phone_${index}"]`) ? {
+        ...emptyGuarantor(),
         phone: index === 0 ? state.values.guarantorPhone : read(`g_phone_${index}`).trim(),
-        iqamaNumber: read(`g_iqama_${index}`).trim(),
-        iqamaExpiry: read(`g_expiry_${index}`),
       } : guarantor));
     }
     if (egyptMode === "AIR") {
@@ -401,7 +398,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       </fieldset>`;
   }
 
-  // Umrah: one card per guarantor (name, iqama number and expiry, the
+  // Umrah: one card per guarantor (phone and
   // residence permit) with how many pilgrims it covers (≤ 7).
   function guarantorCard(guarantor, index, list) {
     const counts = pilgrimCounts(state.values.guarantors.length, state.values.travelers);
@@ -411,14 +408,9 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
         <legend>الضامن ${index + 1}</legend>
         ${index > 0 ? `<button type="button" class="link-btn traveler-remove" data-remove-guarantor="${index}">${icon("close", { size: 14 })} إزالة</button>` : ""}
         <p class="field-hint${over ? " field-error" : ""}" data-guarantor-count="${index}" role="status">يكفل ${arabicNumber(counts[index])} من ${arabicNumber(MAX_PILGRIMS_PER_GUARANTOR)} معتمرين</p>
-        <label class="field"><span>اسم الضامن كما في الإقامة *</span><input name="g_name_${index}" value="${esc(guarantor.fullName || "")}" autocomplete="off"></label>
         ${index === 0
           ? `<label class="field"><span>رقم هاتف الضامن (إلزامي)</span><input name="guarantorPhone" type="tel" required inputmode="tel" dir="ltr" value="${esc(state.values.guarantorPhone || "")}" autocomplete="off"></label>`
-          : `<label class="field"><span>رقم هاتف الضامن (اختياري)</span><input name="g_phone_${index}" type="tel" inputmode="tel" dir="ltr" value="${esc(guarantor.phone || "")}" autocomplete="off"></label>`}
-        <div class="field-row">
-          <label class="field"><span>رقم الإقامة *</span><input name="g_iqama_${index}" inputmode="numeric" dir="ltr" maxlength="14" value="${esc(guarantor.iqamaNumber || "")}" autocomplete="off" placeholder="2xxxxxxxxx"></label>
-          <label class="field"><span>تاريخ انتهاء الإقامة *</span><input name="g_expiry_${index}" type="date" min="${new Date().toISOString().slice(0, 10)}" value="${esc(guarantor.iqamaExpiry || "")}"></label>
-        </div>
+          : `<label class="field"><span>رقم هاتف الضامن (إلزامي)</span><input name="g_phone_${index}" required type="tel" inputmode="tel" dir="ltr" value="${esc(guarantor.phone || "")}" autocomplete="off"></label>`}
         ${list.filter((slot) => slot.guarantorIndex === index).map((slot) => slotRow(slot)).join("")}
       </fieldset>`;
   }
@@ -587,8 +579,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       ${block("travelers", `${needsGuarantor ? "المعتمرون" : "المسافرون"} (${arabicNumber(v.travelers.length)})`, v.travelers.flatMap((traveler, index) => [[`${travelerWord} ${arabicNumber(index + 1)}`, [traveler.fullName, egyptMode ? traveler.passportNo : ""].filter(Boolean).join(" · ")], ...files(list.filter((slot) => slot.travelerIndex === index))]))}
       ${has("route") ? block("route", "الرحلة", egyptMode === "AIR" ? [["من", v.departureCity], ["إلى", v.arrivalAirport], ["التذكرة", flight[v.flightChoice]], ...(v.flightChoice === "REQUEST" ? [["تاريخ السفر", v.ticketDate]] : [])] : [["المعبر", v.entryPort], ["تذكرة باص", v.busTicket ? `${v.busCity} · ${v.ticketDate}` : "لا"]]) : ""}
       ${has("documents") ? block("documents", needsGuarantor ? `الضامن (${arabicNumber(v.guarantors.length)})` : "المستندات", [
-        ...(needsGuarantor ? v.guarantors.flatMap((guarantor, index) => [[guarantor.fullName || `الضامن ${index + 1}`, `${arabicNumber(pilgrimCounts(v.guarantors.length, v.travelers)[index])} معتمرين`], ...files(list.filter((slot) => slot.guarantorIndex === index))]) : []),
-        ...(needsGuarantor ? [["هاتف الضامن", v.guarantorPhone]] : []),
+        ...(needsGuarantor ? v.guarantors.flatMap((guarantor, index) => [[`هاتف الضامن ${index + 1}`, guarantor.phone], [`الضامن ${index + 1}`, `${arabicNumber(pilgrimCounts(v.guarantors.length, v.travelers)[index])} معتمرين`], ...files(list.filter((slot) => slot.guarantorIndex === index))]) : []),
         ...files(list.filter((slot) => slot.travelerIndex === null && !Number.isInteger(slot.guarantorIndex)))]) : ""}
       ${block("contact", "التواصل", [["الاسم", v.name], ["الهاتف", v.phone], ...(needsGuarantor ? [["تاريخ السفر", v.preferredTravelDate || "غير محدد"]] : [])])}`;
   }
@@ -823,7 +814,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       state.values.guarantors = [...state.values.guarantors, emptyGuarantor()];
       saveDraft();
       renderForm();
-      stepBody.querySelector(`[name="g_name_${state.values.guarantors.length - 1}"]`)?.focus();
+      stepBody.querySelector(`[name="g_phone_${state.values.guarantors.length - 1}"]`)?.focus();
       return;
     }
     const removeGuarantor = needsGuarantor ? event.target.closest?.("[data-remove-guarantor]") : null;

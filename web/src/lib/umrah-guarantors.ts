@@ -37,11 +37,13 @@ export function pilgrimCounts(guarantorCount: number, travelerGuarantors: Array<
 export function guarantorProblem(
   guarantors: GuarantorForm[],
   travelerGuarantors: Array<number | undefined>,
-  today = new Date().toISOString().slice(0, 10)
+  today = new Date().toISOString().slice(0, 10),
+  customerIntake = false
 ): string {
   if (guarantors.length === 0) return "أضف ضامنًا واحدًا على الأقل.";
   const seen = new Set<string>();
   for (const [index, guarantor] of guarantors.entries()) {
+    if (customerIntake) continue;
     const label = guarantors.length > 1 ? ` (الضامن ${index + 1})` : "";
     if (!guarantor.fullName.trim()) return `أدخل اسم الضامن${label}.`;
     const iqama = normalizeIqama(guarantor.iqamaNumber);
@@ -63,9 +65,6 @@ export function guarantorProblem(
 /** The `guarantors` field the server reads (the first one's phone is the request's guarantor phone). */
 export function guarantorsPayload(guarantors: GuarantorForm[], firstPhone: string) {
   return guarantors.map((guarantor, index) => ({
-    fullName: guarantor.fullName.trim(),
     phone: (index === 0 ? firstPhone : guarantor.phone).trim(),
-    iqamaNumber: normalizeIqama(guarantor.iqamaNumber) ?? guarantor.iqamaNumber.trim(),
-    iqamaExpiry: guarantor.iqamaExpiry,
   }));
 }

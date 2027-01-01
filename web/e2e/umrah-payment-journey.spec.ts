@@ -127,10 +127,6 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٤ من ٦: التواصل والضامن");
     await page.getByPlaceholder("اسمك الكامل").fill(customer);
     await page.getByPlaceholder("+249 9XX XXX XXX").fill(`+2499${stamp}`);
-    // The guarantor as on the residence permit (synthetic): name, iqama number, expiry.
-    await page.getByTestId("umrah-guarantor-name-0").fill("ضامن اختبار");
-    await page.getByTestId("umrah-guarantor-iqama-0").fill(`23${stamp}`);
-    await page.getByTestId("umrah-guarantor-expiry-0").fill(new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 10));
     await expect(next, "the guarantor's phone is required").toBeDisabled();
     await page.getByTestId("umrah-guarantor-phone").fill("+966 50 123 4567");
     await page.getByTestId("umrah-extra-contact-name").fill("قريب المعتمر");

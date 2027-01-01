@@ -863,7 +863,12 @@ export function ServiceIntakeWizard({
     (service === "package" && ["UMRAH_PACKAGE", "umrah", "umrah_package"].includes(selectedPackage?.category ?? ""));
   // Umrah guarantors: at most seven pilgrims each, iqama unique (same rules as the server).
   const travelerGuarantorChoices = filledTravelers.map((t) => t.guarantorIndex);
-  const guarantorAssignmentProblem = needsGuarantor ? guarantorProblem(guarantors, travelerGuarantorChoices) : "";
+  function customerGuarantorProblem(choices: Array<number | undefined>) {
+    const missing = guarantors.findIndex((g, index) => index > 0 && !isValidContactPhone(g.phone));
+    if (missing >= 0) return `أدخل رقم هاتف صحيح للضامن ${missing + 1}.`;
+    return guarantorProblem(guarantors, choices, undefined, true);
+  }
+  const guarantorAssignmentProblem = needsGuarantor ? customerGuarantorProblem(travelerGuarantorChoices) : "";
   const guarantorCounts = pilgrimCounts(guarantors.length, travelerGuarantorChoices);
   const guarantorLabel = (index: number) => guarantors[index]?.fullName.trim() || `الضامن ${index + 1}`;
   function slotLabel(slot: DocumentSlot) {
@@ -1508,7 +1513,7 @@ export function ServiceIntakeWizard({
 
     if (current === "customer") {
       const contactOk = name.trim().length >= 2 && phone.trim().length >= 6;
-      return needsGuarantor ? contactOk && isValidContactPhone(guarantorPhone) && extraContactValid && !guarantorProblem(guarantors, []) && !guarantorAssignmentProblem : contactOk;
+      return needsGuarantor ? contactOk && isValidContactPhone(guarantorPhone) && extraContactValid && !customerGuarantorProblem([]) && !guarantorAssignmentProblem : contactOk;
     }
 
     if (current === "details") {
@@ -2140,7 +2145,7 @@ export function ServiceIntakeWizard({
                 <fieldset data-testid="umrah-guarantors" className="flex flex-col gap-3 rounded-xl border border-border/70 p-3 sm:col-span-2">
                   <legend className="px-1 text-sm font-bold text-foreground">الضامنون</legend>
                   <p className="text-xs text-muted-foreground">
-                    لكل ضامن حتى {MAX_PILGRIMS_PER_GUARANTOR} معتمرين. أدخل البيانات كما في الإقامة، وسترفع صورة إقامة كل ضامن في خطوة المستندات.
+                    لكل ضامن حتى {MAX_PILGRIMS_PER_GUARANTOR} معتمرين. أدخل رقم هاتف كل ضامن، وسترفع صورة إقامة كل ضامن في خطوة المستندات.
                   </p>
                   {guarantors.map((guarantor, index) => (
                     <div key={index} data-testid={`umrah-guarantor-${index}`} className="grid gap-2 rounded-lg border border-border/60 p-3 sm:grid-cols-2">
@@ -2152,22 +2157,10 @@ export function ServiceIntakeWizard({
                           </button>
                         ) : null}
                       </div>
-                      <label className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
-                        اسم الضامن كما في الإقامة
-                        <input value={guarantor.fullName} onChange={(e) => updateGuarantor(index, { fullName: e.target.value })} className={inputClass} data-testid={`umrah-guarantor-name-${index}`} />
-                      </label>
-                      <label className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
-                        رقم الإقامة (10 أرقام يبدأ بـ 2)
-                        <input value={guarantor.iqamaNumber} onChange={(e) => updateGuarantor(index, { iqamaNumber: e.target.value })} inputMode="numeric" dir="ltr" className={`${inputClass} text-end`} data-testid={`umrah-guarantor-iqama-${index}`} />
-                      </label>
-                      <label className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
-                        تاريخ انتهاء الإقامة
-                        <input type="date" value={guarantor.iqamaExpiry} onChange={(e) => updateGuarantor(index, { iqamaExpiry: e.target.value })} className={inputClass} data-testid={`umrah-guarantor-expiry-${index}`} />
-                      </label>
                       {index > 0 ? (
                         <label className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
-                          هاتف الضامن (اختياري)
-                          <input value={guarantor.phone} onChange={(e) => updateGuarantor(index, { phone: e.target.value })} type="tel" dir="ltr" className={`${inputClass} text-end`} data-testid={`umrah-guarantor-phone-${index}`} />
+                          رقم هاتف الضامن (إلزامي)
+                          <input required value={guarantor.phone} onChange={(e) => updateGuarantor(index, { phone: e.target.value })} type="tel" dir="ltr" className={`${inputClass} text-end`} data-testid={`umrah-guarantor-phone-${index}`} />
                         </label>
                       ) : null}
                     </div>
@@ -2185,9 +2178,6 @@ export function ServiceIntakeWizard({
                   >
                     + إضافة ضامن
                   </button>
-                  {guarantorProblem(guarantors, []) && guarantors.some((g) => g.fullName || g.iqamaNumber || g.iqamaExpiry) ? (
-                    <p role="alert" className="text-xs font-semibold text-destructive" data-testid="umrah-guarantor-error">{guarantorProblem(guarantors, [])}</p>
-                  ) : null}
                 </fieldset>
                 {guarantors.length > 1 ? (
                   <fieldset className="grid gap-3 rounded-2xl border border-border p-4 sm:col-span-2 sm:grid-cols-2" data-testid="umrah-guarantor-assign">
@@ -2596,7 +2586,7 @@ export function ServiceIntakeWizard({
                 {needsGuarantor
                   ? guarantors.map((guarantor, gi) => (
                       <span key={gi} data-testid={`review-guarantor-${gi}`}>
-                        {guarantorLabel(gi)} — إقامة <span dir="ltr">{guarantor.iqamaNumber}</span> — {guarantorCounts[gi] ?? 0} معتمرين
+                        {guarantorLabel(gi)} — هاتف <span dir="ltr">{gi === 0 ? guarantorPhone : guarantor.phone}</span> — {guarantorCounts[gi] ?? 0} معتمرين
                       </span>
                     ))
                   : null}

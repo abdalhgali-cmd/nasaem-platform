@@ -35,19 +35,13 @@ export function pilgrimCounts(guarantorCount, travelers = []) {
 }
 
 /** Every problem, in Arabic (empty when the guarantors and the assignment are valid). */
-export function validateGuarantors(guarantors = [], travelers = [], { firstPhoneValid = true, today = new Date().toISOString().slice(0, 10) } = {}) {
+export function validateGuarantors(guarantors = [], travelers = [], { firstPhoneValid = true } = {}) {
   const problems = [];
   if (!guarantors.length) return ["أضف ضامنًا واحدًا على الأقل."];
-  const seen = new Set();
   guarantors.forEach((guarantor, index) => {
-    const label = guarantors.length > 1 ? ` (الضامن ${index + 1})` : "";
-    if (!String(guarantor.fullName || "").trim()) problems.push(`أدخل اسم الضامن${label}.`);
-    const iqama = normalizeIqama(guarantor.iqamaNumber);
-    if (!iqama) problems.push(`رقم الإقامة${label} يجب أن يكون 10 أرقام ويبدأ بالرقم 2.`);
-    else if (seen.has(iqama)) problems.push("رقم الإقامة مكرر لضامنين في نفس الطلب.");
-    else seen.add(iqama);
-    if (!guarantor.iqamaExpiry) problems.push(`أدخل تاريخ انتهاء الإقامة${label}.`);
-    else if (guarantor.iqamaExpiry < today) problems.push(`إقامة الضامن${label} منتهية. أدخل إقامة سارية أو ضامنًا آخر.`);
+    const phone = String(guarantor.phone || "").trim();
+    if (!/^\+?[0-9][0-9\s-]{5,19}$/.test(phone) || phone.replace(/\D/g, "").length < 6)
+      problems.push(`أدخل رقم هاتف صحيح للضامن ${index + 1}.`);
   });
   if (!firstPhoneValid) problems.push("أدخل رقم هاتف الضامن.");
   if (guarantors.length > 1 && travelers.some((traveler) => guarantorOf(traveler, guarantors.length) === undefined)) {
@@ -64,10 +58,7 @@ export function validateGuarantors(guarantors = [], travelers = [], { firstPhone
 /** The `guarantors` field the server reads (the first one's phone is the request's guarantor phone). */
 export function guarantorsPayload(guarantors, firstPhone) {
   return guarantors.map((guarantor, index) => ({
-    fullName: String(guarantor.fullName || "").trim(),
     phone: String(index === 0 ? firstPhone || "" : guarantor.phone || "").trim(),
-    iqamaNumber: normalizeIqama(guarantor.iqamaNumber) ?? String(guarantor.iqamaNumber || "").trim(),
-    iqamaExpiry: guarantor.iqamaExpiry || "",
   }));
 }
 
