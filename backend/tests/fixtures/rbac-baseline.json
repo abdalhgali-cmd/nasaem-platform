@@ -312,6 +312,7 @@
   "POST /api/whatsapp-bot/fares/ingest": "PUBLIC",
   "GET /api/whatsapp-bot/fares/ingest/ping": "PUBLIC",
   "GET /api/whatsapp-bot/admin/status": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/whatsapp-bot/admin/flight-followups": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/whatsapp-bot/admin/conversations": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/whatsapp-bot/admin/conversations/:id": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/whatsapp-bot/admin/conversations/:id/reply": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],

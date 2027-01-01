@@ -151,3 +151,31 @@ test("Egypt travel before circular stays separate from approvals and shift hando
   await expect(page.getByRole("region", { name: /بانتظار موافقة مصر/ }).getByRole("link")).toHaveAttribute("href", "/admin/cases?requestId=approval");
   await expect(page.getByRole("heading", { name: /تسليم الوردية/ })).toBeVisible();
 });
+
+test("Naseem shows sale-only follow-up and opens the chat without sending", async ({ page }) => {
+  await loginAsSeededAdmin(page);
+  const chat = { id: "fake-chat", displayName: "محادثة اختبار", waId: "00000000", mode: "BOT" };
+  const offer = { ...chat, origin: "AAA", destination: "BBB", departure: "2027-01-04", assignedTo: "موظف الاختبار",
+    sentAt: "2027-01-01T08:00:00Z", totalSdg: 30000, drop: { totalSdg: 22000, observedAt: "2027-01-01T09:00:00Z" } };
+  const writes: string[] = [];
+  await page.route("**/whatsapp-bot/admin/**", route => {
+    const req = route.request();
+    if (!["GET", "OPTIONS"].includes(req.method())) {
+      writes.push(req.method());
+      return route.abort();
+    }
+    const path = new URL(req.url()).pathname;
+    const data = path.endsWith("/flight-followups") ? { day: "2027-01-01", sentToday: 3, pendingToday: 1, pending: 1, rows: [offer] }
+      : path.endsWith("/fake-chat") ? { ...chat, windowOpen: true, messages: [] } : [];
+    return route.fulfill({ json: { success: true, data } });
+  });
+  await page.goto("/admin/whatsapp");
+  const queue = page.getByRole("region", { name: "متابعة عروض الطيران" });
+  await expect(queue).toContainText("أرسل نسيم 3");
+  await queue.locator("summary").click();
+  await expect(queue).toContainText("انخفض سعر البيع إلى 22,000");
+  await expect(queue).not.toContainText(/التكلفة|الهامش/);
+  await queue.getByRole("button", { name: /فتح المحادثة للمتابعة/ }).click();
+  await expect(page.getByRole("heading", { name: chat.displayName })).toBeVisible();
+  expect(writes).toEqual([]);
+});
