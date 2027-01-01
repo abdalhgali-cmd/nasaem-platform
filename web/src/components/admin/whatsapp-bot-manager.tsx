@@ -218,9 +218,14 @@ function Inbox({ manager }: { manager: boolean }) {
           </select>
           <button type="button" aria-label="تحديث" onClick={() => void loadList()} className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border"><RefreshCw className="size-4" /></button>
         </div>
-        <div role="status" className="text-sm font-bold text-destructive">
-          {items.some(c => c.alert?.escalated) && <p>للمدير · {items.filter(c => c.alert?.escalated).length} محادثات عاجلة بانتظار رد الموظف منذ ١٠ دقائق أو أكثر</p>}
-          {items.some(c => c.alert?.mine) && <p>عاجل ومسند إليك · {items.filter(c => c.alert?.mine).length}</p>}
+        <div role="status" className="space-y-2 text-sm font-bold">
+          {items.some(c => c.alert?.escalated) && (
+            <p className="flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-destructive">
+              <span className="rounded-lg bg-destructive px-2.5 py-1 text-lg tabular-nums text-destructive-foreground">{items.filter(c => c.alert?.escalated).length}</span>
+              <span>متابعة المدير<span className="block text-xs font-medium">بانتظار رد الموظف منذ ١٠ دقائق أو أكثر</span></span>
+            </p>
+          )}
+          {items.some(c => c.alert?.mine) && <p className="flex items-center justify-between rounded-xl bg-muted px-3 py-2">عاجل ومسند إليك <span className="tabular-nums">{items.filter(c => c.alert?.mine).length}</span></p>}
         </div>
         <FlightFollowups open={setSelected} />
         <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
@@ -230,10 +235,14 @@ function Inbox({ manager }: { manager: boolean }) {
               <button type="button" onClick={() => setSelected(c.id)} className={`w-full rounded-2xl border p-3 text-start ${selected === c.id ? "border-primary bg-primary/5" : "border-border"}`}>
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-black">{c.displayName || c.waId}</span>{c.mode === "HUMAN" ? <UserRound className="size-4 text-amber-600" aria-label="مع موظف" /> : <Bot className="size-4 text-emerald-600" aria-label="مع نسيم" />}</div>
                 <p className="mt-1 truncate text-xs text-muted-foreground">{c.lastMessage?.body || c.lastMessage?.transcript || (c.lastMessage?.kind === "IMAGE" ? "صورة واردة" : c.lastMessage?.kind === "AUDIO" ? "🎙️ رسالة صوتية" : "")}</p>
-                {c.alert && <p className="mt-1 text-xs font-black text-destructive">
-                  {c.alert.level === 2 ? "عاجل جداً" : "عاجل"} · {c.alert.minutes} د
-                  {c.alert.mine && " · مسند إليك"}{c.alert.escalated && " · تصعيد للمدير"}
-                </p>}
+                {c.alert && <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                  <span className={c.alert.level === 2 ? "rounded-full bg-destructive/10 px-2 py-1 text-destructive" : "rounded-full bg-amber-100 px-2 py-1 text-amber-900"}>
+                    {c.alert.level === 2 ? "عاجل جداً" : "عاجل"}
+                  </span>
+                  <span className="tabular-nums">{c.alert.minutes < 1 ? "الآن" : `انتظار ${c.alert.minutes} د`}</span>
+                  {c.alert.mine && <span className="rounded-full bg-muted px-2 py-1">مسند إليك</span>}
+                  {c.alert.escalated && <span className="text-destructive">متابعة المدير</span>}
+                </span>}
                 {c.needsAttention ? <p className="mt-1 text-xs font-bold text-destructive">{c.handoffReasonLabel || "تحتاج متابعة"}</p> : null}
                 {c.trip ? <p className="mt-1 truncate text-xs text-muted-foreground">{c.trip}</p> : null}
               </button>

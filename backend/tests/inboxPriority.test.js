@@ -16,3 +16,18 @@ assert.equal(priorityOf(msg(0,"سفري بعد بكرة")),0);
 assert.equal(priorityOf(msg(0,"كم سعر التذكرة؟")),0);
 assert.equal(priorityOf({transcript:"رحلتي اليوم"}),2);
 });
+
+test("Sudanese travel urgency distinguishes departure from inquiry time", () => {
+  for (const [body, expected] of [
+    ["أنا هسي في المطار", 2], ["طيارتي بعد نص ساعة", 2],
+    ["حأسافر الليلة", 2], ["سفري اليوم كم سعر التذكرة؟", 2],
+    ["هسع داير التعميم سفري بكرة", 1], ["حسافر بكرا", 1],
+    ["أنا في المطار بعد بكرة", 0], ["أنا في المطار بكرة", 1],
+    ["كم سعر تذكرة القاهرة اليوم؟", 0], ["هسي داير أعرف سعر الطيران", 0],
+    ["أنا ما مسافر اليوم", 0], ["رحلتي بعد بكرا", 0],
+    ["my flight is the day after tomorrow", 0],
+  ]) {
+    assert.equal(priorityOf({ body }), expected, body);
+    assert.equal(priorityOf({ transcript: body }), expected, body);
+  }
+});

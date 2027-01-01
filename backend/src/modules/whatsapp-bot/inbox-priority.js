@@ -2,11 +2,18 @@
 export function priorityOf(message) {
   const s = (message.transcript || message.body || "").toLowerCase()
     .replace(/[أإآ]/g, "ا").replace(/[ً-ْـ]/g, "").replace(/ة/g, "ه")
-    .replace(/\s+/g, " ").replace(/بعد (بكره|بكرا|غدا|tomorrow)/g, "");
-  if (/انا (هس[عاه] )?(في المطار|بالمطار)|عالق.{0,15}المطار|مشكله.{0,15}المطار|stuck at the airport/.test(s)) return 2;
-  if (!/سفر|مسافر|رحل|طيران|اقلاع|تعميم|معبر|تذكر|المطار|flight|travel/.test(s)) return 0;
-  if (/اليوم|الليله|هسي|هسه|هسع|today|tonight/.test(s)) return 2;
-  return /بكره|بكرا|غدا|tomorrow/.test(s) ? 1 : 0;
+    .replace(/\s+/g, " ").trim();
+  const trip = s
+    .replace(/بعد (?:بكره|بكرا|غدا)|(?:the )?day after tomorrow/g, "لاحقا")
+    .replace(/(?:^|\s)(?:ما|مش|مو|م) (?:مسافر|ح?اسافر|حسافر|سفري|رحلتي|في المطار|بالمطار)/g, "");
+  if (/(?:انا |^)(?:(?:هس[عاهي]|حسي) )?(?:في المطار|بالمطار)(?! (?:بكره|بكرا|لاحقا|غدا))|(?:عالق|واقف|محتجز|مشكله).{0,18}المطار|المطار.{0,18}(?:عالق|واقف|محتجز)|stuck at the airport/.test(trip)) return 2;
+  if (!/سفر|مسافر|سافر|رحل|طيران|اقلاع|تعميم|معبر|تذكر|المطار|طيارتي|الطياره|البوردنق|flight|travel/.test(trip)) return 0;
+  // A request for today's price does not establish a departure date.
+  const personal = /سفري|رحلتي|طيارتي|تذكرتي|تعميمي|مسافر|حا?سافر|داير[ه]? اسافر|my flight/.test(trip);
+  if (!personal && /سعر|اسعار|بكم|بي كم|ب كم|تكلفه|بكام|price|how much/.test(trip)) return 0;
+  if (/اليوم|الل?يل[ها]|بعد (?:نص |ربع )?ساعه|بعد ساعتين|today|tonight/.test(trip)) return 2;
+  if (/بكره|بكرا|غدا|tomorrow/.test(trip)) return 1;
+  return /هس[عاهي]|حسي/.test(trip) && (personal || /المطار|معبر|اقلاع|البوردنق/.test(trip)) ? 2 : 0;
 }
 
 export function pendingAlerts(messages, now) {
