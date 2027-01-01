@@ -33,6 +33,7 @@ function urgentEgyptTravel(rows: EgyptRow[], manager: boolean) {
       Number(b.pastDue) - Number(a.pastDue))
     .map(row => ({
       row, day: row.daysUntil === 0 ? "اليوم" : "غداً",
+      review: manager && row.followupReview === true && row.pastDue && Boolean(row.assignedUser),
       needsAssignment: manager && row.assignedUser === null,
     }));
 }
@@ -244,6 +245,7 @@ export function OperationsCenter() {
   // «ابدأ من هنا»: missed deadlines first, then the amber signals, from the
   // Egypt and Umrah queues and the payment receipts waiting for review.
   const urgentTravel = canServiceQueues && !error ? urgentEgyptTravel(egyptRows, isManager) : [];
+  const followupCount = urgentTravel.filter(item => item.review).length;
   const needsOwner = urgentTravel.filter(item => item.needsAssignment).length;
   const focus = React.useMemo(() => {
     type FocusCard = { key: string; level: Level; kind: "egypt" | "umrah" | null; title: string; signal: Signal; why: string; owner: string | null; ownerKnown: boolean; href: string; action: string };
@@ -321,10 +323,11 @@ export function OperationsCenter() {
               <h2 id="urgent-travel-title" className="flex items-center gap-2 font-bold">
                 <Plane className="size-5" aria-hidden="true" />سفر اليوم وغداً · بانتظار موافقة مصر ({urgentTravel.length})
               </h2>
+              {followupCount > 0 && <span role="status" className="text-sm font-bold text-[var(--nh-danger-ink)]">تحتاج مراجعة المدير ({followupCount})</span>}
               {needsOwner > 0 && <span className="text-sm font-bold text-[var(--nh-danger-ink)]" role="status">بحاجة إلى تعيين مسؤول ({needsOwner})</span>}
             </div>
             <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
-              {urgentTravel.map(({ row, day, needsAssignment }) => (
+              {urgentTravel.map(({ row, day, needsAssignment, review }) => (
                 <li key={row.id}>
                   <Link href={caseHref(row.id)} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm hover:bg-muted focus-visible:outline-offset-[-3px]">
                     <strong>{day} · {formatDay(row.travelDate)}</strong>
@@ -333,7 +336,7 @@ export function OperationsCenter() {
                       {needsAssignment ? "عيّن مسؤولاً" : row.assignedUser?.fullName || "غير مسند"}
                     </span>
                     <span className="min-w-[10rem] flex-1">{row.nextAction || "متابعة الموافقة"}</span>
-                    {row.pastDue && <span className="font-bold text-[var(--nh-danger-ink)]">فات موعد المتابعة</span>}
+                    {row.pastDue && <span className="font-bold text-[var(--nh-danger-ink)]">{review ? "فات الموعد · راجع سجل الإجراءات مع المسؤول" : "فات موعد المتابعة"}</span>}
                     <span className="text-primary">فتح الحالة</span>
                   </Link>
                 </li>

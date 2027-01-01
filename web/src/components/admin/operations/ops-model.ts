@@ -52,6 +52,7 @@ export type EgyptRow = {
   stage: string;
   stageLabel: string;
   approvalIssued: boolean;
+  followupReview?: boolean;
   circularStatus: string | null;
   travelDate: string | null;
   daysUntil: number | null;

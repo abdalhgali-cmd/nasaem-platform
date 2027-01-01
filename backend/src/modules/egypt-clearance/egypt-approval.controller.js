@@ -52,7 +52,7 @@ export async function getEgyptQueue(req, res, next) {
   try {
     const parsed = queueSchema.safeParse(req.query);
     if (!parsed.success) return invalid(res, parsed);
-    return res.json({ success: true, data: await listEgyptQueue(req.user.organizationId, { ...parsed.data, userId: req.user.id }) });
+    return res.json({ success: true, data: await listEgyptQueue(req.user.organizationId, { ...parsed.data, userId: req.user.id, viewerRole: req.user.role }) });
   } catch (error) {
     next(error);
   }

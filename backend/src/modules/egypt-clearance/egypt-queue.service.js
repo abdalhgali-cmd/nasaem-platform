@@ -1,3 +1,4 @@
+import { flagPendingFollowups } from "./pending-followups.js";
 // Staff queue and travel schedule for Egypt security approval requests of
 // one organization. Every stage is derived from the request's stored facts
 // with the same rules the customer sees (egypt-approval-rules.js).
@@ -183,7 +184,7 @@ function withNextAction(request, now, leadDays, options) {
 // search (name, phone, reference), view "schedule" (by nearest travel date,
 // dateless last) or default (newest first). Closed requests only on demand.
 // assignee: "mine" (with `userId`), "unassigned" or a user id.
-export async function listEgyptQueue(organizationId, { stage, filter, entryMode, route, from, to, search, view, assignee, userId = null, includeClosed = false, now = new Date() } = {}) {
+export async function listEgyptQueue(organizationId, { stage, filter, entryMode, route, from, to, search, view, assignee, userId = null, viewerRole = null, includeClosed = false, now = new Date() } = {}) {
   const term = typeof search === "string" ? search.trim() : "";
   const { travelReminderDaysBefore: leadDays } = await alertSettings(undefined, organizationId);
   const assigneeWhere = assignee === "unassigned" ? { assignedUserId: null } : assignee === "mine" ? { assignedUserId: userId } : assignee ? { assignedUserId: assignee } : {};
@@ -214,6 +215,7 @@ export async function listEgyptQueue(organizationId, { stage, filter, entryMode,
   if (entryMode) rows = rows.filter((row) => row.entryMode === entryMode);
   if (route) rows = rows.filter((row) => Object.values(row.route || {}).some((value) => String(value).includes(route)));
   if (view === "schedule") {
+    await flagPendingFollowups(prisma, organizationId, rows, viewerRole);
     // Nearest travel date first; same date: higher priority first.
     rows.sort((a, b) => {
       if (!a.travelDate && !b.travelDate) return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
