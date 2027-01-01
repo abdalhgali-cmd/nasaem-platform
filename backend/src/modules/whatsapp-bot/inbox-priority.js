@@ -16,7 +16,7 @@ export function pendingAlerts(messages, now) {
   for (const m of messages) {
     const id = m.conversationId;
     if (answered.has(id)) continue;
-    if (m.author === "STAFF" && m.status === "SENT") answered.add(id);
+    if (m.author === "STAFF" && m.status === "SENT" && !m.error && m.meta?.deliveryStatus !== "failed" && !m.meta?.simulated) answered.add(id);
     if (m.author !== "CUSTOMER") continue;
     const level = priorityOf(m);
     if (!level) continue;
@@ -32,14 +32,24 @@ export function alertFor(alert, manager, mine) {
   return { ...alert, mine, escalated: manager && alert.minutes >= 10 };
 }
 
-export async function inboxAlerts(db, now) {
-  // Restrict this live travel queue to the previous 48 hours.
-  const messages = await db.waMessage.findMany({
-    where: { createdAt: { gte: new Date(now - 48 * 3600000) },
-      OR: [{ direction: "INBOUND", author: "CUSTOMER" },
-           { direction: "OUTBOUND", author: "STAFF", status: "SENT" }] },
-    select: { conversationId: true, createdAt: true, author: true, status: true, body: true, transcript: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
+export async function inboxAlerts(db, now, mode = null) {
+  // Use the time index and the conversation/createdAt index. Only unmatched
+  // inbound text crosses the DB boundary. A delayed send cannot clear a
+  // message that arrived after the staff member composed the reply.
+  const messages = await db.$queryRaw`
+    SELECT m."conversationId", m."createdAt", m.author, m.body, m.transcript
+    FROM "WaMessage" m
+    JOIN "WaConversation" c ON c.id = m."conversationId"
+    WHERE m."createdAt" >= ${new Date(now - 48 * 3600000)}
+      AND m.direction = 'INBOUND' AND m.author = 'CUSTOMER'
+      AND (${mode}::text IS NULL OR c.mode = ${mode})
+      AND NOT EXISTS (
+        SELECT 1 FROM "WaMessage" r
+        WHERE r."conversationId" = m."conversationId" AND r."createdAt" > m."createdAt"
+          AND r.direction = 'OUTBOUND' AND r.author = 'STAFF' AND r.status = 'SENT'
+          AND r.error IS NULL AND (r.meta->>'deliveryStatus') IS DISTINCT FROM 'failed'
+          AND (r.meta->>'simulated') IS DISTINCT FROM 'true'
+      )
+    ORDER BY m."createdAt" DESC, m.id DESC`;
   return pendingAlerts(messages, now);
 }

@@ -133,6 +133,58 @@ function InboxPhoto({ path, linked }: { path: string; linked?: boolean }) {
   </section>;
 }
 
+type FlightSummary = {
+  day: string; sentToday: number; pendingToday: number; pending: number;
+  rows: { id: string; displayName: string | null; waId: string; assignedTo: string | null;
+    origin: string; destination: string; departure: string; sentAt: string; totalSdg: number | null;
+    drop: { totalSdg: number; observedAt: string } | null }[];
+};
+
+function FlightFollowups({ open }: { open: (id: string) => void }) {
+  const [summary, setSummary] = React.useState<FlightSummary | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const result = await adminRequest<{ data: FlightSummary }>(API + "/flight-followups");
+        if (!stopped) { setSummary(result.data); setFailed(false); }
+      } catch {
+        if (!stopped) setFailed(true);
+      } finally {
+        if (!stopped) timer = setTimeout(refresh, 60000);
+      }
+    }
+    void refresh();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, []);
+  if (failed) return <p role="status">تعذر تحديث عروض الطيران. ستُعاد المحاولة خلال دقيقة.</p>;
+  if (!summary) return null;
+  return (
+    <section className="mb-4 space-y-2 rounded-xl bg-muted p-3 text-sm" aria-label="متابعة عروض الطيران">
+      <h3 className="font-bold">عروض اليوم · {summary.day} بتوقيت السودان</h3>
+      <p>أرسل نسيم {summary.sentToday} عرضاً · {summary.pendingToday} محادثة بلا رد على آخر عرض اليوم</p>
+      <details>
+        <summary className="cursor-pointer font-bold text-primary">بلا رد خلال ٧ أيام ({summary.pending})</summary>
+        <p className="my-2 text-xs">عروض استرشادية وليست حجوزات مؤكدة. راجع التوفر قبل التواصل.</p>
+        {summary.pending > summary.rows.length && <p>تظهر أحدث {summary.rows.length} محادثة</p>}
+        <ul className="max-h-80 divide-y divide-border overflow-y-auto">
+          {summary.rows.map(r => <li key={r.id}>
+            <button type="button" className="grid w-full gap-1 py-3 text-start" onClick={() => open(r.id)}>
+              <strong>{r.displayName || r.waId} · {r.assignedTo || "غير مسند"}</strong>
+              <span dir="ltr">{r.origin} → {r.destination} · {r.departure}</span>
+              <span>أُرسل {when(r.sentAt)} · {r.totalSdg === null ? "عرض جزئي" : sdg(r.totalSdg)}</span>
+              {r.drop && <strong className="text-emerald-700">انخفض سعر البيع إلى {sdg(r.drop.totalSdg)} · رُصد {when(r.drop.observedAt)}</strong>}
+              <span className="text-primary">فتح المحادثة للمتابعة</span>
+            </button>
+          </li>)}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
 function Inbox({ manager }: { manager: boolean }) {
   const [filter, setFilter] = React.useState("attention");
   const [items, setItems] = React.useState<Conversation[]>([]);
@@ -170,6 +222,7 @@ function Inbox({ manager }: { manager: boolean }) {
           {items.some(c => c.alert?.escalated) && <p>للمدير · {items.filter(c => c.alert?.escalated).length} محادثات عاجلة بانتظار رد الموظف منذ ١٠ دقائق أو أكثر</p>}
           {items.some(c => c.alert?.mine) && <p>عاجل ومسند إليك · {items.filter(c => c.alert?.mine).length}</p>}
         </div>
+        <FlightFollowups open={setSelected} />
         <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
           {items.length === 0 ? <li className="p-6 text-center text-sm text-muted-foreground">لا توجد محادثات.</li> : null}
           {items.map((c) => (

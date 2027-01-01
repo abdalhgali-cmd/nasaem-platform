@@ -126,3 +126,28 @@ test("desk shortcuts combine ownership, Arabic search and queue status without g
   await page.getByRole("button", { name: /إيصالات للمراجعة/ }).click();
   await expect(rows).toHaveCount(1);
 });
+
+test("Egypt travel before circular stays separate from approvals and shift handoff", async ({ page }) => {
+  await loginAsSeededAdmin(page);
+  const base = { name: "حالة تجريبية", travelDate: "2027-01-01", daysUntil: 0, assignedUser: null,
+    documentIssues: [], approvalIssued: true, circularStatus: "NOT_STARTED", nextAction: "بدء تجهيز التعميم" };
+  const staff = [{ id: "fake", fullName: "موظف الاختبار" }];
+  const rows = [
+    { ...base, id: "tomorrow", daysUntil: 1, travelDate: "2027-01-02", circularStatus: "PROCESSING", nextAction: "رفع ملف التعميم" },
+    { ...base, id: "today", assignedUser: staff[0] },
+    { ...base, id: "issued", circularStatus: "ISSUED" },
+    { ...base, id: "closed", status: "CLOSED" },
+    { ...base, id: "later", daysUntil: 2 },
+    { ...base, id: "approval", approvalIssued: false, nextAction: "متابعة الموافقة" },
+  ];
+  await page.route("**/contact-requests/egypt/queue**", route => route.fulfill({ json: { success: true, data: { rows, filterCounts: {} } } }));
+  await page.route("**/contact-requests/shift-handoffs", route => route.fulfill({ json: { success: true, data: { rows: [], staff } } }));
+  await page.goto("/admin");
+  const links = page.getByRole("region", { name: /وبانتظار التعميم/ }).getByRole("link");
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute("href", "/admin/cases?requestId=today");
+  await expect(links.first()).toContainText(/اليوم.*موظف الاختبار.*بدء تجهيز التعميم/);
+  await expect(links.last()).toContainText(/غداً.*عيّن مسؤولاً.*رفع ملف التعميم/);
+  await expect(page.getByRole("region", { name: /بانتظار موافقة مصر/ }).getByRole("link")).toHaveAttribute("href", "/admin/cases?requestId=approval");
+  await expect(page.getByRole("heading", { name: /تسليم الوردية/ })).toBeVisible();
+});
