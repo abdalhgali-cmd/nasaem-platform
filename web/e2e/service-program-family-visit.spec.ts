@@ -9,7 +9,13 @@ const BACKEND = "http://localhost:5000";
 const headers = { Origin: "http://localhost:3000" };
 const shots = process.env.SHOT_DIR || "test-results";
 const image = path.join(__dirname, "fixtures", "sample-document.png");
-const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+// The biometric centre is closed on the weekly holidays (Friday, Saturday by
+// default): a date picked "N days from now" must not depend on the run's weekday.
+const workingDayIn = (days: number) => {
+  let date = new Date(Date.now() + days * 86_400_000);
+  while ([5, 6].includes(date.getUTCDay())) date = new Date(date.getTime() + 86_400_000);
+  return date.toISOString().slice(0, 10);
+};
 
 test("family visit: price by age, supporting documents, appointment proposed by staff and accepted by the customer", async ({ page, browser }) => {
   test.setTimeout(200_000);
@@ -90,7 +96,7 @@ test("family visit: price by age, supporting documents, appointment proposed by 
 
     // The customer prefers a date; staff can only get another one.
     await customer.reload();
-    await visit.getByTestId("biometric-form").getByLabel("التاريخ المفضل *").fill(inDays(20));
+    await visit.getByTestId("biometric-form").getByLabel("التاريخ المفضل *").fill(workingDayIn(20));
     await visit.getByRole("button", { name: "طلب الموعد" }).click();
     await expect(visit.getByTestId("biometric")).toHaveAttribute("data-status", "REQUESTED", { timeout: 15_000 });
 
@@ -98,7 +104,7 @@ test("family visit: price by age, supporting documents, appointment proposed by 
     const panel = page.getByTestId("family-visit-case");
     const booking = panel.getByTestId("biometric-case");
     await expect(booking).toHaveAttribute("data-status", "REQUESTED", { timeout: 20_000 });
-    await booking.getByLabel("التاريخ المحجوز").fill(inDays(24));
+    await booking.getByLabel("التاريخ المحجوز").fill(workingDayIn(24));
     await booking.getByRole("button", { name: "تسجيل الحجز" }).click();
     await expect(booking).toHaveAttribute("data-status", "PROPOSED", { timeout: 15_000 });
     await expect(booking).toContainText("بانتظار موافقة العميل");
