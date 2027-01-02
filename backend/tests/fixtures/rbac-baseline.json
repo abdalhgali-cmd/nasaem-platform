@@ -1,4 +1,11 @@
 {
+  "GET /api/passport-custody/staff": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/passport-custody": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/passport-custody/scan/:code": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/passport-custody/:id/history": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "GET /api/passport-custody/:id/qr.svg": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/passport-custody": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
+  "POST /api/passport-custody/:id/move": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/approval-delivery": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/contact-requests/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/contact-requests/:id/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
