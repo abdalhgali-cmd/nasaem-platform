@@ -2357,6 +2357,8 @@ model WaMessage {
 
   @@index([conversationId, createdAt])
   @@index([direction, status, nextAttemptAt])
+  @@index([createdAt])
+  @@index([sentAt])
 }
 
 // A purchase fare observed by a price monitor (Tarco / Badr local monitors,

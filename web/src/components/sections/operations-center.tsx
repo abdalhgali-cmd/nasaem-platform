@@ -263,6 +263,12 @@ export function OperationsCenter() {
     finally { setWorkingId(null); }
   }
   const urgentTravel = canServiceQueues && !error ? urgentEgyptTravel(egyptRows, isManager) : [];
+  const awaitingCircular = canServiceQueues && !error ? egyptRows.filter(row =>
+    row.approvalIssued === true && row.travelDate && (row.daysUntil === 0 || row.daysUntil === 1) &&
+    (row.circularStatus === "NOT_STARTED" || row.circularStatus === "PROCESSING") &&
+    !["CLOSED", "REJECTED", "CANCELLED"].includes(row.status) &&
+    row.stage !== "CLOSED" && row.stage !== "CIRCULAR_ISSUED"
+  ).sort((a, b) => Number(a.daysUntil) - Number(b.daysUntil) || Number(!!a.assignedUser) - Number(!!b.assignedUser)) : [];
   const followupCount = urgentTravel.filter(item => item.review).length;
   const needsOwner = urgentTravel.filter(item => item.needsAssignment).length;
   const focus = React.useMemo(() => {
@@ -352,6 +358,26 @@ export function OperationsCenter() {
             </div>}
           </div>)}</div>
         </details>}
+        {awaitingCircular.length > 0 && (
+          <section aria-labelledby="circular-travel-title" className="rounded-xl border border-border bg-card">
+            <h2 id="circular-travel-title" className="px-5 py-3 font-bold">
+              مصر · سفر اليوم وغداً · صدرت الموافقة وبانتظار التعميم ({awaitingCircular.length})
+            </h2>
+            <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
+              {awaitingCircular.map(row => (
+                <li key={row.id}>
+                  <Link href={caseHref(row.id)} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm hover:bg-muted">
+                    <strong>{row.daysUntil === 0 ? "اليوم" : "غداً"} · {formatDay(row.travelDate)}</strong>
+                    <span className="font-bold">{row.name}</span>
+                    <span>المسؤول: {row.assignedUser?.fullName || (isManager ? "عيّن مسؤولاً" : "غير مسند")}</span>
+                    <span className="flex-1 basis-48">{row.nextAction || (row.circularStatus === "PROCESSING" ? "رفع ملف التعميم" : "بدء تجهيز التعميم")}</span>
+                    <span className="text-primary">فتح الحالة</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {urgentTravel.length > 0 && (
           <section aria-labelledby="urgent-travel-title" className="rounded-[14px] border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">

@@ -13,7 +13,7 @@ import { useAdminUser } from "@/components/admin/admin-shell";
 import { KnowledgePanel } from "@/components/admin/whatsapp-bot-knowledge";
 import { LearningPanel, ReplyFeedback } from "@/components/admin/whatsapp-bot-learning";
 
-type Conversation = { id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
+type Conversation = { alert?: { level: number; minutes: number; mine: boolean; escalated: boolean } | null; id: string; waId: string; displayName: string | null; mode: "BOT" | "HUMAN"; needsAttention: boolean; handoffReasonLabel: string; assignedTo: string | null; lastMessageAt: string | null; service: string | null; trip?: string; lastMessage: { body: string | null; transcript: string | null; author: string; kind: string } | null };
 type Quote = { kind?: string; reason?: string; sale?: { perTravelerSdg: number; totalSdg: number }; internal?: { account?: string; currency?: string; costAmount?: number; costSdg?: number; marginSdg?: number; marginPercent?: number; rate?: number } };
 type Message = { intake?: boolean; linked?: boolean; id: string; direction: string; author: "CUSTOMER" | "BOT" | "STAFF"; kind: string; body: string | null; transcript: string | null; status: string; deliveryStatus?: string | null; intent: string | null; error: string | null; createdAt: string; staffName: string | null; quote: Quote | null; parser: string | null; simulated: boolean };
 type Detail = Omit<Conversation, "lastMessage"> & { windowOpen: boolean; messages: Message[] };
@@ -133,6 +133,58 @@ function InboxPhoto({ path, linked }: { path: string; linked?: boolean }) {
   </section>;
 }
 
+type FlightSummary = {
+  day: string; sentToday: number; pendingToday: number; pending: number;
+  rows: { id: string; displayName: string | null; waId: string; assignedTo: string | null;
+    origin: string; destination: string; departure: string; sentAt: string; totalSdg: number | null;
+    drop: { totalSdg: number; observedAt: string } | null }[];
+};
+
+function FlightFollowups({ open }: { open: (id: string) => void }) {
+  const [summary, setSummary] = React.useState<FlightSummary | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const result = await adminRequest<{ data: FlightSummary }>(API + "/flight-followups");
+        if (!stopped) { setSummary(result.data); setFailed(false); }
+      } catch {
+        if (!stopped) setFailed(true);
+      } finally {
+        if (!stopped) timer = setTimeout(refresh, 60000);
+      }
+    }
+    void refresh();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, []);
+  if (failed) return <p role="status">تعذر تحديث عروض الطيران. ستُعاد المحاولة خلال دقيقة.</p>;
+  if (!summary) return null;
+  return (
+    <section className="mb-4 space-y-2 rounded-xl bg-muted p-3 text-sm" aria-label="متابعة عروض الطيران">
+      <h3 className="font-bold">عروض اليوم · {summary.day} بتوقيت السودان</h3>
+      <p>أرسل نسيم {summary.sentToday} عرضاً · {summary.pendingToday} محادثة بلا رد على آخر عرض اليوم</p>
+      <details>
+        <summary className="cursor-pointer font-bold text-primary">بلا رد خلال ٧ أيام ({summary.pending})</summary>
+        <p className="my-2 text-xs">عروض استرشادية وليست حجوزات مؤكدة. راجع التوفر قبل التواصل.</p>
+        {summary.pending > summary.rows.length && <p>تظهر أحدث {summary.rows.length} محادثة</p>}
+        <ul className="max-h-80 divide-y divide-border overflow-y-auto">
+          {summary.rows.map(r => <li key={r.id}>
+            <button type="button" className="grid w-full gap-1 py-3 text-start" onClick={() => open(r.id)}>
+              <strong>{r.displayName || r.waId} · {r.assignedTo || "غير مسند"}</strong>
+              <span dir="ltr">{r.origin} → {r.destination} · {r.departure}</span>
+              <span>أُرسل {when(r.sentAt)} · {r.totalSdg === null ? "عرض جزئي" : sdg(r.totalSdg)}</span>
+              {r.drop && <strong className="text-emerald-700">انخفض سعر البيع إلى {sdg(r.drop.totalSdg)} · رُصد {when(r.drop.observedAt)}</strong>}
+              <span className="text-primary">فتح المحادثة للمتابعة</span>
+            </button>
+          </li>)}
+        </ul>
+      </details>
+    </section>
+  );
+}
+
 function Inbox({ manager }: { manager: boolean }) {
   const [filter, setFilter] = React.useState("attention");
   const [items, setItems] = React.useState<Conversation[]>([]);
@@ -166,6 +218,16 @@ function Inbox({ manager }: { manager: boolean }) {
           </select>
           <button type="button" aria-label="تحديث" onClick={() => void loadList()} className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border"><RefreshCw className="size-4" /></button>
         </div>
+        <div role="status" className="space-y-2 text-sm font-bold">
+          {items.some(c => c.alert?.escalated) && (
+            <p className="flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-destructive">
+              <span className="rounded-lg bg-destructive px-2.5 py-1 text-lg tabular-nums text-destructive-foreground">{items.filter(c => c.alert?.escalated).length}</span>
+              <span>متابعة المدير<span className="block text-xs font-medium">بانتظار رد الموظف منذ ١٠ دقائق أو أكثر</span></span>
+            </p>
+          )}
+          {items.some(c => c.alert?.mine) && <p className="flex items-center justify-between rounded-xl bg-muted px-3 py-2">عاجل ومسند إليك <span className="tabular-nums">{items.filter(c => c.alert?.mine).length}</span></p>}
+        </div>
+        <FlightFollowups open={setSelected} />
         <ul className="max-h-[70vh] space-y-2 overflow-y-auto">
           {items.length === 0 ? <li className="p-6 text-center text-sm text-muted-foreground">لا توجد محادثات.</li> : null}
           {items.map((c) => (
@@ -173,6 +235,14 @@ function Inbox({ manager }: { manager: boolean }) {
               <button type="button" onClick={() => setSelected(c.id)} className={`w-full rounded-2xl border p-3 text-start ${selected === c.id ? "border-primary bg-primary/5" : "border-border"}`}>
                 <div className="flex items-center justify-between gap-2"><span className="truncate text-sm font-black">{c.displayName || c.waId}</span>{c.mode === "HUMAN" ? <UserRound className="size-4 text-amber-600" aria-label="مع موظف" /> : <Bot className="size-4 text-emerald-600" aria-label="مع نسيم" />}</div>
                 <p className="mt-1 truncate text-xs text-muted-foreground">{c.lastMessage?.body || c.lastMessage?.transcript || (c.lastMessage?.kind === "IMAGE" ? "صورة واردة" : c.lastMessage?.kind === "AUDIO" ? "🎙️ رسالة صوتية" : "")}</p>
+                {c.alert && <span className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                  <span className={c.alert.level === 2 ? "rounded-full bg-destructive/10 px-2 py-1 text-destructive" : "rounded-full bg-amber-100 px-2 py-1 text-amber-900"}>
+                    {c.alert.level === 2 ? "عاجل جداً" : "عاجل"}
+                  </span>
+                  <span className="tabular-nums">{c.alert.minutes < 1 ? "الآن" : `انتظار ${c.alert.minutes} د`}</span>
+                  {c.alert.mine && <span className="rounded-full bg-muted px-2 py-1">مسند إليك</span>}
+                  {c.alert.escalated && <span className="text-destructive">متابعة المدير</span>}
+                </span>}
                 {c.needsAttention ? <p className="mt-1 text-xs font-bold text-destructive">{c.handoffReasonLabel || "تحتاج متابعة"}</p> : null}
                 {c.trip ? <p className="mt-1 truncate text-xs text-muted-foreground">{c.trip}</p> : null}
               </button>

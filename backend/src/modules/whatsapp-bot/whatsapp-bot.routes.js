@@ -1,3 +1,5 @@
+import { flightFollowups } from "./inbox-offers.js";
+import { inboxAlerts, alertFor } from "./inbox-priority.js";
 import { unlink } from "node:fs/promises";
 import { submitExternal } from "../finance/external-intake.js";
 import { canLink, requestScope } from "./inbox-image.js";
@@ -171,18 +173,40 @@ async function staffNames(ids) {
   return new Map(users.map((u) => [u.id, u.fullName]));
 }
 
+router.get("/admin/flight-followups", requireRole(...STAFF), async (req, res, next) => {
+  try {
+    const data = await flightFollowups(prisma, new Date(), botConfig(), getCurrencyRates);
+    const names = await staffNames(data.rows.map(row => row.assignedUserId));
+    res.json({ success: true, data: { ...data, rows: data.rows.map(({ assignedUserId, ...row }) =>
+      ({ ...row, assignedTo: names.get(assignedUserId) || null })) } });
+  } catch (error) { next(error); }
+});
+
 router.get("/admin/conversations", requireRole(...STAFF), async (req, res, next) => {
   try {
     const filter = String(req.query.filter || "all");
     const where = filter === "attention" ? { needsAttention: true } : filter === "human" ? { mode: "HUMAN" } : filter === "bot" ? { mode: "BOT" } : {};
-    const rows = await prisma.waConversation.findMany({
-      where, orderBy: { lastMessageAt: "desc" }, take: 100,
-      include: { messages: { orderBy: { createdAt: "desc" }, take: 1, select: { body: true, transcript: true, author: true, createdAt: true, kind: true } } },
+    const alerts = await inboxAlerts(prisma, Date.now(), where.mode);
+    const manager = MANAGERS.includes(req.user.role);
+    const include = { messages: { orderBy: { createdAt: "desc" }, take: 1, select: { body: true, transcript: true, author: true, createdAt: true, kind: true } } };
+    const ids = [...alerts.keys()].sort((a, b) => {
+      const x = alerts.get(a), y = alerts.get(b);
+      return y.level - x.level || x.since - y.since;
+    }).slice(0, 100);
+    const urgent = ids.length ? await prisma.waConversation.findMany({
+      where: { ...(!where.mode ? {} : { mode: where.mode }), id: { in: ids } }, include,
+    }) : [];
+    urgent.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+    const ordinary = urgent.length >= 100 ? [] : await prisma.waConversation.findMany({
+      where: { ...where, id: { notIn: ids } }, orderBy: { lastMessageAt: "desc" }, take: 100 - urgent.length,
+      include,
     });
+    const rows = [...urgent, ...ordinary];
     const names = await staffNames(rows.map((r) => r.assignedUserId));
     res.json({
       success: true,
       data: rows.map((r) => ({
+        alert: alertFor(alerts.get(r.id), manager, r.assignedUserId === req.user.id),
         id: r.id, waId: r.waId, displayName: r.displayName, mode: r.mode, needsAttention: r.needsAttention,
         handoffReason: r.handoffReason, handoffReasonLabel: reasonLabel(r.handoffReason), assignedTo: names.get(r.assignedUserId) || null,
         lastMessageAt: r.lastMessageAt, lastMessage: r.messages[0] || null, service: r.slots?.service || null, trip: tripSummary(r.slots || {}),

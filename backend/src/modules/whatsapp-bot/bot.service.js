@@ -1,3 +1,4 @@
+import { hasUnreadVoice } from "./inbox-priority.js";
 // «نسيم» message pipeline: store → understand → price → reply → deliver.
 //
 // Reliability rules (owner requirements: no duplicate replies, survive
@@ -264,6 +265,7 @@ export async function processConversation(conversationId, { config = botConfig()
             if (!gate.ok && gate.reason !== "OFF") result.meta = { ...(result.meta || {}), ai: gate.reason };
           }
         }
+        if (hasUnreadVoice(pending, texts)) result.attention ||= "VOICE_NOT_TRANSCRIBED";
         await commitTurn({ conversation, pending, last, result, understanding, simulated, now });
       } catch (error) {
         await failTurn({ conversation, pending, last, error, simulated });
@@ -343,7 +345,7 @@ async function commitTurn({ conversation, pending, last, result, understanding, 
     const handoff = result.handoff || null;
     await prisma.waConversation.update({
       where: { id: conversation.id },
-      data: { slots: result.slots || {}, ...(handoff ? { mode: "HUMAN", handoffReason: handoff, handoffAt: now, needsAttention: true } : {}) },
+      data: { slots: result.slots || {}, ...(result.attention ? { needsAttention: true } : {}), ...(handoff ? { mode: "HUMAN", handoffReason: handoff, handoffAt: now, needsAttention: true } : {}) },
     });
     if (handoff) void alertStaff(conversation, handoff, result.slots);
     return;
