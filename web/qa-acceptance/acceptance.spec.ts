@@ -62,6 +62,7 @@ async function newCustomer(browser: Browser) {
 
 test.describe.configure({ mode: "default" });
 
+let familyPrice = "501 SAR";
 test.beforeAll(async ({ browser }, info) => {
   info.setTimeout(180_000);
   expect(secret, "QA_TEST_ACCOUNTS_PASSWORD").not.toBe("");
@@ -75,7 +76,11 @@ test.beforeAll(async ({ browser }, info) => {
   staff = { admin: await login("admin"), employee: await login("employee"), accountant: await login("accountant") };
 
   // Fixture prices, accounts, sailing and flight; all closed again afterwards.
-  for (const [code, amount, currency] of [...COUNTRIES.map((c) => [c.price, c.amount, "USD"]), ["FAMILY_VISIT", "501", "SAR"]]) {
+  // A price a manager already set on QA stays as it is: the run uses it.
+  const groups = (await get("admin", "/service-prices")) as unknown as { code: string; prices: { amount: string; currency: string; inForce: boolean; minAge: number | null; maxAge: number | null }[] }[];
+  const adult = groups.find((g) => g.code === "FAMILY_VISIT")?.prices.find((x) => x.inForce && (x.minAge ?? 0) <= 30 && (x.maxAge ?? 200) >= 40);
+  if (adult) familyPrice = `${Number(adult.amount)} ${adult.currency}`;
+  for (const [code, amount, currency] of [...COUNTRIES.map((c) => [c.price, c.amount, "USD"]), ...(adult ? [] : [["FAMILY_VISIT", "501", "SAR"]])]) {
     const { id } = await post("admin", "/service-prices", { code, amount, currency, ...(code === "FAMILY_VISIT" ? { minAge: 0, maxAge: null } : {}) });
     undo.push(() => staff.admin.post(url(`/service-prices/${id}/end`), { data: {} }));
   }
@@ -167,7 +172,7 @@ async function trackedPay(total: string) {
   const step = customer.getByTestId("payment-step").first();
   await expect(step.getByTestId("payment-amount")).toHaveText(total, { timeout: 30_000 });
   await step.getByTestId("payment-account").filter({ hasText: "TEST" }).first().getByRole("radio").check();
-  await step.getByTestId("payment-receipt-input").setInputFiles(image);
+  await step.getByTestId("payment-receipt-input").setInputFiles(PDF);
   const sent = customer.waitForResponse((r) => /\/tracking\/requests\/[^/]+\/payment-receipt$/.test(r.url()));
   await step.getByRole("button", { name: "رفع الإيصال للمراجعة" }).click();
   expect((await sent).status()).toBe(201);
@@ -185,7 +190,7 @@ async function pay(page: Page, total: string) {
   const step = page.getByTestId("payment-step");
   await expect(step.getByTestId("payment-amount")).toHaveText(total, { timeout: 30_000 });
   await step.getByTestId("payment-account").filter({ hasText: "TEST" }).first().getByRole("radio").check();
-  await step.getByTestId("payment-receipt-input").setInputFiles(image);
+  await step.getByTestId("payment-receipt-input").setInputFiles(PDF);
   const sent = page.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
   await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
   expect((await sent).status()).toBe(201);
@@ -197,11 +202,13 @@ async function sentId(answer: Promise<Awaited<ReturnType<typeof submitted>>>) {
   return (await res.json()).data.id as string;
 }
 
+/** Every service: an employee takes the request before changing it (again is harmless). */
+const claim = (id: string) => post("employee", `/contact-requests/${id}/claim`);
 /** Employee reviews, the accountant (not the employee) confirms, the employee
  * issues; the customer opens the file and the invoice from the account. */
 async function staffDeliver(name: string, id: string, label: string, issue?: (travelers: string[]) => Promise<unknown>) {
   const base = `/contact-requests/${id}`;
-  if (name.includes("umrah")) await post("employee", `${base}/claim`);
+  await claim(id);
   const detail = await get("employee", base) as unknown as { documents: Row[]; travelers: Row[]; paymentStatus: string };
   for (const doc of detail.documents.filter((d) => d.status === "PENDING" && d.classification !== "FINANCIAL_DOCUMENT")) await ok(await staff.employee.patch(url(`${base}/documents/${doc.id}/status`), { data: { status: "ACCEPTED" } }));
   expect(detail.paymentStatus).toBe("UNDER_REVIEW");
@@ -214,7 +221,7 @@ async function staffDeliver(name: string, id: string, label: string, issue?: (tr
 }
 const egyptApproval = (id: string) => (travelers: string[]) => staff.employee.post(url(`/contact-requests/${id}/egypt/approval`), { multipart: { issuedOn: inDays(0), travelerIds: JSON.stringify(travelers), file: PDF } }).then(ok);
 const flightTicket = (id: string) => async (travelers: string[]) => { for (const travelerId of travelers) await ok(await staff.employee.post(url(`/contact-requests/${id}/flight/ticket`), { multipart: { travelerId, ticketNumber: `90${next()}${next().slice(-3)}`, file: PDF } })); };
-const reserveFlight = (id: string, total: string) => post("employee", `/contact-requests/${id}/flight/reserve`, { pnr: `P${next().slice(-5)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total, currency: "SDG", seatsConfirmed: true });
+const reserveFlight = async (id: string, total: string) => { await claim(id); return post("employee", `/contact-requests/${id}/flight/reserve`, { pnr: `P${next().slice(-5)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total, currency: "SDG", seatsConfirmed: true }); };
 async function fulfil(name: string, id: string, label: string, issue?: (travelers: string[]) => Promise<unknown>) {
   await staffDeliver(name, id, label, issue);
   await customer.goto(`${WEB}/account`, { waitUntil: "networkidle" });
@@ -243,9 +250,6 @@ test("website · Umrah: package, guarantor, payment, visa", async () => {
   await p.getByPlaceholder("اسمك الكامل").fill("TEST معتمر");
   await p.getByPlaceholder("+249 9XX XXX XXX").fill(`+2499${next()}`);
   await p.getByTestId("umrah-guarantor-phone").fill("+966501234567");
-  await p.getByTestId("umrah-guarantor-name-0").fill("TEST ضامن");
-  await p.getByTestId("umrah-guarantor-iqama-0").fill(`23${next()}`);
-  await p.getByTestId("umrah-guarantor-expiry-0").fill(inDays(365));
   await webNext(p);
   const pick = p.locator('label:has-text("اختر ملفًا") input[type="file"]');
   await expect(pick.first()).toBeAttached();
@@ -342,13 +346,13 @@ test("website · family visit: relation, price, payment, visa", async () => {
   await form.getByLabel("اسمك *").fill("TEST عميل القبول");
   await form.getByLabel("رقم الهاتف (واتساب) *").fill(`+2499${next()}`);
   await webNextUntil(p, "review");
-  await expect(form.getByTestId("application-total")).toHaveText("501 SAR", { timeout: 30_000 });
+  await expect(form.getByTestId("application-total")).toHaveText(familyPrice, { timeout: 30_000 });
   await form.getByRole("checkbox", { name: "أؤكد الإجمالي وعملته" }).check();
   await submissionSlot();
   const answer = submitted(p);
   await form.getByRole("button", { name: /تأكيد الطلب/ }).click();
   const id = await sentId(answer);
-  await pay(p, "501 SAR");
+  await pay(p, familyPrice);
   await fulfil("family visit", id, "TEST تأشيرة زيارة");
   await p.screenshot({ path: `${shots}/web-family.png` });
 });
@@ -441,6 +445,7 @@ test("website · reviewed quotation: price by staff, accepted with the phone cod
   const answer = submitted(p);
   await form.getByRole("button", { name: /إرسال الطلب/ }).click();
   const id = await sentId(answer);
+  await claim(id);
   await post("employee", `/contact-requests/${id}/invoice`, { amount: 77, currency: "USD" });
   await openTracking(id);
   await p.getByRole("button", { name: "موافقة على السعر", exact: true }).first().click();
@@ -461,6 +466,7 @@ test("app · all eight services, each from the form to the file the customer ope
   const app = await context.newPage();
   app.on("pageerror", (error) => errors.push(`app: ${error.message}`));
   const visas = ((await (await staff.admin.get(url("/services/public"))).json()).data.visaTypes) as Row[];
+  const visaOnly = ((await get("admin", "/services?limit=200")) as unknown as Row[]).find((x) => x.code === "SVC-UMRAH-VISA")!;
   const home = async () => {
     await app.goto(`${APP}/index.html`);
     const guest = app.locator("#continueAsGuest");
@@ -632,7 +638,7 @@ test("app · all eight services, each from the form to the file the customer ope
     await home();
     await app.locator('#homeServices [data-service="umrah"]').click();
     await app.locator("#startRequestBtn").click();
-    const card = app.locator(".package-card", { hasText: "تأشيرة عمرة فقط" }).first();
+    const card = app.locator(`.package-card[data-id="${visaOnly.id}"]`);
     // With one bookable package the app picks it and moves on by itself.
     await card.waitFor({ state: "attached", timeout: 30_000 });
     if ((await card.getAttribute("aria-checked")) !== "true") await card.click();

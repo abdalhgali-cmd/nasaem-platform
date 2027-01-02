@@ -6,7 +6,7 @@
 - RECOVERED: #247 in full (its failing browser tests fixed), per-pilgrim travel (#224), staff password reset (#16).
 - NEW: receipt reference and amount read on the server, duplicate receipt or reference refused at confirmation, `/admin/transfers`; passport and residence permit recognition (flag `DOCUMENT_TYPE_CHECK`); one inbox (`/admin/workboard`) with the next step; an employee's file (`/admin/users/:id`).
 - A receipt's reading never confirms a payment; finance types the amount from the bank statement.
-- CI, merge, QA and APK evidence: `docs/consolidation/FINAL_REPORT.md` (written after the merge).
+- VERIFIED: merged to `main` as `f34da7a5`; every GitHub check green (Playwright 351 passed); QA runs the same commit; QA APK `qa-v0.3.344`. Evidence: `docs/consolidation/FINAL_REPORT.md`.
 - NOT TESTED: reading accuracy on real passports, permits and receipts (synthetic specimens only); a physical Android phone; any live airline connection.
 - NEXT: owner prices (B-01 to B-03); before production: verified backup and restore, backend before website.
 
