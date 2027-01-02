@@ -16,7 +16,7 @@ import { ReceivedAmountFields, receivedProblem, type Received } from "@/componen
 
 type Step = { key: string; label: string; state: "done" | "current" | "upcoming" };
 type Reason = { code: string; message: string };
-type Deliverable = { id: string; label: string; kind?: string; publishedAt: string | null; travelerIds: string[]; createdAt: string };
+type Deliverable = { id: string; label: string; kind?: string; publishedAt: string | null; firstDownloadedAt?: string | null; customerConfirmedAt?: string | null; travelerIds: string[]; createdAt: string };
 // Umrah file kinds (backend umrah-delivery.js): a pilgrim's visa, or a
 // service document of a flight/sea package.
 const UMRAH_KIND_LABEL: Record<string, string> = { VISA: "تأشيرة", GENERAL: "تأشيرة", SERVICE: "مستند خدمة", TICKET: "مستند خدمة" };
@@ -377,6 +377,7 @@ export function CaseWorkflowPanel({ caseId, onChanged, only }: { caseId: string;
                 <a className="text-primary underline" href={`${API_URL}${base}/deliverables/${encodeURIComponent(d.id)}/file`} target="_blank" rel="noreferrer">{d.label}</a>
                 {detail.progress.umrah && d.kind ? <span className="rounded-full bg-[#fab60d]/15 px-2 py-0.5 text-[11px] font-black text-[#8a6417]" data-kind={d.kind}>{UMRAH_KIND_LABEL[d.kind] || d.kind}</span> : null}
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-black ${d.publishedAt ? "bg-emerald-500/10 text-emerald-700" : "bg-muted text-muted-foreground"}`}>{d.publishedAt ? "منشور للعميل" : "مسودة"}</span>
+                {d.publishedAt ? <span className="text-[11px] font-bold text-muted-foreground" data-receipt-stage={d.customerConfirmedAt ? "CUSTOMER_CONFIRMED" : d.firstDownloadedAt ? "DOWNLOADED" : "SENT"}>{d.customerConfirmedAt ? "أكد العميل الاستلام" : d.firstDownloadedAt ? "نزّله العميل (لم يؤكد بعد)" : "لم ينزّله العميل بعد"}</span> : null}
                 <span className="text-xs text-muted-foreground">يخص: {d.travelerIds.length ? d.travelerIds.map(nameOf).join("، ") : detail.travelers.length > 1 ? "غير مُسند" : "الطلب كاملًا"}</span>
                 {!d.publishedAt && can("PUBLISH_DELIVERABLE") ? <Button type="button" size="sm" variant="outline" disabled={busy || Boolean(pendingPublish)} data-testid="deliverable-publish" onClick={() => {
                   const id = `draft:${d.id}`;

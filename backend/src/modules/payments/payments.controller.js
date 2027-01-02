@@ -3,7 +3,7 @@ import { confirmPayment, createPayment, getPaymentById, listPayments, refundPaym
 import { parsePagination } from "../../utils/pagination.js";
 import { logActivity } from "../../utils/activityLog.js";
 import { createNotification } from "../../utils/notifications.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import { queueOutbound } from "../customer-messages/outbox.js";
 
 export async function getPayments(req, res, next) {
   try {
@@ -119,10 +119,11 @@ export async function confirmPaymentAction(req, res, next) {
     logActivity({ userId: req.user?.id, action: "PAYMENT_CONFIRMED", entity: "Payment", entityId: payment.id, req });
 
     if (payment.order?.customer?.phone) {
-      sendWhatsAppMessage(
-        payment.order.customer.phone,
-        `تم تأكيد دفعتك بقيمة ${payment.amount} ${payment.currency} على الطلب ${payment.order.orderNumber}.`,
-      );
+      await queueOutbound({
+        organizationId: req.user.organizationId, dedupeKey: `PAYMENT_CONFIRMED:${payment.id}`, topic: "PAYMENT_CONFIRMED",
+        recipient: payment.order.customer.phone,
+        body: `تم تأكيد دفعتك بقيمة ${payment.amount} ${payment.currency} على الطلب ${payment.order.orderNumber}.`,
+      });
     }
 
     return res.status(200).json({ success: true, message: "Payment confirmed successfully", data: payment });
@@ -149,10 +150,11 @@ export async function rejectPaymentAction(req, res, next) {
     logActivity({ userId: req.user?.id, action: "PAYMENT_REJECTED", entity: "Payment", entityId: payment.id, req });
 
     if (payment.order?.customer?.phone) {
-      sendWhatsAppMessage(
-        payment.order.customer.phone,
-        `تعذر تأكيد دفعتك على الطلب ${payment.order.orderNumber}: ${payment.rejectionReason}. يرجى التواصل معنا.`,
-      );
+      await queueOutbound({
+        organizationId: req.user.organizationId, dedupeKey: `PAYMENT_REJECTED:${payment.id}`, topic: "PAYMENT_REJECTED",
+        recipient: payment.order.customer.phone,
+        body: `تعذر تأكيد دفعتك على الطلب ${payment.order.orderNumber}: ${payment.rejectionReason}. يرجى التواصل معنا.`,
+      });
     }
 
     return res.status(200).json({ success: true, message: "Payment rejected", data: payment });

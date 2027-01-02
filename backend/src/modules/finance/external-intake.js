@@ -112,6 +112,9 @@ async function submit(req, res, parentId) {
       await lock(tx, organizationId);
       if(parentId){
         const {parent,pending,remaining}=await custody(tx,organizationId,parentId);
+        // An employee records remittances of their own custody only; finance
+        // staff may record them for anyone. Approval stays independent.
+        check(user.role!=="EMPLOYEE" || parent.payload.holder.id===user.id,"يسجل الموظف توريد عهدته فقط",403);
         check(!pending,"هناك توريد قيد المراجعة");
         check(input.day>=parent.payload.day,"تاريخ التوريد يسبق التحصيل",400);
         check(input.currency===parent.payload.currency && remaining!=="0.00" && minor(amount)<=minor(remaining),"راجع عملة العهدة والمبلغ المتبقي");
@@ -160,7 +163,9 @@ export async function externalQueue(req,res) {
     if(!grouped.has(id)) grouped.set(id,[]);
     grouped.get(id).push(row);
   }
-  const data = rows.filter(r=>r.kind===IN).map(r=>{
+  // An employee sees only the matched personal custodies they hold.
+  const own = req.user.role==="EMPLOYEE";
+  const data = rows.filter(r=>r.kind===IN && (!own || (r.payload.holder?.id===req.user.id && actions.get(r.id)?.payload.action==="MATCH"))).map(r=>{
     const {amount,currency,payer,day,reference,channel,receiver,destination,holder,note} = r.payload;
     const d = actions.get(r.id);
     const deposits=grouped.get(r.id)??[];

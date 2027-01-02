@@ -64,17 +64,19 @@ describe("working calendar", () => {
 describe("change requests", () => {
   const KIND = "TEST_MOVE";
   let staff;
+  let staffUser;
   before(async () => {
     registerChangeKind(KIND, {
       label: "TEST تغيير", applies: () => true, schema: z.object({ date: z.string() }).strict(),
       prepare: ({ request: r, input }) => (input.date === "bad" ? { refusal: { status: 409, code: "TEST_REFUSED", message: "TEST" } } : { requested: input, original: { name: r.name } }),
       onApprove: ({ tx, request: r, change }) => tx.contactRequest.update({ where: { id: r.id }, data: { executionNote: change.requested.date } }),
     });
-    staff = staffClient(await createStaffUser());
+    staffUser = await createStaffUser();
+    staff = staffClient(staffUser);
   });
   async function openRequest(extra = {}) {
     const phone = testPhone();
-    const row = await prisma.contactRequest.create({ data: { name: "TEST تغيير", phone, phoneNormalized: normalizePhone(phone), message: "TEST", ...extra } });
+    const row = await prisma.contactRequest.create({ data: { name: "TEST تغيير", phone, phoneNormalized: normalizePhone(phone), message: "TEST", assignedUserId: staffUser.id, ...extra } });
     return { id: row.id, tracking: trackingClient(phone) };
   }
 

@@ -46,8 +46,9 @@ describe("case notes API", () => {
   });
 
   test("EMPLOYEE can add and read a note; it is never exposed to the customer", async () => {
-    const contactRequest = await createCase();
     const employee = await createEmployee(superAdminAgent);
+    // Assigned to them: an unassigned request is claimed first (OPS-02).
+    const contactRequest = await createCase({ assignedUserId: employee.user.id });
 
     const createRes = await employee.agent
       .post(`/api/contact-requests/${contactRequest.id}/notes`)

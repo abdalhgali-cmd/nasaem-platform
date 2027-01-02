@@ -1,5 +1,6 @@
 import { recordDelivery } from "../egypt-clearance/delivery-review.js";
 import { listHandoffs, updateHandoff } from "./shift-handoff.js";
+import { postDuplicateException } from "./duplicate-guard.js";
 import { confirmRateHandler, postReconciliation, postResolution } from "../payment-settlement/payment-settlement.controller.js";
 import { mountStaffFamilyVisit } from "../family-visit/family-visit.routes.js";
 import { mountStaffFlight } from "../flight-reservations/flight-reservations.routes.js";
@@ -86,6 +87,7 @@ import { getPaymentAccess, postPaymentAccessReceipt } from "../contact-request-p
 
 const router = Router();
 router.post("/:id/approval-delivery", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), recordDelivery);
+router.post("/duplicate-exceptions", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), postDuplicateException);
 router.get("/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), listHandoffs);
 router.get("/:id/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), listHandoffs);
 router.post("/:id/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), updateHandoff);

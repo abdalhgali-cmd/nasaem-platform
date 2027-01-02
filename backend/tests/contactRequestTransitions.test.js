@@ -14,7 +14,8 @@ async function newRequest(overrides = {}) {
 }
 
 async function pricedRequest({ paymentStatus = "AWAITING_TRANSFER", withDeliverable = false, executed = false, published = true, creator }) {
-  const request = await newRequest({ paymentStatus, ...(executed ? { executionStartedAt: new Date(), executionStartedByUserId: creator.id } : {}) });
+  // Assigned to the acting employee (claim-before-change, OPS-02).
+  const request = await newRequest({ paymentStatus, assignedUserId: creator.id, ...(executed ? { executionStartedAt: new Date(), executionStartedByUserId: creator.id } : {}) });
   await prisma.invoice.create({ data: { contactRequestId: request.id, amount: "500.00", currency: "SAR", status: "APPROVED", createdByUserId: creator.id } });
   if (withDeliverable) {
     await prisma.contactRequestDeliverable.create({
@@ -64,7 +65,7 @@ describe("contact request state transitions", () => {
     const res = await setStatus(client, cancelled.id, { status: "CLOSED", outcome: "CANCELLED" });
     assert.equal(res.status, 200);
     assert.equal(res.body.data.outcome, "CANCELLED");
-    const rejected = await newRequest();
+    const rejected = await newRequest({ assignedUserId: employee.id });
     assert.equal((await setStatus(client, rejected.id, { status: "CLOSED", outcome: "REJECTED", outcomeNote: "غير مؤهل" })).status, 200);
   });
 
@@ -81,7 +82,7 @@ describe("contact request state transitions", () => {
   test("no backward step without re-opening; re-opening needs an admin and a reason, and is audited", async () => {
     const employee = await createStaffUser({ role: "EMPLOYEE" });
     const admin = await createStaffUser({ role: "ADMIN" });
-    const request = await newRequest();
+    const request = await newRequest({ assignedUserId: employee.id });
     assert.equal((await setStatus(staffClient(employee), request.id, { status: "CONTACTED" })).status, 200);
     const backward = await setStatus(staffClient(employee), request.id, { status: "NEW" });
     assert.equal(backward.status, 409);

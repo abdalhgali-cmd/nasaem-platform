@@ -10,7 +10,7 @@ import { terminateOcrWorker } from "../src/modules/passport-ocr/passport-ocr.ser
 
 let visa, passport, entry;
 const png = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
-const travelers = () => [0, 1].map(i => ({ fullName: `TEST-EGYPT مسافر ${i + 1}`, passportNo: `SYNTH${i + 1}`, birthDate: "1990-01-01", isPrimary: i === 0 }));
+const travelers = () => [0, 1].map(i => ({ fullName: `TEST-EGYPT مسافر ${i + 1}`, passportNo: `SYNTH${i + 1}${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-6).toUpperCase()}`, birthDate: "1990-01-01", isPrimary: i === 0 }));
 const data = () => ({ name: "TEST-EGYPT إلزام الجواز", phone: `091${uniqueSuffix().slice(-7)}`, message: "TEST-EGYPT synthetic intake", visaTypeId: visa.id, travelerCount: 2, travelers: travelers(), answers: { [entry.id]: "AIR" } });
 function direct(input, owners) {
   let req = request(app).post("/api/contact-requests");

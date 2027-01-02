@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { app, request } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, testPhone, trackingClient } from "./helpers/workflow.js";
+import { PDF, testPhone, trackingClient, claimFor } from "./helpers/workflow.js";
 import { fieldShown, readDetails } from "../src/modules/application-forms/application-forms.js";
 import { applicationWarnings } from "../src/modules/application-forms/application-requests.js";
 import { addWorkingHours } from "../src/modules/working-calendar/working-calendar.js";
@@ -31,6 +31,7 @@ async function apply(code, { caseValues = { option: "VISA_ONLY" }, travelers = 2
   if (accepted) req = req.field("acceptedTotal", String(accepted.total)).field("acceptedCurrency", accepted.currency);
   for (const { r, i } of docs) req = req.attach("documents", PNG(), { filename: `${r.attachmentType}-${i}.png`, contentType: "image/png" });
   const res = await req;
+  if (res.status === 201) await claimFor(employee, res.body.data.id);
   return { res, phone, tracking: trackingClient(phone), id: res.body?.data?.id };
 }
 const check = (code, body) => request(app).post(`/api/application-forms/${visas[code].id}/check`).send(body);

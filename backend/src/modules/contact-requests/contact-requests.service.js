@@ -20,10 +20,11 @@ import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AG
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
 import { checkPermitLinks, attachGuarantorsAtSubmission, GuarantorLimitError, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { autoAssignRequest } from "../staff-departments/auto-assign.js";
+import { DuplicateActiveRequest, guardDuplicateActive } from "./duplicate-guard.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import { queueOutbound } from "../customer-messages/outbox.js";
 import "../country-visas/country-visas.js";
 import "../family-visit/family-visit.js";
 import { applicationForm } from "../application-forms/application-forms.js";
@@ -134,6 +135,7 @@ export async function createContactRequest(data, req, files = []) {
   try {
     return await createContactRequestOnce(data, req, files);
   } catch (error) {
+    if (error instanceof DuplicateActiveRequest) return { error: "DUPLICATE_ACTIVE_REQUEST" };
     // Two concurrent retries with the same key: the loser of the unique
     // index race gets the winner's request.
     if (error?.code === "P2002" && data.submissionKey) {
@@ -437,6 +439,8 @@ async function createContactRequestOnce(data, req, files) {
           },
         })
       : await prisma.$transaction(async (tx) => {
+          const duplicateScope = { ...baseData };
+          await guardDuplicateActive(tx, duplicateScope, travelers.map((traveler) => traveler.passportNo));
           const created = await tx.contactRequest.create({
             data: {
               ...baseData,
@@ -456,6 +460,9 @@ async function createContactRequestOnce(data, req, files) {
             },
             include: { travelers: { orderBy: { sortOrder: "asc" } }, serviceRef: { select: { category: true } } },
           });
+          if (duplicateScope.consumedExceptions?.length) {
+            await tx.duplicateRequestException.updateMany({ where: { id: { in: duplicateScope.consumedExceptions } }, data: { usedByRequestId: created.id } });
+          }
 
           // Umrah: the guarantors and the pilgrims' links, before the files
           // so a per-guarantor file is created already linked.
@@ -557,10 +564,12 @@ export async function announceNewContactRequest(contactRequest, { documentCount 
   // a slow provider must not delay or fail the submission.
   sendRequestConfirmations(contactRequest.id).catch((error) => console.error("[customer-messages] confirmation failed", error?.message));
 
-  sendWhatsAppMessage(
-    process.env.WHATSAPP_ADMIN_NUMBER,
-    `طلب تواصل جديد من الموقع\nالاسم: ${contactRequest.name}\nالهاتف: ${contactRequest.phone}\nالرسالة: ${contactRequest.message.slice(0, 200)}`
-  );
+  // Staff alert, recorded in the outbox (S-05). Only when a number is set.
+  if (process.env.WHATSAPP_ADMIN_NUMBER) queueOutbound({
+    organizationId: contactRequest.organizationId, dedupeKey: `STAFF_NEW_REQUEST:${contactRequest.id}`, topic: "STAFF_NEW_REQUEST",
+    recipient: process.env.WHATSAPP_ADMIN_NUMBER,
+    body: `طلب تواصل جديد من الموقع\nالاسم: ${contactRequest.name}\nالهاتف: ${contactRequest.phone}\nالرسالة: ${contactRequest.message.slice(0, 200)}`,
+  }).catch(() => {});
 }
 
 // Smart Case Operations — Release C groundwork (readiness engine). Purely

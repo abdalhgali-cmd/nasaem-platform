@@ -149,6 +149,8 @@ model Organization {
   activityLogs     ActivityLog[]
   intakeDrafts     IntakeDraft[]
   staffDepartments StaffDepartment[]
+  duplicateRequestExceptions DuplicateRequestException[]
+  passportCustodies PassportCustody[]
 }
 
 model Branch {
@@ -456,6 +458,7 @@ model User {
   @@index([status])
   @@index([branchId])
   @@index([organizationId])
+  passportCustodiesHeld PassportCustody[] @relation("PassportCustodyHolder")
 }
 
 model Customer {
@@ -1731,6 +1734,7 @@ model ContactRequest {
   @@index([travelEntryDate])
   @@index([umrahGroupId])
   @@index([ferryScheduleId])
+  passportCustodies PassportCustody[]
 }
 
 // Smart Case Operations — Release A. A person the request/case is for, once
@@ -1791,6 +1795,7 @@ model Traveler {
   @@index([contactRequestId])
   @@index([sourceTravelerId])
   @@index([guarantorId])
+  passportCustodies PassportCustody[]
 }
 
 // An Umrah request's guarantor: the Saudi resident whose residence permit
@@ -2035,6 +2040,12 @@ model ContactRequestDeliverable {
   travelerIds       String[]        @default([])
   // Flights: the airline's ticket number (never the reservation reference).
   ticketNumber      String?
+  // Receipt (OPS-04): first customer download of the published file
+  // (technical delivery) and the customer's own confirmation (TRACKING or
+  // PORTAL). Neither is set by staff.
+  firstDownloadedAt    DateTime?
+  customerConfirmedAt  DateTime?
+  customerConfirmedVia String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -3071,7 +3082,104 @@ model ShiftHandoff {
   outcome        String @default("PENDING")
   resolvedAt     DateTime?
   resolvedBy     String?
+  // Reason given by a recipient who declines (outcome REJECTED).
+  note           String?
+  // Set once when the deadline passed and managers were told.
+  escalatedAt    DateTime?
 
   @@index([organizationId, outcome, dueAt])
   @@index([requestId, createdAt])
+}
+
+// A manager's one-time permission for one more active request with the same
+// passport, service (or variant) and travel date. Consumed by that request.
+model DuplicateRequestException {
+  id              String    @id @default(cuid())
+  organizationId  String
+  key             String
+  reason          String
+  createdById     String
+  createdAt       DateTime  @default(now())
+  expiresAt       DateTime
+  usedAt          DateTime?
+  usedByRequestId String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, key])
+}
+
+// Durable outbox for WhatsApp messages without a ContactRequest (order status
+// and payments, staff alerts). Same states as CustomerMessageDelivery:
+// PENDING, SENDING, ACCEPTED (provider took it — not proof of delivery),
+// UNCERTAIN (send interrupted, never auto-resent), FAILED (dead letter after
+// the retry limit), SKIPPED (not configured / no recipient).
+model OutboundMessage {
+  id                String    @id @default(cuid())
+  organizationId    String?
+  dedupeKey         String    @unique
+  topic             String
+  channel           String    @default("WHATSAPP")
+  recipient         String
+  body              String
+  status            String    @default("PENDING")
+  attempts          Int       @default(0)
+  providerMessageId String?
+  lastError         String?
+  lastAttemptAt     DateTime?
+  nextAttemptAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, status])
+}
+
+// Physical passport custody (OPS-05). See the migration for the rules.
+// status: IN_OFFICE, WITH_EMPLOYEE, AT_PROVIDER (embassy/consulate/office),
+// RETURNED (to the customer, closed), LOST (closed, managers only).
+model PassportCustody {
+  id               String    @id @default(cuid())
+  organizationId   String
+  contactRequestId String
+  travelerId       String
+  token            String    @unique
+  status           String    @default("IN_OFFICE")
+  holderUserId     String?
+  location         String?
+  receivedById     String
+  receivedAt       DateTime  @default(now())
+  lastMovedAt      DateTime  @default(now())
+  alertedAt        DateTime?
+  closedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  contactRequest ContactRequest         @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  traveler       Traveler               @relation(fields: [travelerId], references: [id], onDelete: Cascade)
+  holder         User?                  @relation("PassportCustodyHolder", fields: [holderUserId], references: [id], onDelete: SetNull)
+  events         PassportCustodyEvent[]
+
+  @@index([organizationId, status])
+  @@index([holderUserId])
+  @@index([contactRequestId])
+}
+
+model PassportCustodyEvent {
+  id           String   @id @default(cuid())
+  custodyId    String
+  action       String
+  fromStatus   String?
+  toStatus     String
+  fromHolderId String?
+  toHolderId   String?
+  location     String?
+  note         String?
+  byUserId     String
+  createdAt    DateTime @default(now())
+
+  custody PassportCustody @relation(fields: [custodyId], references: [id], onDelete: Cascade)
+
+  @@index([custodyId, createdAt])
 }

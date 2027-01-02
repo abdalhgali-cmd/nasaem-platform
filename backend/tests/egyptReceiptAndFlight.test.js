@@ -17,6 +17,7 @@ import { sanitizeQualitySignal } from "../src/modules/egypt-clearance/document-q
 // (TEST-EGR) live in the disposable test database.
 
 let employee;
+let employeeUser;
 let accountant;
 let airVisa;
 const created = [];
@@ -34,6 +35,8 @@ async function underReviewRequest({ email = "test-egr@example.test", amount = 12
       requestKind: "SERVICE_APPLICATION",
       pricingMode: "FIXED",
       paymentStatus: "UNDER_REVIEW",
+      // Assigned to the test employee (claim-before-change, OPS-02).
+      assignedUserId: employeeUser.id,
       intakeData: { egyptRoute: { entryMode: "AIR", departureCity: "بورتسودان", arrivalAirport: "القاهرة" } },
       travelers: { create: [{ fullName: "TEST-EGR مسافر", sortOrder: 0, isPrimary: true }] },
       invoice: { create: { amount, currency, status: "APPROVED", exchangeRateToSdg: rate, amountSdg, rateFixedAt: new Date() } },
@@ -45,7 +48,8 @@ async function underReviewRequest({ email = "test-egr@example.test", amount = 12
 
 before(async () => {
   process.env.PROVIDER_EMAIL_TRANSPORT = "capture";
-  employee = staffClient(await createStaffUser({ role: "EMPLOYEE" }));
+  employeeUser = await createStaffUser({ role: "EMPLOYEE" });
+  employee = staffClient(employeeUser);
   accountant = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
   airVisa = await prisma.visaType.findUnique({ where: { code: "VISA-EGYPT-CLEARANCE-AIR" } });
 });

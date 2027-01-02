@@ -65,7 +65,7 @@ async function checklist(service) {
 
 // Two pilgrims, each with a passport, plus the guarantor's residence permit.
 async function submit(service, { phone, guarantorPhone = GUARANTOR, extra, acceptedTotal = PRICE * 2, submissionKey, preferredTravelDate } = {}) {
-  const travelers = [{ fullName: "المعتمر الأول", passportNo: "P1000001", isPrimary: true }, { fullName: "المعتمر الثاني", passportNo: "P1000002" }];
+  const travelers = [{ fullName: "المعتمر الأول", passportNo: `T${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-8).toUpperCase()}`, isPrimary: true }, { fullName: "المعتمر الثاني", passportNo: `T${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-8).toUpperCase()}` }];
   const labels = [];
   const ids = [];
   const owners = [];

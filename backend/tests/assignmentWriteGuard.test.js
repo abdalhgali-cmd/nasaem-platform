@@ -60,10 +60,16 @@ test("another employee cannot change an Egypt request assigned to a colleague; t
   assert.equal((await staffClient(other).get(`/api/contact-requests/${row.id}/egypt`)).status, 200);
 });
 
-test("an unassigned Egypt request stays workable by any employee (no claim required outside Umrah)", async () => {
+// Owner decision 2027-01-02 (OPS-02) replaced "no claim outside Umrah":
+// every service needs the claim first, then the change goes through.
+test("an unassigned Egypt request is claimed before an employee changes it", async () => {
   const row = await egyptRequest(null);
-  const res = await staffClient(other).patch(`/api/contact-requests/${row.id}/egypt/travel-date`).send({ entryDate: addDays(20), reason: "TEST-AWG سفر" });
-  assert.equal(res.status, 200);
+  const change = () => staffClient(other).patch(`/api/contact-requests/${row.id}/egypt/travel-date`).send({ entryDate: addDays(20), reason: "TEST-AWG سفر" });
+  const refused = await change();
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, "CLAIM_REQUIRED");
+  assert.equal((await staffClient(other).post(`/api/contact-requests/${row.id}/claim`).send({})).status, 200);
+  assert.equal((await change()).status, 200);
 });
 
 test("shift handoff: a closed department's outsider cannot receive the case", async () => {

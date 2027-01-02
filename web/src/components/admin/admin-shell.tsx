@@ -94,6 +94,10 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     { href: "/admin/whatsapp", label: "واتساب — نسيم", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/assignments", label: "الإسناد", icon: UserRoundCog, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/documents", label: "المستندات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
+    { href: "/admin/passport-custody", label: "عهدة الجوازات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    // An employee's own custody and remittances: daily work, not the finance group
+    // (EMPLOYEE must not see «المال والتقارير»; review stays with finance).
+    { href: "/admin/my-custody", label: "عهدتي المالية", icon: Landmark, roles: ["EMPLOYEE"] },
   ] },
   { id: "records", label: "العملاء والسجلات", items: [
     toolItem("customers", Contact),

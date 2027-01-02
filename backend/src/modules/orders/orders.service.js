@@ -8,7 +8,7 @@ import { safeUserSelect, safeCustomerSelect } from "../../utils/safeSelects.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { withMaskedCustomer } from "../../utils/passportMask.js";
 import { createNotification } from "../../utils/notifications.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import { queueOutbound } from "../customer-messages/outbox.js";
 import { applyCouponToOrder, COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 
 const ORDER_INCLUDE = { customer: { select: safeCustomerSelect }, assignedUser: { select: safeUserSelect }, items: { include: { service: true } }, history: true };
@@ -274,7 +274,12 @@ async function notifyOrderStatusChange(order, oldStatus, newStatus) {
   const uniqueRecipientIds = new Set(admins.map((admin) => admin.id));
   if (order.assignedUser?.id) uniqueRecipientIds.add(order.assignedUser.id);
   await Promise.all([...uniqueRecipientIds].filter((id) => id !== order.assignedUser?.id).map((userId) => createNotification({ title, message, type: "ORDER_STATUS", userId, orderId: order.id })));
-  if (order.customer?.phone) sendWhatsAppMessage(order.customer.phone, customerStatusMessage(order, newStatus));
+  // Recorded in the outbox (retries, dead letter, manager resend) — S-05.
+  if (order.customer?.phone) await queueOutbound({
+    organizationId: order.organizationId,
+    dedupeKey: `ORDER_STATUS:${order.id}:${oldStatus}>${newStatus}:${new Date(order.updatedAt || Date.now()).getTime()}`,
+    topic: "ORDER_STATUS", recipient: order.customer.phone, body: customerStatusMessage(order, newStatus),
+  });
 }
 
 // Required document types per Service.category (the free-text category

@@ -16,8 +16,7 @@ import {
   submitRequest,
   testPhone,
   trackingClient,
-  uploadReceipt,
-} from "./helpers/workflow.js";
+  uploadReceipt, claimFor } from "./helpers/workflow.js";
 
 // Reproduces the independent review's findings against the real API and a
 // real PostgreSQL database (no mocks): closed-request boundaries, execution
@@ -41,6 +40,7 @@ before(async () => {
 async function newRequest(options = {}) {
   const phone = testPhone();
   const id = await submitRequest({ phone, ...fixture, ...options });
+  await claimFor(employee, id);
   return { id, phone, tracking: trackingClient(phone) };
 }
 
