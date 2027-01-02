@@ -12,7 +12,7 @@ import { travelPlanApplies, travelPlanView } from "./umrah-travel-plan.js";
 // only render it: no stage is inferred on the device.
 export const NO_ACTION_MESSAGE = "لا يوجد إجراء مطلوب منك حالياً. سنُحدّث حالة طلبك عند اكتمال الخطوة التالية.";
 
-const PACKAGE_LABELS = { VISA_ONLY: "تأشيرة عمرة فقط", AIR: "عمرة بالخدمات بالطيران", SEA: "عمرة بالخدمات بالبحر" };
+const PACKAGE_LABELS = { VISA_ONLY: "تأشيرة فقط", AIR: "عمرة مع خدمات بالطيران", SEA: "عمرة مع خدمات بالبحر" };
 const DOCUMENT_CODES = new Set(["DOCUMENTS_MISSING", "DOCUMENTS_REJECTED", "TRAVELERS_MISSING", "TRAVELER_INFO_MISSING", "ANSWERS_MISSING"]);
 
 // The one thing the customer can do now, or null. Keys are stable; each
@@ -108,7 +108,7 @@ export function umrahJourney(request, progress) {
     title: "رحلتي إلى الحرمين",
     reference: request.id,
     packageKind: request.visaType ? "VISA_ONLY" : umrahObligations(request).kind,
-    packageLabel: request.serviceRef?.name || request.visaType?.name || PACKAGE_LABELS[umrahObligations(request).kind] || "العمرة",
+    packageLabel: PACKAGE_LABELS[request.visaType ? "VISA_ONLY" : umrahObligations(request).kind] || request.serviceRef?.name || request.visaType?.name || "العمرة",
     pilgrimCount: travelers.length || request.travelerCount || 1,
     status: progress.label,
     updatedAt: request.updatedAt || null,

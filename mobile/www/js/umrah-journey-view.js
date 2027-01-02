@@ -129,9 +129,9 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
 
       ${journey.ticketBooking?.available || journey.ticketBooking?.inquiryId ? `
         <div class="detail-block" id="umrahTicketBooking">
-          <h4>حجز التذاكر بعد صدور التأشيرات</h4>
+          <h4>محتاج تذكرة؟</h4>
           <p>خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز. تأشيراتك متاحة للتنزيل في كل الأحوال.</p>
-          ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : (journey.ticketBooking.modes || [journey.ticketBooking.mode]).map((mode) => `<button type="button" class="secondary umrah-tickets-btn" data-ticket-mode="${esc(mode)}">طلب حجز تذاكر ${mode === "SEA" ? "البحر" : "الطيران"} من الوكالة</button>`).join("")}
+          ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : `<button type="button" class="primary umrah-tickets-btn" id="umrahBookTicket">حجز تذكرة الآن</button>`}
         </div>` : ""}
 
       ${detailsHtml ? `<details class="journey-details"><summary>تفاصيل كل المراحل</summary>${detailsHtml}</details>` : ""}

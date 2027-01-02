@@ -1,6 +1,6 @@
 import { esc, toast, skeletonList, confirmDialog } from "../ui.js";
 import { startingPrice, sdgText, sdgUnavailable, SDG_UNAVAILABLE_NOTICE, shortDescription, durationOf } from "../service-view.js";
-import { umrahTripFacts, isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahPackageSummary, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
+import { umrahTripFacts, isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahPackageDetails, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
 import { icon } from "../icons.js";
 import { railHtml, stepHeadHtml } from "../step-rail.js";
 import { enterStep } from "../flow-view.js";
@@ -36,7 +36,7 @@ export async function renderUmrahScreen({ bodyEl, params }) {
       <div class="nx-flow">
         ${railHtml(CHOOSER_STEPS, "package", new Set(), esc)}
         <div class="nx-flow-main">
-          ${stepHeadHtml(CHOOSER_STEPS, "package", esc, { title: "تأشيرة فقط أم برنامج عمرة؟", hint: "برنامج العمرة يشمل خدمات أكثر من التأشيرة. كل خيار يوضح ما يشمله وما لا يشمله." })}
+          ${stepHeadHtml(CHOOSER_STEPS, "package", esc, { title: "اختر نوع العمرة", hint: "افتح السهم لمعرفة ما تشمله كل خدمة، ثم اختر ما يناسبك." })}
           <div id="packagesList" class="package-list nx-step-body" role="radiogroup" aria-labelledby="stepTitle">${skeletonList(3)}</div>
         </div>
       </div>
@@ -143,37 +143,36 @@ export async function renderUmrahScreen({ bodyEl, params }) {
   });
 
   // An explicit choice from the home screen is honoured or reported, never
-  // swapped for another package; only without one is a sole package picked.
+  // swapped for another package; otherwise keep the chooser visible.
   if (packageId) {
     const requested = bookable.find((pkg) => pkg.id === packageId);
     if (requested) choose(requested);
     else packagesList.insertAdjacentHTML("beforebegin", `<p class="info-note" id="umrahPreselectGone">${icon("info", { size: 15 })} الباقة التي اخترتها لم تعد متاحة بسعر ثابت. اختر من الباقات التالية.</p>`);
-  } else if (bookable.length === 1) {
-    choose(bookable[0]);
   }
 }
 
 function packageCard(pkg) {
-  const details = umrahPackageSummary(pkg);
+  const details = umrahPackageDetails(pkg);
+  const title = details.kindLabel || pkg.name;
   const fixed = umrahPriceText(pkg);
   const price = startingPrice(pkg);
   const sdg = fixed && price ? sdgText(price) || (sdgUnavailable(price) ? SDG_UNAVAILABLE_NOTICE : "") : "";
   const trip = umrahTripFacts(pkg);
   return `
-    <button type="button" class="package-card${fixed ? "" : " package-unavailable"}" role="radio" aria-checked="false" data-id="${esc(pkg.id)}" aria-label="${esc(`${pkg.name}${fixed ? `، ${fixed}` : `، ${UMRAH_PRICE_MISSING}`}`)}" ${fixed ? "" : 'disabled aria-disabled="true"'}>
+    <article class="nx-umrah-option"><button type="button" class="package-card${fixed ? "" : " package-unavailable"}" role="radio" aria-checked="false" data-id="${esc(pkg.id)}" aria-label="${esc(`${title}${fixed ? `، ${fixed}` : `، ${UMRAH_PRICE_MISSING}`}`)}" ${fixed ? "" : 'disabled aria-disabled="true"'}>
       <span class="package-radio" aria-hidden="true"></span>
       <div class="package-body">
-        <span class="package-title-row"><b>${esc(pkg.name)}</b>${details.kindLabel ? `<span class="package-kind">${esc(details.kindLabel)}</span>` : ""}</span>
+        <span class="package-title-row"><b>${esc(title)}</b></span>
         ${shortDescription(pkg) ? `<span class="package-description">${esc(shortDescription(pkg, 82))}</span>` : ""}
         ${durationOf(pkg) ? `<span class="package-duration">${icon("clock", { size: 13 })} ${esc(durationOf(pkg))}</span>` : ""}
         ${trip.facts.map((fact) => `<span class="package-duration">${icon("calendar", { size: 13 })} ${esc(fact)}</span>`).join("")}
-        ${details.included.length ? `<span class="package-included"><i>${icon("check", { size: 13 })}</i><span><b>يشمل</b> ${esc(details.included.join("، "))}${details.moreIncluded ? `، و${details.moreIncluded} إضافية` : ""}</span></span>` : ""}
-        ${details.excluded.length ? `<span class="package-excluded"><i>${icon("close", { size: 13 })}</i><span><b>لا يشمل</b> ${esc(details.excluded.join("، "))}${details.moreExcluded ? `، و${details.moreExcluded} إضافية` : ""}</span></span>` : ""}
+
       </div>
       ${fixed
         ? `<strong class="package-price"><bdi>${esc(fixed)}</bdi>${sdg ? `<small><bdi>${esc(sdg)}</bdi></small>` : ""}</strong>`
         : `<span class="pending-price">${esc(UMRAH_PRICE_MISSING)}</span>`}
-    </button>`;
+    </button>
+    <details class="nx-package-details"><summary>الخدمات المشمولة <span class="nx-expand-arrow" aria-hidden="true">⌄</span></summary><div class="nx-package-content">${details.included.length ? `<ul>${details.included.map((entry) => `<li>${icon("check", { size: 15 })} ${esc(entry)}</li>`).join("")}</ul>` : `<p>تُعرض الخدمات عند اعتماد تفاصيل الباقة.</p>`}${details.excluded.length ? `<p>لا يشمل: ${esc(details.excluded.join("، "))}</p>` : ""}${details.kind === "VISA_ONLY" ? `<p>يمكنك حجز تذكرة من الوكالة اختياريًا بعد صدور التأشيرة.</p>` : ""}</div></details></article>`;
 }
 
 // `baseItem` (the Umrah service) supplies the checklist when the chosen package
@@ -186,7 +185,7 @@ function mountIntake(bodyEl, item, baseItem = null, { onEditPackage = null, onCo
   bodyEl.querySelector("#umrahIntakeMount").replaceChildren(mount);
   const fixed = umrahPriceText(item);
   const selection = {
-    summary: `الباقة المختارة: ${item.name} — ${fixed}`,
+    summary: `الباقة المختارة: ${umrahPackageDetails(item).kindLabel || item.name} — ${fixed}`,
     details: { type: "UMRAH_PACKAGE", packageId: item.id, name: item.name, basePrice: startingPrice(item)?.amount ?? null, currency: startingPrice(item)?.currency ?? null },
   };
   renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item, selection, fallbackRequirementsItem: baseItem, showSelection: false, requireChecklist: true, onEditPackage,

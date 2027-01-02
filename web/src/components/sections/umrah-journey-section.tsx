@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Check, Download, Landmark, Package, Stamp } from "lucide-react";
 import { API_URL } from "@/lib/api-url";
-import { customerApi, customerAuthHeaders } from "@/lib/customer-api";
+import { customerAuthHeaders } from "@/lib/customer-api";
 
 // «رحلتي إلى الحرمين» on the website. Renders the server's journey object
 // (progress.umrah, backend umrah-journey.js) as is — the same one the app
@@ -244,11 +245,7 @@ function FileLinks({ requestId, files, channel }: { requestId: string; files: Jo
   );
 }
 
-export function UmrahJourneySection({ requestId, journey, onActionComplete, channel = "tracking" }: { requestId: string; journey: UmrahJourney; onActionComplete?: () => void; channel?: JourneyChannel }) {
-  const [bookingPending, setBookingPending] = React.useState(false);
-  const [bookingMessage, setBookingMessage] = React.useState("");
-  const [inquiryId, setInquiryId] = React.useState<string | null>(null);
-  const bookingInFlight = React.useRef(false);
+export function UmrahJourneySection({ requestId, journey, channel = "tracking" }: { requestId: string; journey: UmrahJourney; onActionComplete?: () => void; channel?: JourneyChannel }) {
   const section = journey.primaryAction ? umrahActionSection(journey.primaryAction.key, requestId) : null;
   // Never a button whose action cannot be performed: shown only once the
   // section that performs it is on the page with content.
@@ -271,31 +268,6 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
     target.focus({ preventScroll: true });
   }
 
-  async function requestTickets(mode: "AIR" | "SEA") {
-    if (bookingInFlight.current) return;
-    bookingInFlight.current = true;
-    setBookingPending(true);
-    setBookingMessage("");
-    try {
-      if (channel === "account") {
-        const data = await customerApi<{ inquiryId: string }>(`/customer/requests/${encodeURIComponent(requestId)}/umrah/tickets`, { method: "POST", body: { mode } });
-        setInquiryId(data.inquiryId);
-      } else {
-        const response = await fetch(`${API_URL}/tracking/requests/${requestId}/umrah/tickets`, {
-          method: "POST", credentials: "include", headers: { "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/json" }, body: JSON.stringify({ mode }), signal: AbortSignal.timeout(20_000),
-        });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(payload?.message || "تعذّر إرسال طلب الحجز؛ حاول مجددًا.");
-        setInquiryId(payload.data.inquiryId);
-      }
-      onActionComplete?.();
-    } catch (error) {
-      setBookingMessage(error instanceof Error ? error.message : "تعذّر الاتصال؛ يمكنك إعادة المحاولة دون تكرار الطلب.");
-    } finally {
-      bookingInFlight.current = false;
-      setBookingPending(false);
-    }
-  }
 
   return (
     <section className="mt-3 grid gap-4 rounded-2xl border border-border bg-background p-4" aria-labelledby={`umrah-title-${requestId}`} data-testid="umrah-journey">
@@ -427,20 +399,15 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
         {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
       </dl>
 
-      {journey.ticketBooking?.available || journey.ticketBooking?.inquiryId || inquiryId ? (
+      {journey.ticketBooking?.available || journey.ticketBooking?.inquiryId ? (
         <div className="mt-4 rounded-lg border border-border p-3" data-testid="umrah-ticket-booking">
-          <h4 className="font-bold">حجز التذاكر بعد صدور التأشيرات</h4>
-          <p className="my-2 text-sm text-muted-foreground">خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز. تأشيراتك متاحة للتنزيل في كل الأحوال.</p>
-          {journey.ticketBooking?.inquiryId || inquiryId ? (
-            <p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>{journey.ticketBooking?.inquiryId || inquiryId}</bdi></p>
+          <h4 className="font-bold">محتاج تذكرة؟</h4>
+          <p className="my-2 text-sm text-muted-foreground">خيار اختياري بعد صدور التأشيرات. يؤكد موظف الوكالة السعر والتوفر قبل الحجز.</p>
+          {journey.ticketBooking?.inquiryId ? (
+            <p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>{journey.ticketBooking.inquiryId}</bdi></p>
           ) : (
-            <div className="flex flex-wrap gap-2">
-              {(journey.ticketBooking?.modes ?? [journey.ticketBooking?.mode ?? "AIR"]).map((mode) => (
-                <button key={mode} type="button" disabled={bookingPending} onClick={() => void requestTickets(mode)} className="min-h-11 rounded-lg border border-border px-3 font-semibold text-primary disabled:opacity-50">{bookingPending ? "جارٍ إرسال الطلب…" : `طلب حجز تذاكر ${mode === "SEA" ? "البحر" : "الطيران"} من الوكالة`}</button>
-              ))}
-            </div>
+            <Link href={`/tickets?modes=${encodeURIComponent((journey.ticketBooking?.modes ?? [journey.ticketBooking?.mode ?? "AIR"]).join(","))}`} className="inline-flex min-h-12 items-center rounded-xl bg-button px-5 font-bold text-button-foreground">حجز تذكرة الآن</Link>
           )}
-          {bookingMessage ? <p role="alert" className="mt-2 text-sm text-destructive">{bookingMessage}</p> : null}
         </div>
       ) : null}
     </section>

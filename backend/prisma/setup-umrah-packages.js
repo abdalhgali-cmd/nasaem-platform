@@ -16,25 +16,25 @@ import { umrahPackageKind } from "../src/modules/umrah/umrah-packages.js";
 // Other Umrah packages and existing requests are never touched.
 const VISA_ONLY_CODE = "SVC-UMRAH-VISA";
 const VISA_NOT_INCLUDED = ["EXCLUDED: تذاكر السفر", "EXCLUDED: السكن", "EXCLUDED: النقل داخل السعودية"];
-const SERVICES_INCLUDED = ["INCLUDED: السكن", "INCLUDED: التنقلات داخل المملكة"];
+const SERVICES_INCLUDED = ["INCLUDED: السكن", "INCLUDED: الترحيل", "INCLUDED: زيارة المشاعر المقدسة في مكة والمدينة"];
 const SERVICES_NOT_INCLUDED = ["EXCLUDED: الإعاشة (الوجبات)"];
 const LEGACY_SERVICES_NOT_INCLUDED = ["EXCLUDED: السكن", "EXCLUDED: النقل داخل السعودية"];
 
 export const UMRAH_PACKAGE_TYPES = [
   {
     code: VISA_ONLY_CODE,
-    name: "تأشيرة عمرة فقط",
+    name: "تأشيرة فقط",
     features: ["KIND: VISA_ONLY", "INCLUDED: إصدار تأشيرة العمرة", ...VISA_NOT_INCLUDED],
   },
   {
     code: "SVC-UMRAH-AIR",
-    name: "عمرة مع خدمات الطيران",
+    name: "عمرة مع خدمات بالطيران",
     features: ["KIND: AIR", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر الطيران ذهاباً وعودة", ...SERVICES_INCLUDED, ...SERVICES_NOT_INCLUDED],
   },
   {
     code: "SVC-UMRAH-SEA",
-    name: "عمرة مع خدمات البحر",
-    features: ["KIND: SEA", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر العبّارة", ...SERVICES_INCLUDED, ...SERVICES_NOT_INCLUDED],
+    name: "عمرة مع خدمات بالبحر",
+    features: ["KIND: SEA", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر العبّارة ذهاباً وعودة", ...SERVICES_INCLUDED, ...SERVICES_NOT_INCLUDED],
   },
 ];
 
@@ -48,7 +48,9 @@ export function migrateLegacyUmrahInclusions(code, features) {
   const kind = code === "SVC-UMRAH-AIR" ? "AIR" : "SEA";
   const ticket = kind === "AIR" ? "INCLUDED: تذاكر الطيران" : "INCLUDED: تذاكر العبّارة";
   const oldDefaults = ["KIND: " + kind, "INCLUDED: إصدار تأشيرة العمرة", ticket, ...LEGACY_SERVICES_NOT_INCLUDED];
-  if (features.length !== oldDefaults.length || !oldDefaults.every((entry, index) => entry === features[index])) return null;
+  const previousDefaults = ["KIND: " + kind, "INCLUDED: إصدار تأشيرة العمرة", kind === "AIR" ? "INCLUDED: تذاكر الطيران ذهاباً وعودة" : ticket, "INCLUDED: السكن", "INCLUDED: التنقلات داخل المملكة", ...SERVICES_NOT_INCLUDED];
+  const exact = (defaults) => features.length === defaults.length && defaults.every((entry, index) => entry === features[index]);
+  if (!exact(oldDefaults) && !exact(previousDefaults)) return null;
   return UMRAH_PACKAGE_TYPES.find((item) => item.code === code).features;
 }
 
