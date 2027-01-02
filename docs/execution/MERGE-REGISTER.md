@@ -133,7 +133,7 @@ Generated 2027-01-02 against integration candidate `integration/nasaem-unified-r
 | #256 | `ux/umrah-package-first-20270102` | MERGED + CLOSED | in `main` via #257 (`e12deed`), closed with a comment 2027-01-02 |
 | #249 | `integration/nasaem-unified-release-20270102` | MERGED | merge `88bf2c7` |
 | #257 | `integration/nasaem-release-2-20270102` | MERGED | merge `e12deed`; also carries `feat/mandatory-claim-20270102` (no PR of its own) |
-| #258 | `feat/finance-external-pagination-20270102` | OPEN | SEC-08; CI pending |
+| #258 | `feat/finance-external-pagination-20270102` | MERGED | merge `33720c0`; CI green on `7a7ad30c` |
 
 ## Notes on specific PRs
 
@@ -151,3 +151,4 @@ Generated 2027-01-02 against integration candidate `integration/nasaem-unified-r
 |---|---|---|---|---|
 | 2027-01-02 10:11 | #249 candidate 1 | `43039c13` — Backend, Frontend+build, Playwright E2E, backup drill, Fares, APK build, staging gate all success | `88bf2c7` | previous `main` `af5467c` kept as `recovery/main-20270102-af5467c`; production pinned to `33ac552`, not deployed |
 | 2027-01-02 11:06 | #257 candidate 2 | `5015f7b4` — same gates, all success (on `2fc95507` Playwright had 348/349; fixed by `5015f7b`, admin-shell nav) | `e12deed` | production still pinned to `33ac552`; no production deployment since 2026-12-12 (Railway list) |
+| 2027-01-02 11:26 | #258 SEC-08 | `7a7ad30c` — Backend, Frontend+build, Playwright E2E, backup drill, Fares, staging gate all success | `33720c0` | 3 files; read-only paging, no schema change |

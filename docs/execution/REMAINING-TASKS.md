@@ -14,7 +14,7 @@ States: NOT_STARTED, IN_PROGRESS, IMPLEMENTED, TESTED, REVIEWED, MERGED, QA_DEPL
 | FIN-01 | P1 | Custody holder (incl. EMPLOYEE) records own remittance; never approves | MERGED, QA_DEPLOYED | finance.routes, external-intake | extend externalIntake test | #250; `externalIntake.test.js` |
 | SVC-01 | P2 | Hotels, tourism, honeymoon, transfers, drivers as real request workflows | NOT_STARTED | services catalog, intake form schema | end-to-end test per service | — |
 | UX-01 | P2 | Fix #247's 10 Playwright failures; motion/design system across services; Umrah package above the fold | IN_PROGRESS (Umrah first screen MERGED via #256; #247 and motion NOT_STARTED) | web, mobile | Playwright green; before/after screenshots | — |
-| SEC-08 | P2 | Server-side pagination for finance queues with global totals | IMPLEMENTED (#258) | external-intake, finance-center | totals independent of page | response paged; DB query still reads all org rows — move filter to SQL next |
+| SEC-08 | P2 | Server-side pagination for finance queues with global totals | MERGED (#258, `33720c0`) | external-intake, finance-center | totals independent of page | response paged; DB query still reads all org rows — move filter to SQL next |
 | REL-07 | P2 | Port #213's two commits or record why not | NOT_STARTED | whatsapp-bot learning | — | — |
 | REL-08 | P3 | File-level review of Aug–Oct PRs (#53–#136) before closing | NOT_STARTED | — | register entry per PR | — |
 | EXT-01 | — | Real Android device test | BLOCKED | — | owner's phone | owner |
