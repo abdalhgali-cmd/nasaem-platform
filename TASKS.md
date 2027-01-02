@@ -1,5 +1,15 @@
 # Nasaem Platform — Release Tasks
 
+## Repository consolidation — 2027-01-02 (#260, `integration/nasaem-consolidation-20270102`)
+
+- VERIFIED: 420 branches, 237 pull request heads and 8 tags compared with `main` (`docs/consolidation/REGISTER.md`). Recovery: `recovery/main-20270102-7bef17c0`. No branch deleted, no force-push.
+- RECOVERED: #247 in full (its failing browser tests fixed), per-pilgrim travel (#224), staff password reset (#16).
+- NEW: receipt reference and amount read on the server, duplicate receipt or reference refused at confirmation, `/admin/transfers`; passport and residence permit recognition (flag `DOCUMENT_TYPE_CHECK`); one inbox (`/admin/workboard`) with the next step; an employee's file (`/admin/users/:id`).
+- A receipt's reading never confirms a payment; finance types the amount from the bank statement.
+- CI, merge, QA and APK evidence: `docs/consolidation/FINAL_REPORT.md` (written after the merge).
+- NOT TESTED: reading accuracy on real passports, permits and receipts (synthetic specimens only); a physical Android phone; any live airline connection.
+- NEXT: owner prices (B-01 to B-03); before production: verified backup and restore, backend before website.
+
 ## Eight services program — started 2026-12-22
 
 - Plan, evidence, decisions and blockers: `docs/implementation/` (start with `MASTER_PROGRESS.md`). Stacked draft PRs on top of #231; no merge, deployment or live data.

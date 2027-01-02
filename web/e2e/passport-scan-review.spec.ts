@@ -64,9 +64,10 @@ test("passport scan fills the traveler, needs review, and flags duplicates and s
     await confirm.check();
     await expect(next).toBeEnabled();
 
-    // A blurry photo is never guessed at: the customer types the data.
+    // A blurry photo is never guessed at: another photo is asked for (owner
+    // order 2027-01-02), and the customer may still type the data.
     await page.getByTestId("passport-scan-1").locator('input[type="file"]').setInputFiles(BLURRY);
-    await expect(page.getByText("تعذّرت قراءة بيانات الجواز تلقائيًا. يمكنك إدخالها يدويًا.")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/لم نجد في الصورة صفحة بيانات جواز السفر بشكل مقروء/)).toBeVisible({ timeout: 60_000 });
     await expect(page.getByPlaceholder("اسم المسافر 2")).toHaveValue("");
     await expect(page.getByTestId("passport-review-confirm-1")).toHaveCount(0);
 

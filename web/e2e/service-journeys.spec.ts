@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { chooseEgypt, chooseUmrahPackage, expectStep, fillIntake, openAppHome, openUmrah } from "./app-steps";
 import { fillFamilyVisit, fillPassengers, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
@@ -13,9 +15,9 @@ import { fillFamilyVisit, fillPassengers, loginAsSeededAdmin, openKeptAppService
 
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
-const png = (name: string) => ({ name, mimeType: "image/png", buffer: PNG });
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
+const png = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.concat([PNG, Buffer.from(`${Math.random()}`)]) });
 
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 const AWAITING = "تم قبول الدفع، بانتظار بدء التنفيذ";
@@ -356,7 +358,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       await expect(app.locator("#uploadReceiptBtn")).toBeVisible({ timeout: 15_000 });
       await app.locator("#uploadReceiptBtn").click();
       await app.locator('[name="settlementAccountId"]').first().check();
-      await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF });
+      await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() });
       await app.locator("#receiptSubmitBtn").click();
       await expect(app.locator(".pay-state")).toContainText("بانتظار مراجعة الدفع", { timeout: 15_000 });
 
@@ -384,7 +386,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
         await expect(app.locator(".pay-state-bad")).toContainText("المبلغ غير مطابق");
         await app.locator("#uploadReceiptBtn").click();
         await app.locator('[name="settlementAccountId"]').first().check();
-        await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF });
+        await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF() });
         await app.locator("#receiptSubmitBtn").click();
         await expect(app.locator(".pay-state")).toContainText("بانتظار مراجعة الدفع", { timeout: 15_000 });
         await openStaffRequest(id, travelers[0]);
@@ -412,7 +414,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       await openStaffRequest(id, travelers[0]);
       const travelerIds = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.travelers.map((t: { id: string }) => t.id);
       await office.fill("#cr-deliverable-label", `الملف النهائي — ${travelers[0]}`);
-      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-1.pdf", mimeType: "application/pdf", buffer: PDF });
+      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-1.pdf", mimeType: "application/pdf", buffer: PDF() });
       await office.locator(`[data-cr-form="deliverable"] input[name="travelerIds"][value="${travelerIds[0]}"]`).check();
       await expect(office.locator('[data-cr-form="deliverable"] input[name="publish"]')).toBeChecked();
       await staffAct(detail.locator('[data-cr-form="deliverable"] button[type="submit"]'), "تم رفع الملف ونشره");
@@ -424,7 +426,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       // the second traveler's file: prepared as a draft (invisible), then published
       await openStaffRequest(id, travelers[0]);
       await office.fill("#cr-deliverable-label", `الملف النهائي — ${travelers[1]}`);
-      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-2.pdf", mimeType: "application/pdf", buffer: PDF });
+      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-2.pdf", mimeType: "application/pdf", buffer: PDF() });
       await office.locator(`[data-cr-form="deliverable"] input[name="travelerIds"][value="${travelerIds[1]}"]`).check();
       await office.locator('[data-cr-form="deliverable"] input[name="publish"]').uncheck();
       await staffAct(detail.locator('[data-cr-form="deliverable"] button[type="submit"]'), "مسودة");
@@ -485,19 +487,18 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       await expect(app.locator(finalFiles)).toHaveCount(2);
       await expect(app.locator("#requestProgress .progress-node-current")).toHaveCount(0);
       if (journey.name === "Umrah") {
-        await expect(app.locator('.umrah-tickets-btn[data-ticket-mode="AIR"]')).toBeVisible();
-        await app.locator('.umrah-tickets-btn[data-ticket-mode="AIR"]').click();
-        await expect(app.locator("#umrahTicketBooking")).toContainText("أُرسل طلب الحجز إلى الوكالة", { timeout: 15_000 });
-        await expect(app.locator('.umrah-tickets-btn[data-ticket-mode="AIR"]')).toHaveCount(0);
+        // The optional ticket is an independent booking: the button opens the
+        // chooser of the modes on offer and sends nothing by itself.
+        await app.locator("#umrahBookTicket").click();
+        await expect(app.locator('[data-ticket-mode="AIR"]')).toBeVisible({ timeout: 15_000 });
         const parent = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
         expect(parent.outcome).toBe("COMPLETED");
-        expect(parent.linkedRequests.filter((r: { linkKind: string }) => r.linkKind === "UMRAH_TICKET")).toHaveLength(1);
+        expect(parent.linkedRequests.filter((r: { linkKind: string }) => r.linkKind === "UMRAH_TICKET")).toHaveLength(0);
+        await openCustomerRequest(id);
       }
       // closed: read-only for the customer and for staff
       await expect(app.locator("#approveBtn, #uploadReceiptBtn, #egyptTravelBtn, [data-upload-item]")).toHaveCount(0);
-      // After optional booking the search correctly includes the original
-      // visa case and its one linked ticket inquiry. Open the parent by id.
-      await openStaffRequest(id, travelers[0], journey.name === "Umrah" ? 2 : 1);
+      await openStaffRequest(id, travelers[0], 1);
       await expect(detail.locator('[data-cr-form="deliverable"], [data-cr-form="close"], [data-doc-accept]')).toHaveCount(0);
     });
   }

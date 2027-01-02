@@ -1,4 +1,5 @@
 import { PRICE_UNAVAILABLE_MESSAGE } from "../contact-request-pricing/fixed-price.js";
+import { sendRefusal } from "../contact-request-workflow/workflow-lock.js";
 import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import {
   addDraftDocumentSchema,
@@ -65,6 +66,7 @@ const DRAFT_ERROR_RESPONSES = {
 };
 
 function respondToDraftError(res, result) {
+  if (result.refusal) return sendRefusal(res, result.refusal);
   if (result.error === "PRICE_CHANGED" || result.error === "PRICING_MODE_CHANGED") {
     return res.status(409).json({
       success: false,

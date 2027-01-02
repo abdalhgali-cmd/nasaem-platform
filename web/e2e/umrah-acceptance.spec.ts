@@ -13,7 +13,7 @@ import { assertNoHorizontalOverflow, loginAsSeededAdmin, readTrackingLoginCode }
 const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const headers = { Origin: WEB };
 
 async function signInToTrack(page: Page, phone: string) {
@@ -71,7 +71,7 @@ test.describe.serial("Umrah acceptance: partial issuance, manager view, secure d
     const access = { ...headers, "x-payment-access": body.paymentAccess.token };
     const summary = (await (await admin.request.get(`${BACKEND}/api/contact-requests/${requestId}/payment-access`, { headers: access })).json()).data;
     expect(summary.total ?? summary.amount ?? "1590").toBeTruthy();
-    const receipt = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF } } });
+    const receipt = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() } } });
     expect(receipt.status(), await receipt.text()).toBe(201);
     expect((await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/confirm-payment`, { headers, data: {} })).ok()).toBeTruthy();
     const detail = (await (await admin.request.get(`${BACKEND}/api/contact-requests/${requestId}`)).json()).data;
@@ -106,7 +106,7 @@ test.describe.serial("Umrah acceptance: partial issuance, manager view, secure d
     const workflow = page.getByTestId("case-workflow");
     const form = workflow.getByTestId("workflow-deliverable");
     await form.locator('input[name="label"]').fill(`تأشيرة ${traveler.fullName}`, { timeout: 20_000 });
-    await form.locator('input[name="file"]').setInputFiles({ name: "visa.pdf", mimeType: "application/pdf", buffer: PDF });
+    await form.locator('input[name="file"]').setInputFiles({ name: "visa.pdf", mimeType: "application/pdf", buffer: PDF() });
     await form.locator(`input[name="travelerIds"][value="${traveler.id}"]`).check();
     await form.getByRole("button", { name: "رفع" }).click();
     const confirm = workflow.getByTestId("publish-confirm");

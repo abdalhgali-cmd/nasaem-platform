@@ -4,6 +4,7 @@
 import "./env.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 import { hashDraftToken } from "../src/modules/intake-drafts/intake-drafts.service.js";
 import prisma from "../src/config/database.js";
@@ -38,7 +39,7 @@ const upload = (token, travelerIndex) =>
     .field("label", `جواز ${travelerIndex}`)
     .field("requirementId", requirementId)
     .field("travelerIndex", String(travelerIndex))
-    .attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "passport.png", contentType: "image/png" });
+    .attach("file", PASSPORT_PHOTO, { filename: "passport.png", contentType: "image/png" });
 
 describe("draft uploads under concurrency", () => {
   test("maxFiles=1 is per pilgrim: every pilgrim gets one passport, a second for the same pilgrim is refused", async () => {
@@ -78,7 +79,7 @@ describe("draft uploads under concurrency", () => {
     const late = await request(app)
       .post(`/api/intake-drafts/${token}/documents`)
       .field("label", "late")
-      .attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "late.png", contentType: "image/png" });
+      .attach("file", PASSPORT_PHOTO, { filename: "late.png", contentType: "image/png" });
     assert.equal(late.status, 409, JSON.stringify(late.body));
     const draft = await prisma.intakeDraft.findUnique({ where: { tokenHash: hashDraftToken(token) } });
     assert.equal(await prisma.contactRequestDocument.count({ where: { draftId: draft.id } }), 0);

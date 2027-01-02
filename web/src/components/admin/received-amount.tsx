@@ -25,3 +25,24 @@ export function ReceivedAmountFields({ value, onChange, idPrefix }: { value: Rec
 }
 
 export const receivedProblem = (value: Received) => (Number(value.amount) > 0 ? null : "أدخل المبلغ المستلم كما يظهر في كشف البنك.");
+
+// What the server read from the receipt's picture (backend receipt-reading.js).
+// A help to the reviewer: it never says the money arrived.
+export type ReceiptReading = { status: string; reference?: string | null; amount?: string | null; currency?: string | null; amountCheck?: "MATCH" | "DIFFERENT" | "UNREAD" } | null;
+
+export function ReceiptReadingNote({ reading, reference }: { reading?: ReceiptReading; reference?: string | null }) {
+  if (!reading) return null;
+  const warn = "text-[var(--nh-warning-ink)]";
+  const shown = reading.amount ? <bdi dir="ltr">{Number(reading.amount).toLocaleString("en-US")} {reading.currency ?? ""}</bdi> : null;
+  return (
+    <p className="mt-1 text-xs text-muted-foreground" data-testid="receipt-reading" data-check={reading.amountCheck ?? reading.status}>
+      {reading.status === "PENDING" ? "تُقرأ صورة الإشعار الآن…"
+        : reading.status !== "READ" ? "لم تُقرأ صورة الإشعار آليًا؛ راجعها بنفسك."
+          : <>
+            {reading.amountCheck === "MATCH" ? <>المبلغ في الصورة {shown} يطابق المطلوب.</> : reading.amountCheck === "DIFFERENT" ? <b className={warn}>المبلغ في الصورة {shown} يختلف عن المطلوب.</b> : "لم يظهر المبلغ بوضوح في الصورة."}
+            {reading.reference && reference && reading.reference !== reference ? <b className={warn}> الرقم المرجعي في الصورة <bdi dir="ltr">{reading.reference}</bdi> يختلف عن المكتوب.</b> : null}
+            {" "}القراءة للمساعدة فقط ولا تثبت وصول المبلغ.
+          </>}
+    </p>
+  );
+}

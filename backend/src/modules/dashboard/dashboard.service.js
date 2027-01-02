@@ -62,7 +62,7 @@ function orderNextAction(order) {
 const CONTACT_OPERATIONS_INCLUDE = {
   invoice: { select: { status: true, amount: true, currency: true } },
   offers: { select: { id: true, carrier: true, amount: true, currency: true } },
-  documents: { select: { id: true, label: true, status: true, classification: true, createdAt: true, supersededAt: true, paymentSettlement: true } },
+  documents: { select: { id: true, label: true, status: true, classification: true, createdAt: true, supersededAt: true, paymentSettlement: true, transferReference: true, receiptReading: true } },
   deliverables: { where: { publishedAt: { not: null } }, select: { id: true }, take: 1 },
 };
 
@@ -80,6 +80,8 @@ function transferClaim(receipt) {
   const s = receipt?.paymentSettlement;
   if (!s) return null;
   return {
+    reference: receipt.transferReference ?? null,
+    reading: receipt.receiptReading ?? null,
     kind: s.kind,
     payAmount: s.payAmount,
     payCurrency: s.payCurrency,

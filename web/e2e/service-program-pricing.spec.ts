@@ -6,7 +6,7 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 // not match, and the official invoice. Synthetic data only.
 const BACKEND = "http://localhost:5000";
 const headers = { Origin: "http://localhost:3000" };
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
 let restore: (() => Promise<void>) | null = null;
@@ -56,7 +56,7 @@ test("the customer confirms the new amount before paying; finance settles a shor
 
   const access = { ...headers, "X-Payment-Access": s.token };
   const summary = await s.json(await s.api.get(`${BACKEND}/api/contact-requests/${s.id}/payment-access`, { headers: access }));
-  await s.json(await s.api.post(`${BACKEND}/api/contact-requests/${s.id}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: s.sdg.id, invoiceVersion: String(summary.invoiceVersion), file: { name: "t.pdf", mimeType: "application/pdf", buffer: PDF } } }));
+  await s.json(await s.api.post(`${BACKEND}/api/contact-requests/${s.id}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: s.sdg.id, invoiceVersion: String(summary.invoiceVersion), file: { name: "t.pdf", mimeType: "application/pdf", buffer: PDF() } } }));
 
   await page.goto("/admin/payment-review");
   const row = page.locator("article", { hasText: s.name });

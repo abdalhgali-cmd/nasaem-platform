@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { attachApplicationFiles, backTo, chooseEgypt, chooseUmrahPackage, expectStep, fillIntake, nextUntil, openAppHome, openDirectoryService, openHomeService, openUmrah, pressHomeService, VISA_KEYS, type IntakeOptions } from "./app-steps";
 import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
@@ -7,8 +9,8 @@ import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLo
 // review, price, payment accounts, receipt, rejection, acceptance.
 
 const BACKEND = "http://localhost:5000";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-const file = (name: string) => ({ name, mimeType: "image/png", buffer: PNG });
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
+const file = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.concat([PNG, Buffer.from(`${Math.random()}`)]) }); // a new file each time, see transfer-reference.js
 
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 const localPhone = () => `09${unique().slice(-8)}`;

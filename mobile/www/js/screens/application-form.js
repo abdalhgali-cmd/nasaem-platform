@@ -1,3 +1,4 @@
+import { documentProblem } from "../document-check.js";
 import { api, ApiError, apiUpload } from "../api.js";
 import { confirmDialog, esc, errorState, setLoading, toast } from "../ui.js";
 import { icon } from "../icons.js";
@@ -363,6 +364,14 @@ export async function renderApplicationForm({ bodyEl, item, service = false, ini
       keepFile(slotKey, file);
       showErrors([]);
       draw();
+      documentProblem(slotKey.split("::")[0], file).then((reason) => {
+        // Only while the same photo is still the chosen one, and never mid-send.
+        if (!reason || submitting || files.get(slotKey) !== file) return;
+        files.delete(slotKey);
+        forgetPreview(slotKey);
+        draw();
+        showErrors([reason]);
+      });
       return;
     }
     if (target.type === "radio" || target.type === "checkbox" || target.tagName === "SELECT") { read(target); saveSoon(); draw(); scheduleCheck(); }

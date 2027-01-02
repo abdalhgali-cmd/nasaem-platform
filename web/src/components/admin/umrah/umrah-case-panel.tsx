@@ -13,6 +13,7 @@ import { VisaDetailsControl } from "./visa-details-control";
 import { TravelPlanEditor } from "./travel-plan-editor";
 import { GroupAssign, TravelerNote } from "./group-assign";
 import { CustomerMessagesPanel } from "./customer-messages-panel";
+import { PilgrimTravelControl, tripSummary, type PilgrimTrip } from "./pilgrim-travel-control";
 import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrahRowSignal, type UmrahListRow } from "./umrah-model";
 
 // The Umrah view of a case, inside /admin/cases (tab «العمرة»). Read-only
@@ -24,7 +25,7 @@ import { DOCUMENT_STATUS_AR, GUARANTOR_RESIDENCE, packageKind, stageLabel, umrah
 
 type Doc = { id: string; requirementId?: string | null; label: string; status: string; travelerId: string | null; supersededAt: string | null; classification?: string; reviewNote?: string | null };
 type SnapshotRequirement = { id: string; attachmentType?: string | null; name?: string; type?: string; scope?: string; required?: boolean };
-export type UmrahCase = Omit<UmrahListRow, "travelers"> & { documents: Doc[]; travelers: { id: string; fullName: string | null; passportNo?: string | null; guarantorId?: string | null; visaNumber?: string | null; staffNote?: string | null; visaIssuedAt?: string | null; visaState?: VisaStateValue | null; visaStateReason?: string | null; visaFollowUpAt?: string | null }[]; umrahGroupId?: string | null; guarantors?: CaseGuarantor[]; executionStartedAt?: string | null; allowedActions?: string[]; requirementsSnapshot?: SnapshotRequirement[] | null };
+export type UmrahCase = Omit<UmrahListRow, "travelers"> & { documents: Doc[]; travelers: (PilgrimTrip & { passportNo?: string | null; guarantorId?: string | null; visaNumber?: string | null; staffNote?: string | null; visaIssuedAt?: string | null; visaState?: VisaStateValue | null; visaStateReason?: string | null; visaFollowUpAt?: string | null })[]; umrahGroupId?: string | null; guarantors?: CaseGuarantor[]; executionStartedAt?: string | null; allowedActions?: string[]; requirementsSnapshot?: SnapshotRequirement[] | null };
 export type CaseTabKey = "documents" | "workflow" | "travelers" | "activity" | "overview";
 
 function StatusChip({ status }: { status: string }) {
@@ -143,7 +144,7 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
   const residence = current.filter((d) => isGuarantorResidenceDocument(d, caseRow.requirementsSnapshot));
   const covered = new Set(progress.delivery?.coveredTravelerIds || []);
   // «رحلتي إلى الحرمين» per pilgrim (server: progress.umrah).
-  const umrahJourney = (progress as { umrah?: { pilgrims?: { id: string; visa: string; services?: string }[] } | null }).umrah;
+  const umrahJourney = (progress as { umrah?: { servicesIncluded?: boolean; pilgrims?: { id: string; visa: string; services?: string }[] } | null }).umrah;
   const amount = caseRow.invoice ? formatAmount(caseRow.invoice.amount, caseRow.invoice.currency) : progress.pricing ? formatAmount(progress.pricing.total, progress.pricing.currency) : null;
   const fileUrl = (id: string) => `${API_URL}/contact-requests/${encodeURIComponent(caseRow.id)}/documents/${encodeURIComponent(id)}/file`;
 
@@ -245,6 +246,7 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
                   <VisaDetailsControl requestId={caseRow.id} travelerId={t.id} initial={{ visaNumber: t.visaNumber, visaIssuedAt: t.visaIssuedAt }} />
                 ) : null}
                 {canWork ? <TravelerNote requestId={caseRow.id} travelerId={t.id} name={t.fullName || "المعتمر"} initial={t.staffNote ?? ""} /> : null}
+                {tripSummary(t) ? <p className="mt-1 text-xs" data-testid="pilgrim-trip"><span className="font-bold">السفر:</span> <span dir="ltr">{tripSummary(t)}</span>{t.tripBookingRef ? <> — الحجز <span dir="ltr">{t.tripBookingRef}</span></> : null}</p> : null}
                 {docs.length ? (
                   <ul className="mt-2 space-y-1">{docs.map((d) => <li key={d.id} className="flex flex-wrap items-center gap-2 text-xs"><FileText className="size-3.5 text-muted-foreground" aria-hidden="true" /><a href={fileUrl(d.id)} target="_blank" rel="noopener" className="hover:underline">{d.label}</a><StatusChip status={d.status} /></li>)}</ul>
                 ) : <p className="mt-1 text-xs text-[var(--nh-warning-ink)]">لا مستندات مرفوعة لهذا المعتمر.</p>}
@@ -263,6 +265,12 @@ export function UmrahCasePanel({ caseRow, onOpenTab }: { caseRow: UmrahCase; onO
       {kind.kind !== "VISA_ONLY" ? (
         <Section title="تفاصيل الرحلة" icon={<Plane className="size-4 text-[var(--nh-gold-700)]" aria-hidden="true" />} testId="umrah-travel-plan">
           <TravelPlanEditor requestId={caseRow.id} readOnly={!canWork || caseRow.status === "CLOSED"} />
+          {canWork && caseRow.status !== "CLOSED" && caseRow.allowedActions?.includes("SET_VISA_STATE") && caseRow.travelers.length ? (
+            <details className="mt-4 rounded-lg border border-border p-3" data-testid="umrah-pilgrim-travel">
+              <summary className="cursor-pointer text-sm font-bold">رحلة أو حجز مختلف لبعض المعتمرين</summary>
+              <div className="mt-3"><PilgrimTravelControl requestId={caseRow.id} pilgrims={caseRow.travelers} mode={kind.kind === "SEA" ? "SEA" : kind.kind === "AIR" ? "AIR" : null} /></div>
+            </details>
+          ) : null}
         </Section>
       ) : null}
 

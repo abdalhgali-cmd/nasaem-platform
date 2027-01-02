@@ -2,6 +2,7 @@ import "./env.js";
 import { claimFor } from "./helpers/workflow.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 
 // Only two of this file's tests need a fresh ContactRequest of their own —
@@ -33,7 +34,7 @@ async function loginTrackingAgent(phone) {
 }
 
 function attachPng(req) {
-  return req.attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+  return req.attach("file", PASSPORT_PHOTO, {
     filename: "passport.png",
     contentType: "image/png",
   });
@@ -195,7 +196,7 @@ describe("contact request documents (customer upload + staff review)", () => {
 describe("attachment engine — requirement-linked uploads (Platform 3.0 Phase 6)", () => {
   let superAdminAgent;
   let visaType;
-  let requirement; // maxFiles: 1, allowedMimeTypes: ["image/png"], maxSizeBytes: 1000
+  let requirement; // maxFiles: 1, allowedMimeTypes: ["image/png"], maxSizeBytes: 20000
   let phone;
   let contactRequestId;
   let customerAgent;
@@ -218,7 +219,7 @@ describe("attachment engine — requirement-linked uploads (Platform 3.0 Phase 6
       attachmentType: "passport",
       maxFiles: 1,
       allowedMimeTypes: ["image/png"],
-      maxSizeBytes: 1000,
+      maxSizeBytes: 20000,
     });
     assert.equal(requirementRes.status, 201);
     requirement = requirementRes.body.data;
@@ -277,7 +278,7 @@ describe("attachment engine — requirement-linked uploads (Platform 3.0 Phase 6
   });
 
   test("rejects a file larger than the requirement's maxSizeBytes", async () => {
-    const bigBuffer = Buffer.alloc(2000, 0x89);
+    const bigBuffer = Buffer.alloc(30000, 0x89);
     const res = await customerAgent
       .post(`/api/tracking/requests/${contactRequestId}/documents`)
       .field("label", "جواز السفر")
@@ -319,7 +320,7 @@ describe("attachment engine — requirement-linked uploads (Platform 3.0 Phase 6
       .field("visaTypeId", visaType.id)
       .field("documentLabels", JSON.stringify(["جواز السفر"]))
       .field("documentRequirementIds", JSON.stringify([requirement.id]))
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "passport.png", contentType: "image/png" });
+      .attach("documents", PASSPORT_PHOTO, { filename: "passport.png", contentType: "image/png" });
     assert.equal(goodRes.status, 201, JSON.stringify(goodRes.body));
 
     const listRes = await superAdminAgent.get("/api/contact-requests?limit=50");

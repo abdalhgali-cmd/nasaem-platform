@@ -11,6 +11,8 @@ import { Router } from "express";
 
 import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
 import { getReport } from "./finance.controller.js";
+import { parsePagination } from "../../utils/pagination.js";
+import { TRANSFER_STATUS, listTransfers } from "../payment-settlement/transfer-ledger.js";
 import { getReconciliations } from "../payment-settlement/payment-settlement.controller.js";
 import { deleteSignature, downloadInvoice, getInvoices, getSignature, postCorrection, putSignature, uploadSignature } from "../payment-receipts/invoices.controller.js";
 
@@ -70,6 +72,17 @@ router.get("/reports", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), getRep
 
 // Transfers that do not match what was owed.
 router.get("/reconciliations", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), getReconciliations);
+
+// Every bank transfer presented, its reference and where else it was used.
+router.get("/transfers", requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), async (req, res) => {
+  const { page, limit } = parsePagination(req.query);
+  res.set("Cache-Control", "private, no-store");
+  res.json({ success: true, ...(await listTransfers({
+    organizationId: req.user.organizationId, page, limit, duplicatesOnly: req.query.duplicates === "1",
+    status: Object.hasOwn(TRANSFER_STATUS, String(req.query.status)) ? req.query.status : undefined,
+    search: typeof req.query.search === "string" && req.query.search.trim() ? req.query.search.trim().slice(0, 80) : undefined,
+  })) });
+});
 
 // Issued invoices: list, file (latest correction or the original), a corrected
 // copy, and the authorised signature printed on new ones.

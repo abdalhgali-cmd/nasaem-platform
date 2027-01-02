@@ -11,7 +11,7 @@ import { loginAsSeededAdmin } from "./helpers";
 const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from("%PDF-1.4\n%%EOF");
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const H = { Origin: WEB };
 
 async function staff(browser: Browser, admin: Page, role: "EMPLOYEE" | "ACCOUNTANT") {
@@ -87,7 +87,7 @@ test.describe.serial("security — Umrah and Egypt", () => {
     const anon = await playwrightRequest.newContext();
     const bad = { ...H, "x-payment-access": "x".repeat(43) };
     expect((await anon.get(`${BACKEND}/api/contact-requests/${requestId}/payment-access`, { headers: bad })).status()).toBe(404);
-    expect((await anon.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: bad, multipart: { file: { name: "r.pdf", mimeType: "application/pdf", buffer: PDF } } })).status()).toBe(404);
+    expect((await anon.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: bad, multipart: { file: { name: "r.pdf", mimeType: "application/pdf", buffer: PDF() } } })).status()).toBe(404);
     await anon.dispose();
   });
 
@@ -115,9 +115,9 @@ test.describe.serial("security — Umrah and Egypt", () => {
 
     const access = { ...H, "x-payment-access": token };
     const summary = (await (await admin.request.get(`${BACKEND}/api/contact-requests/${requestId}/payment-access`, { headers: access })).json()).data;
-    const receipt = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF } } });
+    const receipt = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() } } });
     expect(receipt.status(), await receipt.text()).toBe(201);
-    const again = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF } } });
+    const again = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF() } } });
     expect(again.ok(), "a second receipt while one is under review is refused").toBe(false);
 
     const accountant = await staff(browser, admin, "ACCOUNTANT");

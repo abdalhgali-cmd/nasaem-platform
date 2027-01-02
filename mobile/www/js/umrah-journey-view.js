@@ -59,6 +59,29 @@ export function groupProgramHtml(group, esc) {
     <p class="field-hint">المواعيد بتوقيت السودان.</p></div>`;
 }
 
+// Trips are booked in Saudi time: shown as YYYY-MM-DD HH:mm with the zone named.
+function saudiTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${new Date(date.getTime() + 3 * 3_600_000).toISOString().slice(0, 16).replace("T", " ")} (السعودية)`;
+}
+
+// The visa number (once the visa is published) and the trip the agency
+// confirmed (once that pilgrim's tickets are published): the server only
+// sends them then, so nothing here guesses.
+export function pilgrimFactsHtml(pilgrim, esc) {
+  const parts = [];
+  if (pilgrim.visaNumber) {
+    parts.push(`<p class="umrah-visa-number">رقم التأشيرة: <bdi>${esc(pilgrim.visaNumber)}</bdi>${pilgrim.visaIssuedAt ? ` — صدرت <bdi>${esc(String(pilgrim.visaIssuedAt).slice(0, 10))}</bdi>` : ""}</p>`);
+  }
+  const t = pilgrim.travel;
+  if (t && t.tripNumber && t.departureAt) {
+    const route = t.from || t.to ? ` (${esc(t.from || "—")} ← ${esc(t.to || "—")})` : "";
+    parts.push(`<p class="umrah-trip">الرحلة: <b>${esc(t.carrier || "")} <bdi>${esc(t.tripNumber)}</bdi></b>${route} — المغادرة <bdi>${esc(saudiTime(t.departureAt))}</bdi>${t.returnAt ? ` — العودة <bdi>${esc(saudiTime(t.returnAt))}</bdi>` : ""}${t.bookingRef ? ` — رقم الحجز <bdi>${esc(t.bookingRef)}</bdi>` : ""}</p>`);
+  }
+  return parts.join("");
+}
+
 function fileButtons(files, esc, icon) {
   return files.map((file) => `<button type="button" class="secondary deliverable-btn umrah-file-btn" data-id="${esc(file.id)}">${icon("download", { size: 16 })} ${esc(file.label || "تحميل")}</button>`).join("");
 }
@@ -103,6 +126,7 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
                 ${pilgrim.services ? `<span class="umrah-badge umrah-badge-${esc(pilgrim.services.toLowerCase())}">${icon("package", { size: 14 })} ${esc(SERVICE_STATE[pilgrim.services] || pilgrim.services)}</span>` : ""}
               </div>
               ${pilgrim.visaNote ? `<p class="field-hint">${esc(pilgrim.visaNote)}</p>` : ""}
+              ${pilgrimFactsHtml(pilgrim, esc)}
               ${pilgrim.visa === "DELAYED" || pilgrim.visa === "REJECTED" ? `<p class="umrah-visa-reason" role="status">${pilgrim.visaReason ? `${esc(pilgrim.visaReason)}. ` : ""}${pilgrim.visa === "DELAYED" && pilgrim.visaFollowUpAt ? `المتابعة القادمة: <bdi>${esc(String(pilgrim.visaFollowUpAt).slice(0, 10))}</bdi>. ` : ""}ستتواصل معك الوكالة بالقرار؛ لا يُغلق الطلب قبل ذلك.</p>` : ""}${pilgrim.visaFiles?.length || pilgrim.serviceFiles?.length ? `<div class="umrah-files">${fileButtons(pilgrim.visaFiles || [], esc, icon)}${fileButtons(pilgrim.serviceFiles || [], esc, icon)}</div>` : ""}
             </li>`).join("")}
         </ul>
@@ -129,9 +153,9 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
 
       ${journey.ticketBooking?.available || journey.ticketBooking?.inquiryId ? `
         <div class="detail-block" id="umrahTicketBooking">
-          <h4>حجز التذاكر بعد صدور التأشيرات</h4>
+          <h4>محتاج تذكرة؟</h4>
           <p>خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز. تأشيراتك متاحة للتنزيل في كل الأحوال.</p>
-          ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : (journey.ticketBooking.modes || [journey.ticketBooking.mode]).map((mode) => `<button type="button" class="secondary umrah-tickets-btn" data-ticket-mode="${esc(mode)}">طلب حجز تذاكر ${mode === "SEA" ? "البحر" : "الطيران"} من الوكالة</button>`).join("")}
+          ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : `<button type="button" class="primary umrah-tickets-btn" id="umrahBookTicket">حجز تذكرة الآن</button>`}
         </div>` : ""}
 
       ${detailsHtml ? `<details class="journey-details"><summary>تفاصيل كل المراحل</summary>${detailsHtml}</details>` : ""}

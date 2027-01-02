@@ -2,6 +2,7 @@ import "./env.js";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { registerCustomer, uniqueSuffix } from "./helpers/api.js";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import prisma from "../src/config/database.js";
 import { getPublicChecklist } from "../src/modules/requirements/requirements.service.js";
 import { normalizePhone } from "../src/utils/phone.js";
@@ -22,7 +23,7 @@ async function legacyEgyptRequest(customer, label, names = [label + " One", labe
   }, include: { travelers: { orderBy: { sortOrder: "asc" } } } });
 }
 
-const PNG = () => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+const PNG = () => PASSPORT_PHOTO;
 
 // A per-traveler document must be filed against the right traveler: never
 // the case in general, never a traveler of someone else's request.

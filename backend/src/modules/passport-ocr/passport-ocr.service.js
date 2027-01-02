@@ -35,6 +35,7 @@ function getWorker() {
       // promise rejection path continues to do the real error handling.
       errorHandler: () => {},
     }).then(async (worker) => {
+      worker.worker?.unref?.(); // an idle reader never keeps the process alive
       await worker.setParameters({ tessedit_char_whitelist: MRZ_CHARSET });
       return worker;
     });
@@ -221,7 +222,7 @@ export function assertOcrImageWithinLimits(buffer) {
 let ocrRunning = 0;
 const ocrWaiting = [];
 
-function acquireOcrSlot() {
+export function acquireOcrSlot() {
   if (ocrRunning < 1) {
     ocrRunning += 1;
     return Promise.resolve();
@@ -232,7 +233,7 @@ function acquireOcrSlot() {
   return new Promise((resolve) => ocrWaiting.push(resolve));
 }
 
-function releaseOcrSlot() {
+export function releaseOcrSlot() {
   const next = ocrWaiting.shift();
   if (next) next();
   else ocrRunning -= 1;

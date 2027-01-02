@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test, type Route } from "@playwright/test";
 
 // /track at phone width (360px) against a mocked tracking API — the cases the
@@ -15,8 +17,8 @@ import { expect, test, type Route } from "@playwright/test";
 // payment-recovery.spec.ts.
 
 const API = "http://localhost:5000/api";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 
 test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
 
@@ -103,7 +105,7 @@ test("payment: SDG-equivalent account, PDF receipt, invoice changed, offline ret
   await expect(step.getByRole("radio", { checked: true })).toHaveCount(0);
   await sdg.getByRole("radio").check();
 
-  await step.getByTestId("payment-receipt-pdf").setInputFiles({ name: "bank-transfer.pdf", mimeType: "application/pdf", buffer: PDF });
+  await step.getByTestId("payment-receipt-pdf").setInputFiles({ name: "bank-transfer.pdf", mimeType: "application/pdf", buffer: PDF() });
   await expect(step.getByTestId("receipt-name")).toHaveText("bank-transfer.pdf");
   await expect(step.getByTestId("receipt-preview")).toContainText("KB");
   const send = step.getByRole("button", { name: "رفع الإيصال للمراجعة" });
@@ -212,7 +214,7 @@ test("egypt: timeline, typed files with preview and download, flight choice", as
   );
   await page.route(`${API}/tracking/requests/REQ-EG-1/deliverables/appr-1/file`, (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
   await page.route(`${API}/tracking/requests/REQ-EG-1/payment-receipt/file`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/pdf", headers: { "Content-Disposition": 'attachment; filename="RC-2026-0001.pdf"' }, body: PDF }),
+    route.fulfill({ status: 200, contentType: "application/pdf", headers: { "Content-Disposition": 'attachment; filename="RC-2026-0001.pdf"' }, body: PDF() }),
   );
   await page.route(`${API}/tracking/requests/REQ-EG-1/egypt/flight`, async (route) => {
     const body = route.request().postDataJSON() as { choice: string };

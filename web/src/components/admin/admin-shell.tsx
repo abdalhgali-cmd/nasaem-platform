@@ -76,28 +76,32 @@ const toolItem = (key: string, icon: NavItem["icon"]): NavItem => {
 export const navigationGroups: readonly { id: string; label: string; items: readonly NavItem[] }[] = [
   { id: "daily", label: "العمل اليومي", items: [
     { href: "/admin", label: "مركز العمليات", icon: Gauge },
+    { href: "/admin/workboard", label: "صندوق الطلبات", icon: Gauge, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/manager", label: "نظرة المدير", icon: BarChart3, roles: MANAGERS },
+    // The per-case workspace, for the roles that actually work cases.
+    { href: "/admin/cases", label: "مساحة عمل الحالات", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/support", label: "محادثات العملاء", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
+    { href: "/admin/notifications", label: "الإشعارات", icon: Bell },
+    { href: "/admin/documents", label: "المستندات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
+    // An employee's own custody and remittances: daily work, not the finance group
+    // (EMPLOYEE must not see «المال والتقارير»; review stays with finance).
+    { href: "/admin/my-custody", label: "عهدتي المالية", icon: Landmark, roles: ["EMPLOYEE"] },
+    // An employee's own availability; managers find it under the team.
+    { href: "/admin/assignments", label: "توفري وإسناد الطلبات", icon: UserRoundCog, roles: ["EMPLOYEE"] },
+  ] },
+  // The specialised queue of each service; every request is in the inbox too.
+  { id: "desks", label: "مكاتب الخدمات", items: [
+    // ACCOUNTANT reads requests (GET /contact-requests) for the payment
+    // context, read-only; the other roles work them.
+    { href: "/admin/umrah", label: "طلبات العمرة", icon: Moon, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     // Same roles as the backend Egypt endpoints (EGYPT_WORK in contact-requests.routes.js).
     { href: "/admin/egypt", label: "الموافقة الأمنية لمصر", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/flight-sources", label: "مصادر الطيران", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     // Same roles that may read the ferry desk; the API limits changes to managers and the ferry department.
     { href: "/admin/ferries", label: "العبّارات", icon: Ship, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
-    // ACCOUNTANT reads requests (GET /contact-requests) for the payment
-    // context, read-only; the other roles work them.
-    { href: "/admin/umrah", label: "طلبات العمرة", icon: Moon, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
-    // The per-case workspace, for the roles that actually work cases.
-    { href: "/admin/cases", label: "مساحة عمل الحالات", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
-    { href: "/admin/workboard", label: "متابعة الطلبات", icon: Gauge, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
-    { href: "/admin/support", label: "محادثات العملاء", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
-    { href: "/admin/notifications", label: "الإشعارات", icon: Bell },
     // «نسيم» WhatsApp assistant; same roles as /api/whatsapp-bot/admin (costs, margins and the simulator are managers only).
     { href: "/admin/whatsapp", label: "واتساب — نسيم", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
-    { href: "/admin/assignments", label: "الإسناد", icon: UserRoundCog, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
-    { href: "/admin/documents", label: "المستندات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     { href: "/admin/passport-custody", label: "عهدة الجوازات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
-    // An employee's own custody and remittances: daily work, not the finance group
-    // (EMPLOYEE must not see «المال والتقارير»; review stays with finance).
-    { href: "/admin/my-custody", label: "عهدتي المالية", icon: Landmark, roles: ["EMPLOYEE"] },
   ] },
   { id: "records", label: "العملاء والسجلات", items: [
     toolItem("customers", Contact),
@@ -112,6 +116,7 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     { href: "/admin/treasury", label: "البنوك وشجرة الحسابات", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/accounts", label: "الأستاذ العام والرواتب", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/payment-review", label: "مراجعة الدفعات", icon: CreditCard, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/transfers", label: "سجل التحويلات", icon: Receipt, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/invoices", label: "الفواتير والتسويات", icon: ReceiptText, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/service-prices", label: "أسعار الخدمات والصرف", icon: Coins, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     toolItem("payments", Receipt),
@@ -139,7 +144,8 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     toolItem("ferries", Ship),
   ] },
   { id: "system", label: "الفريق والنظام", items: [
-    { href: "/admin/users", label: "المستخدمون", icon: Users, roles: MANAGERS },
+    { href: "/admin/users", label: "الموظفون", icon: Users, roles: MANAGERS },
+    { href: "/admin/assignments", label: "الأقسام والإسناد", icon: UserRoundCog, roles: MANAGERS },
     { href: "/admin/roles", label: "الأدوار والصلاحيات", icon: ShieldCheck, roles: MANAGERS },
     toolItem("branches", Building2),
     toolItem("suppliers", Truck),
@@ -192,7 +198,7 @@ export function AdminShell({ children, title, description }: { children: React.R
   const [loading, setLoading] = React.useState(true);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [menuSearch, setMenuSearch] = React.useState("");
-  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({ daily: true, finance: true });
+  const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({ daily: true, desks: true, finance: true });
 
   React.useEffect(() => {
     let active = true;

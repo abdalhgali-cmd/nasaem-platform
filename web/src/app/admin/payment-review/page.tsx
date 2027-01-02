@@ -8,7 +8,7 @@ import { CheckCircle2, CreditCard, ExternalLink, FileText, RefreshCw, XCircle } 
 import { Button } from "@/components/ui/button";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { API_URL } from "@/lib/api-url";
-import { ReceivedAmountFields, receivedProblem, type Received } from "@/components/admin/received-amount";
+import { ReceiptReadingNote, ReceivedAmountFields, receivedProblem, type ReceiptReading, type Received } from "@/components/admin/received-amount";
 
 type Item = {
   source: string;
@@ -27,7 +27,7 @@ type Item = {
   // No current receipt (transfer only declared): confirming needs a reason.
   needsConfirmReason?: boolean;
   // What the customer says they transferred and where (validated at upload).
-  transferClaim?: { kind: string; payAmount: string | number; payCurrency: string; rate?: string | number | null; accountChosen: boolean; bankName?: string | null; accountNumber?: string | null } | null;
+  transferClaim?: { kind: string; payAmount: string | number; payCurrency: string; rate?: string | number | null; accountChosen: boolean; bankName?: string | null; accountNumber?: string | null; reference?: string | null; reading?: ReceiptReading } | null;
 };
 
 type Payload = { items: Item[] };
@@ -47,6 +47,7 @@ export default function PaymentReviewPage() {
   const [rejectingId, setRejectingId] = React.useState<string | null>(null);
   const [confirmReasons, setConfirmReasons] = React.useState<Record<string, string>>({});
   const [received, setReceived] = React.useState<Record<string, Received>>({});
+  const [references, setReferences] = React.useState<Record<string, string>>({});
   const [rejectReason, setRejectReason] = React.useState("");
   const [message, setMessage] = React.useState("");
   const [error, setError] = React.useState("");
@@ -96,13 +97,13 @@ export default function PaymentReviewPage() {
         item.source === "order" && item.pendingPayment
           ? `${API_URL}/payments/${encodeURIComponent(item.pendingPayment.id)}/confirm`
           : `${API_URL}/contact-requests/${encodeURIComponent(item.id)}/confirm-payment`;
-      const response = await fetch(endpoint, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(arrived ? { received: arrived, ...(reason ? { reason } : {}) } : {}) });
+      const response = await fetch(endpoint, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(arrived ? { received: arrived, ...(reason ? { reason } : {}), ...(references[item.id]?.trim() ? { transferReference: references[item.id].trim() } : {}) } : {}) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.success) {
         // The receipt changed since this list loaded (e.g. rejected): reload
         // so the reason field shows, keeping the server's message.
         if (payload?.code === "RECEIPT_OR_REASON_REQUIRED" || payload?.code === "PAYMENT_AMOUNT_MISMATCH") await load();
-        throw new Error(payload?.message || "تعذر تأكيد الدفع");
+        throw new Error(`${payload?.message || "تعذر تأكيد الدفع"}${["DUPLICATE_TRANSFER_REFERENCE", "TRANSFER_REFERENCE_NEEDS_REVIEW"].includes(payload?.code) ? " يُحسم من «فتح الطلب» ← السعر والدفع." : ""}`);
       }
       setMessage(`تم تأكيد الدفع للطلب ${item.reference}`);
       await load();
@@ -169,6 +170,7 @@ export default function PaymentReviewPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => void load()} disabled={loading || workingId !== null}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
+            <Button asChild variant="outline"><Link href="/admin/transfers">سجل التحويلات</Link></Button>
             <Button asChild variant="outline"><Link href="/admin/ledger">الدفتر المالي</Link></Button>
             <Button asChild variant="outline"><Link href="/admin/invoices">الفواتير والتسويات</Link></Button>
             <Button asChild variant="gold"><Link href="/admin">مركز العمليات</Link></Button>
@@ -208,6 +210,7 @@ export default function PaymentReviewPage() {
                           {item.transferClaim.accountNumber ? <span dir="ltr"> {item.transferClaim.accountNumber}</span> : null}
                         </div>
                       ) : null}
+                      <ReceiptReadingNote reading={item.transferClaim?.reading} reference={item.transferClaim?.reference} />
                       <div className="mt-1 text-xs text-muted-foreground" dir="ltr">{item.phone}</div>
                     </div>
                   </div>
@@ -238,7 +241,14 @@ export default function PaymentReviewPage() {
                   </div>
                 </div>
                 {item.source === "contact_request" ? (
-                  <div className="mt-4 border-t border-border pt-4">
+                  <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-border pt-4">
+                    {item.receiptDocumentId ? (
+                      <label className="flex flex-col gap-1 text-xs font-bold">
+                        الرقم المرجعي في كشف البنك
+                        <input data-testid="bank-reference" dir="ltr" maxLength={80} value={references[item.id] ?? item.transferClaim?.reference ?? ""} onChange={(e) => setReferences((current) => ({ ...current, [item.id]: e.target.value }))}
+                          className="h-10 w-52 rounded-lg border border-border bg-background px-3 text-sm font-normal" />
+                      </label>
+                    ) : null}
                     <ReceivedAmountFields idPrefix={item.id} value={receivedOf(item)} onChange={(value) => setReceived((current) => ({ ...current, [item.id]: value }))} />
                   </div>
                 ) : null}

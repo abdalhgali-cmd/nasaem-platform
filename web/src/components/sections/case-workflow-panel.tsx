@@ -5,7 +5,7 @@ import * as React from "react";
 import { CheckCircle2, CircleDot, Circle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
-import { ReceivedAmountFields, receivedProblem, type Received } from "@/components/admin/received-amount";
+import { ReceiptReadingNote, ReceivedAmountFields, receivedProblem, type Received, type ReceiptReading } from "@/components/admin/received-amount";
 
 // The request workflow inside the case workspace: price, payment receipt,
 // execution, final files and closing. Every control is shown only when the
@@ -32,7 +32,7 @@ type Detail = {
   offers: { id: string; carrier: string; amount: string; currency: string }[];
   selectedOfferId: string | null;
   travelers: { id: string; fullName: string }[];
-  documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null; transferReference?: string | null; paymentSettlement?: { payCurrency?: string } | null }[];
+  documents: { id: string; label: string; status: string; classification: string; supersededAt: string | null; transferReference?: string | null; receiptReading?: ReceiptReading; paymentSettlement?: { payCurrency?: string } | null }[];
   // Refunds recorded against the confirmed payment (administrators only).
   refunds?: { id: string; amount: string; currency: string; reason: string; createdAt: string }[];
   deliverables: Deliverable[];
@@ -248,7 +248,8 @@ export function CaseWorkflowPanel({ caseId, onChanged, only }: { caseId: string;
           <ul className="mt-1 text-sm">
             {receipts.map((receipt) => (
               <li key={receipt.id}><a className="text-primary underline" href={`${API_URL}${base}/documents/${encodeURIComponent(receipt.id)}/file`} target="_blank" rel="noreferrer">{receipt.label}</a> — {receipt.status === "PENDING" ? "قيد المراجعة" : receipt.status === "ACCEPTED" ? "مقبول" : "مرفوض"}
-                {" — "}{receipt.transferReference ? <span>المرجع: <span dir="ltr" className="font-bold" data-testid="receipt-transfer-reference">{receipt.transferReference}</span></span> : <span className="text-amber-800">بدون رقم مرجعي — طابقه مع كشف البنك</span>}</li>
+                {" — "}{receipt.transferReference ? <span>المرجع: <span dir="ltr" className="font-bold" data-testid="receipt-transfer-reference">{receipt.transferReference}</span></span> : <span className="text-amber-800">بدون رقم مرجعي — طابقه مع كشف البنك</span>}
+                <ReceiptReadingNote reading={receipt.receiptReading} reference={receipt.transferReference} /></li>
             ))}
           </ul>
         ) : null}

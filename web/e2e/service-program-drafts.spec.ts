@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "@playwright/test";
 import { backTo, expectStep, fillApplication, openAppHome, pressNext, webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
@@ -13,7 +15,7 @@ test("website: a reload keeps what was typed for two travelers; «ابدأ من 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/services/ethiopia", { waitUntil: "networkidle" });
   const traveler = page.getByTestId("application-traveler");
-  const image = { name: "doc.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+  const image = { name: "doc.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png")) };
   const photos = async () => { for (const name of ["صورة الجواز", "الصورة الشخصية"]) await traveler.locator(`[data-slot="${name}"] input`).setInputFiles(image, { timeout: 15_000 }); };
   await page.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });
   await webCount(page, 2);
@@ -67,7 +69,7 @@ test("app: closing and opening the app keeps what was typed; «ابدأ من ج�
   await open();
   const radio = app.locator("#applicationForm").getByRole("radio", { name: "تأشيرة فقط" });
   await fillApplication(app, {
-    name: "TEST عميل المسودة", phone: "0912345678", travelers: ["TEST مسافر المسودة"], file: { name: "doc.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") },
+    name: "TEST عميل المسودة", phone: "0912345678", travelers: ["TEST مسافر المسودة"], file: { name: "doc.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png")) },
     choice: async () => {
       await radio.check();
       await app.locator("#applicationForm").getByRole("radio", { name: /معتاد/ }).check();
@@ -137,7 +139,7 @@ test("signed in without the API's cookie: a country visa request is filed under 
   await page.getByRole("button", { name: "إنشاء الحساب" }).click();
   await expect(page).toHaveURL(/\/account$/, { timeout: 15_000 });
   await page.context().clearCookies(); // the browser blocks the API's cookie across domains
-  const image = { name: "doc.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") };
+  const image = { name: "doc.png", mimeType: "image/png", buffer: fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png")) };
   await page.goto("/services/south-sudan", { waitUntil: "networkidle" });
   const form = page.getByTestId("application-form");
   await form.getByRole("radio", { name: "تأشيرة فقط" }).check({ timeout: 20_000 });

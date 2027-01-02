@@ -5,8 +5,8 @@ import { startingPrice, sdgText, sdgUnavailable, SDG_UNAVAILABLE_NOTICE } from "
 
 export const UMRAH_KIND_LABELS = Object.freeze({
   VISA_ONLY: "تأشيرة فقط",
-  AIR: "مع خدمات الطيران",
-  SEA: "مع خدمات البحر",
+  AIR: "عمرة مع خدمات بالطيران",
+  SEA: "عمرة مع خدمات بالبحر",
 });
 
 const UMRAH_CATEGORIES = ["umrah", "UMRAH_PACKAGE", "umrah_package"];
@@ -16,6 +16,14 @@ function entries(features, prefix) {
     .filter((feature) => typeof feature === "string" && feature.startsWith(`${prefix}:`))
     .map((feature) => feature.slice(prefix.length + 1).trim())
     .filter(Boolean);
+}
+
+// Earlier default names, which say no more than the kind does.
+const STOCK_NAMES = ["تأشيرة عمرة فقط", "عمرة مع خدمات الطيران", "عمرة مع خدمات البحر"];
+/** The agency's own name for the package, or "" when it only repeats the kind. */
+export function umrahOwnName(item) {
+  const name = String(item?.name || "").trim();
+  return STOCK_NAMES.includes(name) || name === umrahPackageDetails(item).kindLabel ? "" : name;
 }
 
 export function umrahPackageDetails(item) {

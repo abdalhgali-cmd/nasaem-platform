@@ -63,9 +63,9 @@ test.describe("Admin Shell — SUPER_ADMIN, desktop", () => {
 
     // Collapsed groups still open, and their links still navigate.
     await rail.getByRole("button", { name: "الفريق والنظام" }).click();
-    await rail.getByRole("link", { name: "المستخدمون" }).click();
+    await rail.getByRole("link", { name: "الموظفون" }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
-    await expect(page.getByRole("navigation", { name: "تنقل الإدارة" }).getByRole("link", { name: "المستخدمون" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "تنقل الإدارة" }).getByRole("link", { name: "الموظفون" })).toHaveAttribute("aria-current", "page");
 
     // Header controls keep their accessible names.
     // (The sidebar also has a «الإشعارات» link, as before; check the header's.)
@@ -136,7 +136,7 @@ test.describe("Admin Shell — role filtering", () => {
     }
     await expect(admin.getByRole("banner").getByText("مدير النظام")).toBeVisible();
     await rail.getByRole("button", { name: "الفريق والنظام" }).click();
-    await expect(rail.getByRole("link", { name: "المستخدمون" })).toBeVisible();
+    await expect(rail.getByRole("link", { name: "الموظفون" })).toBeVisible();
     await context.close();
   });
 

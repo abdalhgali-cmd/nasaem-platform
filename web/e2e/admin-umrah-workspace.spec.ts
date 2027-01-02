@@ -12,7 +12,7 @@ import { assertNoHorizontalOverflow, loginAsSeededAdmin } from "./helpers";
 const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from("%PDF-1.4\n%%EOF");
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 
 async function staffPage(browser: Browser, admin: Page, role: "EMPLOYEE" | "ACCOUNTANT") {
   const email = `umrah-${role.toLowerCase()}-${Date.now()}@nasaem-platform.local`;
@@ -105,7 +105,7 @@ test.describe.serial("Umrah Case Workspace", () => {
     const server = await serverRow(page);
     await expect(row.locator("[data-umrah-next]")).toHaveText(server.umrahQueue.nextAction);
     await expect(row.locator("[data-umrah-stage]")).toHaveAttribute("data-umrah-stage", server.progress.stage);
-    await expect(row).toContainText("مع خدمات الطيران");
+    await expect(row).toContainText("عمرة مع خدمات بالطيران");
     await expect(row).toContainText(preferredDate);
     await expect(row).toContainText("1,250 SAR");
 
@@ -139,7 +139,7 @@ test.describe.serial("Umrah Case Workspace", () => {
     const ws = page.locator("#umrah-workspace");
     await expect(ws).toBeVisible({ timeout: 20_000 });
     await expect(ws.locator("[data-umrah-next]")).toHaveText(server.umrahQueue.nextAction);
-    await expect(page.getByTestId("umrah-kind")).toHaveText("مع خدمات الطيران");
+    await expect(page.getByTestId("umrah-kind")).toHaveText("عمرة مع خدمات بالطيران");
     // The server's steps, in its order and state.
     const steps = ws.locator("[data-step]");
     await expect(steps).toHaveCount(server.progress.steps.length);
@@ -177,7 +177,7 @@ test.describe.serial("Umrah Case Workspace", () => {
     const summary = (await (await page.request.get(`${BACKEND}/api/contact-requests/${requestId}/payment-access`, { headers: access })).json()).data;
     const receipt = await page.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, {
       headers: access,
-      multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF } },
+      multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() } },
     });
     expect(receipt.status(), await receipt.text()).toBe(201);
 
@@ -216,7 +216,7 @@ test.describe.serial("Umrah Case Workspace", () => {
     const traveler = detail.travelers[0];
     const file = await page.request.post(`${BACKEND}/api/contact-requests/${requestId}/deliverables`, {
       headers: { Origin: WEB },
-      multipart: { label: `التأشيرة — ${traveler.fullName}`, travelerIds: JSON.stringify([traveler.id]), publish: "true", file: { name: "visa.pdf", mimeType: "application/pdf", buffer: PDF } },
+      multipart: { label: `التأشيرة — ${traveler.fullName}`, travelerIds: JSON.stringify([traveler.id]), publish: "true", file: { name: "visa.pdf", mimeType: "application/pdf", buffer: PDF() } },
     });
     expect(file.ok(), await file.text()).toBeTruthy();
 
@@ -230,7 +230,7 @@ test.describe.serial("Umrah Case Workspace", () => {
     await expect(page.locator('[data-step="SERVICES"]')).toHaveAttribute("data-state", "current");
     const services = await page.request.post(`${BACKEND}/api/contact-requests/${requestId}/deliverables`, {
       headers: { Origin: WEB },
-      multipart: { label: "تذكرة الطيران", kind: "SERVICE", travelerIds: JSON.stringify([traveler.id]), publish: "true", file: { name: "ticket.pdf", mimeType: "application/pdf", buffer: PDF } },
+      multipart: { label: "تذكرة الطيران", kind: "SERVICE", travelerIds: JSON.stringify([traveler.id]), publish: "true", file: { name: "ticket.pdf", mimeType: "application/pdf", buffer: PDF() } },
     });
     expect(services.ok(), await services.text()).toBeTruthy();
 

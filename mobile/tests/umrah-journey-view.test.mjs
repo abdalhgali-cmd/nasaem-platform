@@ -32,7 +32,7 @@ function journey(overrides = {}) {
 
 test("optional tickets: only server-authorized actions are offered; an existing inquiry cannot be sent again", () => {
   assert.doesNotMatch(umrahJourneyHtml(journey(), esc, icon), /umrah-tickets-btn/);
-  assert.match(umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "SEA" } }), esc, icon), /طلب حجز تذاكر البحر/);
+  assert.match(umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "SEA" } }), esc, icon), /حجز تذكرة الآن/);
   const sent = umrahJourneyHtml(journey({ ticketBooking: { available: false, inquiryId: "inquiry-1", mode: "AIR" } }), esc, icon);
   assert.match(sent, /inquiry-1/);
   assert.doesNotMatch(sent, /umrah-tickets-btn/);
@@ -141,8 +141,25 @@ test("the group's program is shown in order, with the last change and a safe map
   assert.equal(groupProgramHtml(undefined, esc), "");
 });
 
-test("both ticket choices are offered when both services are open", () => {
+test("post-visa CTA opens the standalone ticket chooser when available", () => {
   const html = umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "AIR", modes: ["AIR", "SEA"] } }), esc, icon);
-  assert.match(html, /data-ticket-mode="AIR"/);
-  assert.match(html, /data-ticket-mode="SEA"/);
+  assert.match(html, /حجز تذكرة الآن/);
+});
+
+test("each pilgrim's visa number and confirmed trip are shown beside that pilgrim only when the server sends them, escaped", () => {
+  const travel = { carrier: "طيران <تجريبي>", tripNumber: "XY123", bookingRef: "ABC123", from: "الخرطوم", to: "جدة", departureAt: "2027-01-10T06:30:00.000Z", returnAt: null };
+  const html = umrahJourneyHtml(journey({
+    pilgrims: [
+      { id: "t1", name: "الأول", visa: "ISSUED", visaNumber: "V123456", visaIssuedAt: "2026-12-01T00:00:00.000Z", visaFiles: [], services: "DELIVERED", serviceFiles: [], travel },
+      { id: "t2", name: "الثاني", visa: "IN_PROGRESS", visaFiles: [], services: "PREPARING", serviceFiles: [] },
+    ],
+  }), esc, icon);
+  const [first, second] = html.split('<li class="umrah-pilgrim">').slice(1);
+  assert.match(first, /رقم التأشيرة: <bdi>V123456<\/bdi> — صدرت <bdi>2026-12-01<\/bdi>/);
+  assert.match(first, /XY123/);
+  assert.match(first, /2027-01-10 09:30 \(السعودية\)/, "Saudi local time");
+  assert.match(first, /رقم الحجز <bdi>ABC123<\/bdi>/);
+  assert.match(first, /طيران &lt;تجريبي&gt;/);
+  assert.doesNotMatch(first, /العودة/);
+  assert.doesNotMatch(second, /رقم التأشيرة|الرحلة:/);
 });

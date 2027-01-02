@@ -1,6 +1,7 @@
 import "./env.js";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request } from "./helpers/api.js";
 import prisma from "../src/config/database.js";
 import { terminateOcrWorker } from "../src/modules/passport-ocr/passport-ocr.service.js";
@@ -14,7 +15,7 @@ import { terminateOcrWorker } from "../src/modules/passport-ocr/passport-ocr.ser
 // path the public /visas/egypt-security-approval page drives.
 
 function attachPng(req) {
-  return req.attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "passport.png", contentType: "image/png" });
+  return req.attach("file", PASSPORT_PHOTO, { filename: "passport.png", contentType: "image/png" });
 }
 
 describe("Egypt Security Approval — intake draft submission", () => {
@@ -111,14 +112,21 @@ describe("Egypt Security Approval — intake draft submission", () => {
       .send({ serviceKind: "visa", serviceId: visaType.serviceId, visaTypeId: visaType.id });
     const token = createRes.body.data.token;
 
+    // Since 2027-01-02 a picture that cannot even be measured is sent back to
+    // the customer; one that looks like a photo but is damaged inside reaches
+    // the reader, which is what used to end the process.
     const corruptJpegBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
-    const uploadRes = await request(app)
+    const upload = (bytes, name, type) => request(app)
       .post(`/api/intake-drafts/${token}/documents`)
       .field("label", "صورة جواز السفر")
       .field("requirementId", passportRequirement.id)
       .field("travelerIndex", "0")
-      .attach("file", corruptJpegBytes, { filename: "corrupt.jpg", contentType: "image/jpeg" });
+      .attach("file", bytes, { filename: name, contentType: type });
+    const refused = await upload(corruptJpegBytes, "corrupt.jpg", "image/jpeg");
+    assert.equal(refused.status, 422, JSON.stringify(refused.body));
+    assert.equal(refused.body.code, "DOCUMENT_NOT_ACCEPTED");
 
+    const uploadRes = await upload(PASSPORT_PHOTO.subarray(0, 300), "cut-off.png", "image/png");
     assert.equal(uploadRes.status, 201, JSON.stringify(uploadRes.body));
     assert.equal(uploadRes.body.data.ocrResult, null, "a corrupt image must degrade to no OCR result, not fail the upload");
 

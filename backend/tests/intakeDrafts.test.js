@@ -1,6 +1,7 @@
 import "./env.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 import prisma from "../src/config/database.js";
 
@@ -24,7 +25,7 @@ async function createService(agent) {
 }
 
 function attachPng(req) {
-  return req.attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "passport.png", contentType: "image/png" });
+  return req.attach("file", PASSPORT_PHOTO, { filename: "passport.png", contentType: "image/png" });
 }
 
 describe("intake drafts — lifecycle", () => {

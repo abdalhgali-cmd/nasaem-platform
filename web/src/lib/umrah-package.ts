@@ -5,8 +5,8 @@ export type UmrahPackageKind = "VISA_ONLY" | "AIR" | "SEA";
 
 export const UMRAH_KIND_LABELS: Record<UmrahPackageKind, string> = {
   VISA_ONLY: "تأشيرة فقط",
-  AIR: "مع خدمات الطيران",
-  SEA: "مع خدمات البحر",
+  AIR: "عمرة مع خدمات بالطيران",
+  SEA: "عمرة مع خدمات بالبحر",
 };
 
 const KINDS = Object.keys(UMRAH_KIND_LABELS) as UmrahPackageKind[];
@@ -26,6 +26,15 @@ export function umrahPackageDetails(features: unknown) {
     included: entries(features, "INCLUDED"),
     excluded: entries(features, "EXCLUDED"),
   };
+}
+
+// Earlier default names, which say no more than the kind does.
+const STOCK_NAMES = ["تأشيرة عمرة فقط", "عمرة مع خدمات الطيران", "عمرة مع خدمات البحر"];
+/** The agency's own name for the package, or "" when it only repeats the kind. Same as the app's umrah-view.js. */
+export function umrahOwnName(item: { name: string; features?: unknown }) {
+  const { kind } = umrahPackageDetails(item.features);
+  const name = item.name.trim();
+  return kind && (STOCK_NAMES.includes(name) || name === UMRAH_KIND_LABELS[kind]) ? "" : name;
 }
 
 // Same rule as the server (umrah-packages.js): digits, optional leading +,

@@ -19,8 +19,8 @@ const FIXTURE = path.join(__dirname, "fixtures", "sample-document.png");
 // («جارٍ إصدار التذاكر»). Two pilgrims, the guarantor's phone required.
 const KINDS = [
   { kind: "VISA_ONLY", label: "تأشيرة فقط", included: "إصدار تأشيرة العمرة", execution: "في انتظار صدور التأشيرة" },
-  { kind: "AIR", label: "مع خدمات الطيران", included: "تذاكر الطيران", execution: "جارٍ إصدار التذاكر" },
-  { kind: "SEA", label: "مع خدمات البحر", included: "تذاكر العبّارة", execution: "جارٍ إصدار التذاكر" },
+  { kind: "AIR", label: "عمرة مع خدمات بالطيران", included: "تذاكر الطيران", execution: "جارٍ إصدار التذاكر" },
+  { kind: "SEA", label: "عمرة مع خدمات بالبحر", included: "تذاكر العبّارة", execution: "جارٍ إصدار التذاكر" },
 ] as const;
 
 type CatalogFixtures = { services: string[]; accounts: string[] };
@@ -93,13 +93,15 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     });
     await page.goto(`/umrah?package=${code}`);
     await expect(page.getByRole("heading", { name: "اختر الباقة", exact: true })).toBeVisible({ timeout: 15_000 });
-    const card = page.locator("button").filter({ hasText: packageName });
+    const option = page.locator(`[data-service-code="${code}"]`);
+    const card = option.locator("button");
     await expect(card).toBeVisible();
     // The card: type, the exact fixed price per pilgrim, what is and is not included.
     await expect(card.getByTestId("package-kind")).toHaveText(type.label);
     await expect(card.getByTestId("package-price")).toHaveText("السعر: 1,250 SAR للمعتمر");
-    await expect(card.getByTestId("package-included")).toContainText(type.included);
-    await expect(card.getByTestId("package-excluded")).toContainText("السكن");
+    await option.locator("summary").click();
+    await expect(option.getByTestId("package-included")).toContainText(type.included);
+    await expect(option.getByTestId("package-excluded")).toContainText("السكن");
     await expect(card).not.toContainText("يبدأ من");
     await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ١ من ٦: اختيار الباقة");
     await page.getByRole("button", { name: "التالي" }).click();
@@ -183,7 +185,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     // Summary with the final price; going back, or «تعديل» on a card, keeps what was entered.
     await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٦ من ٦: المراجعة والإرسال");
     await expect(page.getByTestId("fixed-total")).toHaveText("2,500 SAR");
-    await expect(page.getByTestId("review-package")).toContainText(packageName);
+    await expect(page.getByTestId("review-package")).toContainText(type.label);
     await page.getByRole("button", { name: "السابق" }).click();
     await page.getByRole("button", { name: "التالي" }).click();
     await page.getByRole("button", { name: "تعديل الباقة" }).click();
@@ -215,7 +217,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await step.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
     // The bank reference (optional, normalized by the server).
     await step.getByTestId("payment-transfer-reference").fill(`trx-${stamp}`);
-    await step.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
+    await step.getByTestId("payment-receipt-input").setInputFiles({ name: "sample-document.png", mimeType: "image/png", buffer: Buffer.concat([readFileSync(FIXTURE), Buffer.from(`${Math.random()}`)]) });
     const uploaded = page.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
     await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
     expect((await uploaded).status()).toBe(201);
@@ -330,12 +332,10 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     }
     // Visa only: booking is optional and follows the visas; it never gates completion.
     await expect(booking).toBeVisible();
-    await booking.getByRole("button", { name: /طلب حجز تذاكر/ }).first().click();
-    await expect(booking).toContainText("أُرسل طلب الحجز إلى الوكالة");
+    await booking.getByRole("link", { name: "حجز تذكرة الآن" }).click();
+    await expect(page).toHaveURL(/\/tickets\?modes=/);
+    await expect(page.getByRole("heading", { name: "اختر وسيلة السفر" })).toBeVisible();
     const linked = (await (await admin.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.linkedRequests.filter((r: { linkKind: string }) => r.linkKind === "UMRAH_TICKET");
-    expect(linked).toHaveLength(1);
-    const inquiry = (await (await admin.get(`${BACKEND}/api/contact-requests/${linked[0].id}`)).json()).data;
-    expect(inquiry.pricingMode).toBe("QUOTE");
-    expect(inquiry.invoice).toBeNull();
+    expect(linked).toHaveLength(0); // opening the ordinary booking flow must not create a request
   });
 });

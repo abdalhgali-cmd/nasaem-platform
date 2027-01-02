@@ -11,6 +11,7 @@ import { StepActions, StepHead, StepRail, StepTip } from "@/components/ui/step-r
 import { arabicNumber } from "@/lib/step-rail";
 import { WEEK, countText, dayText, monthDay, sailingCalendar } from "@/lib/ferry-choice";
 import { RequestPaymentStep, clearPendingPayment, readPendingPayment, savePendingPayment, type PaymentAccess } from "@/components/sections/request-payment-step";
+import { documentProblem } from "@/lib/document-check";
 import { API_URL } from "@/lib/api-url";
 import { customerAuthHeaders } from "@/lib/customer-api";
 import { customerErrorMessage } from "@/lib/network-error";
@@ -413,6 +414,17 @@ export function ApplicationForm({ visaTypeId, serviceId, serviceName, photo }: {
     if (requirement?.maxSizeBytes && file.size > requirement.maxSizeBytes) return setProblems([`${requirement.name}: حجم الملف كبير.`]);
     setProblems([]);
     setFiles((current) => ({ ...current, [slotKey(slot)]: file }));
+    // A selfie in place of the passport is said at once (backend document-type.js).
+    void documentProblem(slot.requirementId, file).then((reason) => {
+      if (!reason) return;
+      setFiles((current) => {
+        if (current[slotKey(slot)] !== file) return current;
+        const rest = { ...current };
+        delete rest[slotKey(slot)];
+        return rest;
+      });
+      setProblems([reason]);
+    });
   }
 
   // What the passport says fills only what is still empty, for the customer to

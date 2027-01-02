@@ -9,6 +9,9 @@ const BACKEND = "http://localhost:5000";
 const headers = { Origin: "http://localhost:3000" };
 const shots = process.env.SHOT_DIR || "test-results";
 const image = path.join(__dirname, "fixtures", "sample-document.png");
+// In place of a passport (owner order 2027-01-02): refused as soon as it is chosen.
+const selfie = path.join(__dirname, "..", "..", "backend", "tests", "fixtures", "documents", "drawn-selfie.jpg");
+const refused = /لم نجد في الصورة صفحة بيانات جواز السفر بشكل مقروء/;
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 async function visa(page: Page, code: string) {
@@ -40,6 +43,11 @@ test("Uganda on the website: two travelers, express, exact total, payment; staff
     await traveler.getByLabel("مدينة المغادرة *").fill("بورتسودان");
     await traveler.getByLabel("مطار الوصول *").fill("عنتيبي (EBB)");
     await traveler.getByLabel("تاريخ السفر *").fill(inDays(30));
+    await traveler.locator('[data-slot="صورة الجواز"] input').setInputFiles(selfie);
+    await expect(form.getByRole("alert")).toContainText(refused, { timeout: 30_000 });
+    await expect(form.getByRole("alert")).toBeInViewport();
+    await expect(traveler.locator('[data-slot="صورة الجواز"]')).not.toContainText("drawn-selfie");
+    await customer.screenshot({ path: `${shots}/selfie-web.png` });
     await photos();
     await webNext(customer);
     await expect(traveler).toHaveAttribute("data-traveler", "1");
@@ -110,6 +118,10 @@ test("Ethiopia in the app: no price yet, so it is sent for a quote and says so",
       },
       documents: async () => {
         await expect(form.locator(".slot")).toHaveCount(4, { timeout: 15_000 });
+        await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(selfie);
+        await expect(app.locator("#applicationErrors")).toContainText(refused, { timeout: 30_000 });
+        await expect(form.locator(".slot-ok")).toHaveCount(0);
+        await app.screenshot({ path: `${shots}/selfie-app.png` });
         await form.getByLabel("صورة الجواز", { exact: true }).setInputFiles(image);
         await form.getByLabel("الصورة الشخصية", { exact: true }).setInputFiles(image);
         await expect(form.locator(".slot-ok")).toHaveCount(2);

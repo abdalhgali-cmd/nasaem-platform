@@ -7,6 +7,7 @@ import prisma from "../../config/database.js";
 import { logActivity } from "../../utils/activityLog.js";
 import { normalizePhone } from "../../utils/phone.js";
 import { pendingConfirmationCreate } from "../customer-messages/customer-messages.service.js";
+import { checkDocumentType } from "../document-recognition/document-type.js";
 import { maybeRunPassportOcr } from "../passport-ocr/passport-ocr.service.js";
 import { getPublicChecklist } from "../requirements/requirements.service.js";
 import { validateUmrahPassports } from "../requirements/umrah-passport.js";
@@ -232,6 +233,8 @@ export async function addDraftDocument(token, { label, file, requirementId, trav
     ? String(guarantorIndex === undefined || guarantorIndex === null || guarantorIndex === "" ? 0 : guarantorIndex)
     : null;
 
+  const typeCheck = await checkDocumentType(requirement, file);
+  if (typeCheck.refusal) return { refusal: { status: 422, ...typeCheck.refusal } };
   const ocrResult = await maybeRunPassportOcr(requirement, file);
 
   let storagePath;
@@ -278,6 +281,7 @@ export async function addDraftDocument(token, { label, file, requirementId, trav
       // documentTravelerRefs below, and resolved by submitDraft().
       travelerId: null,
       ocrResult: ocrResult ?? undefined,
+      documentCheck: typeCheck.check ?? undefined,
       fileName: file.originalname,
       storagePath,
       mimeType: file.mimetype,

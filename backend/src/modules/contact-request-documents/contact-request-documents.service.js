@@ -1,3 +1,4 @@
+import fs from "fs/promises";
 import path from "path";
 import prisma from "../../config/database.js";
 import { ACTIONS, checkAction, documentCorrectionRefusal, paymentLockReasons } from "../contact-request-workflow/workflow-policy.js";
@@ -5,6 +6,7 @@ import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-re
 import { safeUserSelect } from "../../utils/safeSelects.js";
 import { logActivity } from "../../utils/activityLog.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
+import { checkDocumentType } from "../document-recognition/document-type.js";
 import { maybeRunPassportOcr } from "../passport-ocr/passport-ocr.service.js";
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
 import { sanitizeQualitySignal } from "../egypt-clearance/document-quality.js";
@@ -110,6 +112,13 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
     requirement = validation.requirement;
   }
 
+  // A selfie, an unrelated or an unreadable photo is sent back before anything
+  // is stored; a doubtful one is kept and marked for the reviewer.
+  const typeCheck = await checkDocumentType(requirement, file);
+  if (typeCheck.refusal) {
+    if (file.path) await fs.unlink(file.path).catch(() => {});
+    return { refusal: { status: 422, ...typeCheck.refusal } };
+  }
   // Egypt security approval: minimal retention, only an MRZ-found signal.
   const ocrResult = await maybeRunPassportOcr(requirement, file, { signalOnly: isEgyptClearanceCode(contactRequest.visaType?.code) });
   const qualitySignal = sanitizeQualitySignal(quality);
@@ -168,6 +177,7 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
           ...(classification ? { classification } : {}),
           ocrResult: ocrResult ?? undefined,
           qualitySignal: qualitySignal ?? undefined,
+          documentCheck: typeCheck.check ?? undefined,
           fileName: file.originalname,
           // Relative to the uploads root, not the absolute server path — same
           // convention as documents.controller.js, so API responses never leak

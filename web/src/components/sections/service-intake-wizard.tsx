@@ -21,7 +21,7 @@ import { API_URL } from "@/lib/api-url";
 import { resolveServiceHref } from "@/lib/service-routes";
 import { siteConfig } from "@/lib/site-config";
 import { isTravelPackage } from "@/lib/service-routes";
-import { UMRAH_KIND_LABELS, isValidContactPhone, umrahPackageDetails } from "@/lib/umrah-package";
+import { UMRAH_KIND_LABELS, isValidContactPhone, umrahOwnName, umrahPackageDetails } from "@/lib/umrah-package";
 import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
 import { emptyGuarantor, guarantorProblem, guarantorsPayload, MAX_PILGRIMS_PER_GUARANTOR, pilgrimCounts, type GuarantorForm } from "@/lib/umrah-guarantors";
@@ -1984,25 +1984,28 @@ export function ServiceIntakeWizard({
                   </Link>
                 );
               }
+              const kind = service === "package" && umrahFlow ? umrahPackageDetails((item as PublicService).features).kind : null;
               return (
+                <div key={item.id} data-service-code={item.code} className="overflow-hidden rounded-2xl border border-border">
                 <button
-                  key={item.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() =>
                     service === "package" ? setSelectedServiceId(item.id) : setSelectedVisaTypeId(item.id)
                   }
-                  className={`rounded-2xl border p-4 text-start transition ${
+                  className={`w-full rounded-2xl border p-4 text-start transition ${
                     isSelected ? "border-accent bg-accent/5" : "border-border hover:border-primary/40"
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
+                    <span className="font-bold text-foreground" data-testid="intake-option-name">{(kind ? umrahOwnName(item as PublicService) || UMRAH_KIND_LABELS[kind] : "") || item.name}</span>
+                    {kind && umrahOwnName(item as PublicService) ? <span className="text-sm font-semibold text-primary dark:text-secondary" data-testid="package-kind">{UMRAH_KIND_LABELS[kind]}</span> : null}
                     {service !== "package" ? (
                       <span className="text-xs text-muted-foreground">{(item as PublicVisaType).country}</span>
                     ) : null}
                   </div>
                   {service === "package" ? (
-                    <PackageOptionDetails item={item as PublicService} />
+                    <PackageOptionDetails item={item as PublicService} hideFeatures={Boolean(kind)} />
                   ) : (
                     <>
                       {item.pricingMode === "FIXED" && Number(item.basePrice) > 0 ? (
@@ -2018,6 +2021,8 @@ export function ServiceIntakeWizard({
                     </>
                   )}
                 </button>
+                {kind ? <UmrahIncludedDisclosure item={item as PublicService} /> : null}
+                </div>
               );
             })}
           </div>
@@ -2565,7 +2570,7 @@ export function ServiceIntakeWizard({
               <div className="rounded-xl border border-border/70 p-4" data-testid="review-package">
                 <ReviewHeading title="الباقة" onEdit={() => goToSection("select")} />
                 <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
-                  <span className="font-semibold text-foreground">{selectedPackage.name}</span>
+                  <span className="font-semibold text-foreground">{(umrahKind ? umrahOwnName(selectedPackage) || UMRAH_KIND_LABELS[umrahKind] : "") || selectedPackage.name}</span>
                   {umrahPackageDetails(selectedPackage.features).included.length ? (
                     <span>يشمل: {umrahPackageDetails(selectedPackage.features).included.join("، ")}</span>
                   ) : null}
@@ -2756,7 +2761,7 @@ export function ServiceIntakeWizard({
 // sea), the price (exact for a fixed price, per pilgrim or per request; a
 // "from" figure for a quoted one), the SDG equivalent only from the agency's
 // active exchange rate, and short lists of what is and is not included.
-function PackageOptionDetails({ item }: { item: PublicService }) {
+function PackageOptionDetails({ item, hideFeatures = false }: { item: PublicService; hideFeatures?: boolean }) {
   const details = umrahPackageDetails(item.features);
   const umrah = ["UMRAH_PACKAGE", "umrah", "umrah_package"].includes(item.category);
   const { included, excluded } = details;
@@ -2766,7 +2771,7 @@ function PackageOptionDetails({ item }: { item: PublicService }) {
   const perTraveler = item.priceUnit === "PER_TRAVELER";
   return (
     <div className="mt-2 flex flex-col gap-1.5 text-xs" data-testid="package-option-details">
-      {kind ? (
+      {kind && !hideFeatures ? (
         <span className="w-fit rounded-full bg-primary/10 px-2.5 py-0.5 font-bold text-primary" data-testid="package-kind">
           {UMRAH_KIND_LABELS[kind]}
         </span>
@@ -2791,16 +2796,28 @@ function PackageOptionDetails({ item }: { item: PublicService }) {
           <span className="text-muted-foreground" data-testid="package-price-sdg">المقابل بالجنيه السوداني غير متاح حاليًا</span>
         ) : null
       ) : null}
-      {included.length ? (
+      {!hideFeatures && included.length ? (
         <span className="text-foreground/80" data-testid="package-included">
           يشمل: {included.join("، ")}
         </span>
       ) : null}
-      {excluded.length ? (
+      {!hideFeatures && excluded.length ? (
         <span className="text-muted-foreground" data-testid="package-excluded">
           لا يشمل: {excluded.join("، ")}
         </span>
       ) : null}
     </div>
   );
+}
+
+function UmrahIncludedDisclosure({ item }: { item: PublicService }) {
+  const { kind, included, excluded } = umrahPackageDetails(item.features);
+  return <details className="nx-package-disclosure border-t border-border">
+    <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 font-bold text-primary dark:text-secondary">الخدمات المشمولة <span className="nx-expand-arrow" aria-hidden="true">⌄</span></summary>
+    <div className="grid gap-2 px-4 pb-4 text-sm">
+      {included.length ? <ul className="list-disc space-y-1 ps-6" data-testid="package-included">{included.map((text, index) => <li key={index}>{text}</li>)}</ul> : <p>تُعرض الخدمات عند اعتماد تفاصيل الباقة.</p>}
+      {excluded.length ? <p className="text-muted-foreground" data-testid="package-excluded">لا يشمل: {excluded.join("، ")}</p> : null}
+      {kind === "VISA_ONLY" ? <p>يمكنك حجز تذكرة من الوكالة اختياريًا بعد صدور التأشيرة.</p> : null}
+    </div>
+  </details>;
 }

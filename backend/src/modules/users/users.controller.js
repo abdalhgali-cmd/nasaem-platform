@@ -1,5 +1,5 @@
-import { createUserSchema, updateUserRoleSchema, updateUserStatusSchema } from "./users.validators.js";
-import { changeFinanceAccess, changeUserRole, changeUserStatus, createUser, getUserById, listUsers } from "./users.service.js";
+import { createUserSchema, resetPasswordSchema, updateUserRoleSchema, updateUserStatusSchema } from "./users.validators.js";
+import { changeFinanceAccess, changeUserRole, changeUserStatus, createUser, getStaffFile, getUserById, listUsers, resetUserPassword } from "./users.service.js";
 import { logActivity } from "../../utils/activityLog.js";
 
 export async function getUsers(req, res, next) {
@@ -160,6 +160,29 @@ export async function updateFinanceAccess(req, res, next) {
     if (!result) return res.status(404).json({ success: false, message: "User not found" });
     await logActivity({ userId: req.user.id, action: "USER_FINANCE_ACCESS_CHANGED", entity: "User", entityId: req.params.id, oldValue: result.before, newValue: result.after, req });
     return res.json({ success: true, data: result.user });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function getFile(req, res, next) {
+  try {
+    const file = await getStaffFile(req.params.id, req.user.organizationId);
+    if (!file) return res.status(404).json({ success: false, message: "الموظف غير موجود" });
+    return res.status(200).json({ success: true, data: file });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function resetPassword(req, res, next) {
+  try {
+    const parsed = resetPasswordSchema.safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: parsed.error.issues[0].message });
+    const user = await resetUserPassword({ id: req.params.id, password: parsed.data.password, actor: req.user });
+    if (!user) return res.status(404).json({ success: false, message: "الموظف غير موجود" });
+    logActivity({ userId: req.user.id, action: "USER_PASSWORD_RESET", entity: "User", entityId: user.id, req });
+    return res.status(200).json({ success: true, message: "تم تعيين كلمة مرور جديدة وإنهاء جلسات الموظف", data: user });
   } catch (error) {
     next(error);
   }

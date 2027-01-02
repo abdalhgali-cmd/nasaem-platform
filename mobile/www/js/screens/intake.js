@@ -21,6 +21,7 @@ import { MAX_PILGRIMS_PER_GUARANTOR, emptyGuarantor, guarantorOf, guarantorsPayl
 import { isUmrahPackage, umrahNeedsGuarantor, umrahTravelDateRequired, validateUmrahContacts, validateUmrahTravelDate, UMRAH_TRAVEL_DATE_NOTE } from "../umrah-view.js";
 import { EGYPT_AIR_ROUTE_DEFAULTS, egyptTicketWanted, egyptVariantEntryMode, validateEgyptRoute, validateEgyptTicket } from "../egypt-view.js";
 import { selectOptions } from "../egypt-view.js";
+import { documentProblem } from "../document-check.js";
 import { QUALITY_MESSAGES, analyzePassportFile } from "../passport-quality.js";
 
 // Egypt: a passport slot offers the camera and the gallery, with a preview
@@ -722,6 +723,21 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
     moveTo(jump.dataset.goStep);
   });
 
+  // The photo is refused here when it is not the document asked for, while
+  // the customer still has the camera in hand.
+  function verifyDocument(slot, file) {
+    documentProblem(slot.requirement?.id, file).then((reason) => {
+      if (!reason || submitting || state.files.get(slot.key) !== file) return;
+      syncData();
+      state.files.delete(slot.key);
+      state.quality.delete(slot.key);
+      revokePreview(slot.key);
+      renderForm();
+      const errorEl = stepBody.querySelector(`[data-slot="${CSS.escape(slot.key)}"] .slot-error`);
+      if (errorEl) { errorEl.textContent = reason; errorEl.hidden = false; }
+    });
+  }
+
   // One set of listeners for the whole form (it is re-drawn in place).
   stepBody.addEventListener("input", (event) => {
     if (isBusy() || event.target.matches?.("[data-slot-input]")) return;
@@ -767,6 +783,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
           if (!result.pdf && typeof URL.createObjectURL === "function") state.previews.set(slot.key, URL.createObjectURL(file));
           else state.previews.delete(slot.key);
           renderForm();
+          verifyDocument(slot, file);
         });
         input.value = "";
         return;
@@ -775,6 +792,7 @@ export async function renderIntakeScreen({ bodyEl, setTitle, item, allowMultiple
       revokePreview(slot.key);
       if (file.type.startsWith("image/") && typeof URL.createObjectURL === "function") state.previews.set(slot.key, URL.createObjectURL(file));
       renderForm();
+      verifyDocument(slot, file);
       return;
     }
     if (input.id === "confirmTotal") return;

@@ -58,7 +58,7 @@ test("the approved screens keep their look", async ({ page }) => {
     await expect(page).toHaveScreenshot(`${name}.png`, { animations: "disabled", maxDiffPixelRatio: 0.03 });
   };
   // A picture test only: a test price opens the count page, nothing is sent,
-  // the only package is chosen by itself, and the hour written under the form does not move.
+  // the package is chosen by hand (the chooser stays open even for one), and the hour written under the form does not move.
   await page.route("**/services/public/packages", async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -76,6 +76,7 @@ test("the approved screens keep their look", async ({ page }) => {
   await same("home");
   await openHomeService(page, "umrah");
   await page.locator("#startRequestBtn").click();
+  await page.locator(".package-card").click();
   await expectStep(page, "count");
   await page.locator('[data-count="1"]').click();
   await expect(page.locator("#stepPhoto img")).toBeVisible();
