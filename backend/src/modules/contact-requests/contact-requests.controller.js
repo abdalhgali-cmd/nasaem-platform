@@ -1,4 +1,5 @@
 import { staffRoles } from "../../middleware/auth.middleware.js";
+import { claimView, isEmployee } from "../contact-request-workflow/staff-visibility.js";
 import { receivedSchema } from "../payment-settlement/payment-settlement.controller.js";
 import { RECONCILIATION_KINDS } from "../payment-settlement/payment-reconciliation.js";
 import { PRICE_UNAVAILABLE_MESSAGE } from "../contact-request-pricing/fixed-price.js";
@@ -178,7 +179,8 @@ export async function getContactRequest(req, res, next) {
     if (!contactRequest) {
       return res.status(404).json({ success: false, message: "Contact request not found" });
     }
-    return res.status(200).json({ success: true, data: contactRequest });
+    // S-04: an employee sees an unassigned request masked until they claim it.
+    return res.status(200).json({ success: true, data: req.staffView === "CLAIM" ? claimView(contactRequest) : contactRequest });
   } catch (error) {
     next(error);
   }
@@ -189,6 +191,8 @@ function listFilters(req) {
   const str = (value, max) => (typeof value === "string" ? value.slice(0, max) : undefined);
   return {
     organizationId: req.user.organizationId,
+    // S-04: an employee's lists hold only their own, unassigned and offered requests.
+    visibleTo: isEmployee(req) ? req.user.id : undefined,
     // "mine" is resolved to the acting staff member, never trusted from the client.
     assignedUserId: req.query.assignedUserId === "mine" ? req.user.id : str(req.query.assignedUserId, 40),
     status: req.query.status,

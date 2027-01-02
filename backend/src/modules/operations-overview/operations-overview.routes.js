@@ -4,6 +4,7 @@
 // open requests themselves with the same stage the customer sees; nothing is
 // stored or estimated.
 import { Router } from "express";
+import { isEmployee } from "../contact-request-workflow/staff-visibility.js";
 import prisma from "../../config/database.js";
 import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
 import { SERVICE_KINDS, deriveRequestProgress } from "../contact-request-progress/request-progress.js";
@@ -78,8 +79,8 @@ async function lastActions(rows) {
   return new Map(logs.map((log) => [log.entityId, { action: log.action, at: log.createdAt, by: log.user?.fullName || null }]));
 }
 
-export async function operationsOverview({ organizationId, bucket = "open", department, assignedUserId, search, createdFrom, createdTo, page = 1, limit = 30, now = new Date() }) {
-  const where = { ...contactRequestListWhere({ organizationId, assignedUserId, search, createdFrom, createdTo }), status: { not: "CLOSED" } };
+export async function operationsOverview({ visibleTo, organizationId, bucket = "open", department, assignedUserId, search, createdFrom, createdTo, page = 1, limit = 30, now = new Date() }) {
+  const where = { ...contactRequestListWhere({ visibleTo, organizationId, assignedUserId, search, createdFrom, createdTo }), status: { not: "CLOSED" } };
   const totals = Object.fromEntries(Object.keys(BUCKETS).map((key) => [key, 0]));
   const departments = new Map();
   const rows = [];
@@ -126,6 +127,8 @@ router.get("/", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), as
     const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined);
     const bucket = text(req.query.bucket, 30);
     const data = await operationsOverview({
+      // S-04: an employee's board holds only their own, unassigned and offered requests.
+      visibleTo: isEmployee(req) ? req.user.id : undefined,
       organizationId: req.user.organizationId, bucket: BUCKETS[bucket] ? bucket : "open", department: text(req.query.department, 30),
       assignedUserId: req.query.assignedUserId === "mine" ? req.user.id : text(req.query.assignedUserId, 60),
       search: text(req.query.search, 100), createdFrom: req.query.createdFrom, createdTo: req.query.createdTo,

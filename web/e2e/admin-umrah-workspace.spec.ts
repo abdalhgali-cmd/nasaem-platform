@@ -253,7 +253,12 @@ test.describe.serial("Umrah Case Workspace", () => {
     const employee = await staffPage(browser, admin, "EMPLOYEE");
     await employee.page.goto(`${WEB}/admin/umrah`);
     await employee.page.getByLabel("بحث", { exact: true }).fill(phone);
-    await expect(employee.page.locator(`a[data-umrah-id="${requestId}"]`)).toBeVisible();
+    // S-04: the case was claimed by another employee earlier in this file, so it
+    // is not in this employee's list (own, unassigned and offered requests only).
+    const listed = await employee.page.request.get(`${BACKEND}/api/contact-requests`, { params: { search: phone } });
+    expect(listed.ok()).toBeTruthy();
+    expect((await listed.json()).data.map((r: { id: string }) => r.id)).not.toContain(requestId);
+    await expect(employee.page.locator(`a[data-umrah-id="${requestId}"]`)).toHaveCount(0);
     await expect(employee.page.getByRole("link", { name: "المجموعات والباقات" })).toBeVisible();
     await employee.context.close();
 

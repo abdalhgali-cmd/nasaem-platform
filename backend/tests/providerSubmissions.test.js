@@ -118,6 +118,9 @@ describe("provider package builder", () => {
     const login = await employeeAgent.post("/api/auth/login").send({ email, password: "TestPass@12345" });
     assert.equal(login.status, 200, JSON.stringify(login.body));
 
+    // S-04: the case's providers are part of the claimed view.
+    assert.equal((await employeeAgent.get(`/api/contact-requests/${contactRequest.id}/providers`)).body.code, "CLAIM_REQUIRED");
+    assert.equal((await employeeAgent.post(`/api/contact-requests/${contactRequest.id}/claim`).send({})).status, 200);
     const res = await employeeAgent.get(`/api/contact-requests/${contactRequest.id}/providers`);
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.ok(res.body.data.some((provider) => provider.id === visible.id));

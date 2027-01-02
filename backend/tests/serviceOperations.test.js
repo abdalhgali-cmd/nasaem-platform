@@ -105,7 +105,7 @@ describe("assignment", () => {
 });
 
 describe("permissions", () => {
-  test("a department closed to its members: others read but do not change or claim, unless assigned", async () => {
+  test("a department closed to its members: others neither read, change nor claim, unless assigned", async () => {
     const { organization, admin, client } = await org();
     const [member, other] = [await client("EMPLOYEE"), await client("EMPLOYEE")];
     const { visaType } = await createTestVisa(staffClient(await createStaffUser({ role: "ADMIN" })));
@@ -117,7 +117,11 @@ describe("permissions", () => {
     assert.equal((await note(member)).body.code, "CLAIM_REQUIRED", "a member passes the department gate and meets the claim");
     assert.equal((await note(other)).body.code, "DEPARTMENT_ONLY");
     assert.equal((await other.post(`/api/contact-requests/${request.id}/claim`).send({})).body.code, "DEPARTMENT_ONLY");
-    assert.equal((await other.get(`/api/contact-requests/${request.id}`)).status, 200);
+    // S-04: outside a closed department the request is not readable either.
+    const read = await other.get(`/api/contact-requests/${request.id}`);
+    assert.equal(read.status, 403);
+    assert.equal(read.body.code, "DEPARTMENT_ONLY");
+    assert.equal((await member.get(`/api/contact-requests/${request.id}`)).body.data.accessView, "CLAIM", "a member sees the claim view");
     assert.equal((await admin.patch(`/api/contact-requests/${request.id}/assign`).send({ assignedUserId: other.user.id })).status, 200);
     assert.equal((await note(other)).status, 201, "assigned to them by the manager");
   });

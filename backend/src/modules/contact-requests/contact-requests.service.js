@@ -1,4 +1,5 @@
 import path from "path";
+import { employeeVisibleWhere } from "../contact-request-workflow/staff-visibility.js";
 import { classifyTransferReference, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
 import prismaPackage from "@prisma/client";
 import { withMaskedTravelers } from "../../utils/passportMask.js";
@@ -726,7 +727,7 @@ export const SERVICE_KIND_FILTERS = Object.freeze({
   },
 });
 
-export function contactRequestListWhere({ status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo }) {
+export function contactRequestListWhere({ visibleTo, status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo }) {
   const from = parseDay(createdFrom, false);
   const to = parseDay(createdTo, true);
   const where = {
@@ -745,11 +746,13 @@ export function contactRequestListWhere({ status, organizationId, assignedUserId
         : {}),
     ...contactRequestSearchWhere(search),
   };
+  // S-04: AND-wrapped next to the service filter, so neither OR is replaced.
+  if (visibleTo) where.AND = [...(where.AND || []), employeeVisibleWhere(visibleTo)];
   return where;
 }
 
-export async function listContactRequests({ page, limit, skip, status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo, sort, stage, packageKind, focus }) {
-  const where = contactRequestListWhere({ status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo });
+export async function listContactRequests({ visibleTo, page, limit, skip, status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo, sort, stage, packageKind, focus }) {
+  const where = contactRequestListWhere({ visibleTo, status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo });
   if (!UMRAH_FOCUS.includes(focus)) focus = undefined;
 
   // Umrah queue views order or filter by facts derived from the whole case

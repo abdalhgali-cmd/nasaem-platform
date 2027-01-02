@@ -157,7 +157,7 @@ router.post("/:id/payment-access/rate", paymentAccessLimiter, confirmRateHandler
 router.post("/:id/payment-access/receipt", paymentAccessLimiter, requireFeatureEnabled("CUSTOMER_UPLOAD"), handleReceiptUpload, postPaymentAccessReceipt);
 
 // Staff: customer message delivery records for a case + manual retry.
-router.get("/:id/customer-messages", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), getCustomerMessages);
+router.get("/:id/customer-messages", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getCustomerMessages);
 router.post("/:id/customer-messages/confirmation", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), retryCustomerConfirmation);
 
 // ACCOUNTANT reads requests (list + detail) for the financial context of a
