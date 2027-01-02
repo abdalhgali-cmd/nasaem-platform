@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ShiftHandoff } from "@/components/admin/shift-handoff";
+import { ACTION_LABEL } from "@/lib/case-actions";
 import { API_URL } from "@/lib/api-url";
 import { CaseWorkflowPanel, PAYMENT_LABEL } from "@/components/sections/case-workflow-panel";
 import { EgyptCasePanel } from "@/components/admin/egypt/egypt-case-panel";
@@ -137,6 +138,7 @@ type CaseDocument = {
   requirementId: string | null;
   supersededAt: string | null;
   classification?: string;
+  documentCheck?: { expected: string; result: string } | null;
   createdAt: string;
 };
 
@@ -238,35 +240,6 @@ type TimelineEntry = {
   action: string;
   createdAt: string;
   user: { id: string; fullName: string } | null;
-};
-
-// The audit trail records machine actions; staff read Arabic. An action
-// with no entry here falls back to its raw name rather than being hidden —
-// a timeline that silently drops events it doesn't recognise is worse than
-// one that occasionally shows a code.
-const ACTION_LABEL: Record<string, string> = {
-  CONTACT_REQUEST_RECEIVED: "استلام الطلب",
-  CONTACT_REQUEST_STATUS_CHANGED: "تغيير حالة الطلب",
-  CONTACT_REQUEST_ASSIGNED: "إسناد الطلب لموظف",
-  CONTACT_REQUEST_UNASSIGNED: "إلغاء إسناد الطلب",
-  CONTACT_REQUEST_DOCUMENT_UPLOADED: "رفع مستند",
-  CONTACT_REQUEST_DOCUMENT_REVIEWED: "مراجعة مستند",
-  CONTACT_REQUEST_INVOICE_SET: "تحديد السعر",
-  CONTACT_REQUEST_INVOICE_APPROVED: "موافقة العميل على السعر",
-  CONTACT_REQUEST_INVOICE_REJECTED: "رفض العميل للسعر",
-  CONTACT_REQUEST_OFFER_ADDED: "إضافة عرض",
-  CONTACT_REQUEST_OFFER_SELECTED: "اختيار العميل لعرض",
-  CONTACT_REQUEST_TRANSFER_MARKED_SENT: "إعلان العميل عن التحويل",
-  CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED: "رفع إشعار الدفع",
-  CONTACT_REQUEST_PAYMENT_CONFIRMED: "تأكيد الدفع",
-  CONTACT_REQUEST_PAYMENT_REJECTED: "رفض إيصال الدفع",
-  CONTACT_REQUEST_EXECUTION_STARTED: "بدء التنفيذ",
-  CONTACT_REQUEST_AUTO_COMPLETED: "إغلاق تلقائي بعد التسليم",
-  TASK_CREATED: "إنشاء مهمة",
-  TASK_COMPLETED: "إنهاء مهمة",
-  PROVIDER_SUBMISSION_CREATED: "تجهيز إرسال للجهة",
-  PROVIDER_SUBMITTED: "إرسال الحالة للجهة",
-  CASE_NOTE_ADDED: "إضافة ملاحظة داخلية",
 };
 
 type CaseNoteEntry = {
@@ -1053,6 +1026,13 @@ function TravelersTab({ caseRow }: { caseRow: CaseRow }) {
   );
 }
 
+// The kind of page only (backend document-type.js); the decision stays with staff.
+const DOCUMENT_CHECK: Record<string, (name: string) => string> = {
+  RECOGNIZED: (name) => `يظهر في الصورة أنها ${name}.`,
+  UNCERTAIN: (name) => `لم يتأكد النظام أنها ${name}: افتحها وراجعها.`,
+  NOT_CHECKED: (name) => `لم يُفحص نوع الملف آليًا: تأكد أنه ${name}.`,
+};
+
 function DocumentsTab({
   caseRow,
   busy,
@@ -1141,6 +1121,11 @@ function DocumentsTab({
                     </span>
                   </div>
                   <p className="mt-1 text-muted-foreground">{formatDate(document.createdAt)}</p>
+                  {document.documentCheck && !document.supersededAt ? (
+                    <p className={`mt-1 font-bold ${document.documentCheck.result === "RECOGNIZED" ? "text-[var(--nh-success-ink)]" : "text-[var(--nh-warning-ink)]"}`} data-testid="document-check">
+                      {DOCUMENT_CHECK[document.documentCheck.result]?.(document.documentCheck.expected === "PASSPORT" ? "جواز سفر" : "إقامة")}
+                    </p>
+                  ) : null}
                   {document.reviewNote ? (
                     <p className="mt-1 text-muted-foreground">ملاحظة المراجعة: {document.reviewNote}</p>
                   ) : null}

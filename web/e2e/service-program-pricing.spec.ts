@@ -6,7 +6,7 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 // not match, and the official invoice. Synthetic data only.
 const BACKEND = "http://localhost:5000";
 const headers = { Origin: "http://localhost:3000" };
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
 let restore: (() => Promise<void>) | null = null;

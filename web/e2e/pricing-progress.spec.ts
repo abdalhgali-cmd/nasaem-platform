@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { devices, expect, test, type BrowserContext, type Page, type Request, type Route } from "@playwright/test";
 import { fillIntake, openAppHome } from "./app-steps";
 import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
@@ -10,8 +12,8 @@ import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from ".
 
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 
 test.describe.serial("pricing modes and interactive progress", () => {

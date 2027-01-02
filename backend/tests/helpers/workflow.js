@@ -1,5 +1,6 @@
 import "../env.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import prisma from "../../src/config/database.js";
 import { signTrackingToken } from "../../src/utils/jwt.js";
 import { normalizePhone } from "../../src/utils/phone.js";
@@ -9,7 +10,8 @@ import { app, request, uniqueSuffix } from "./api.js";
 // a test fixture (names/codes start with "TEST-WF"); nothing resembles a real
 // agency requirement, price or account.
 
-export const PDF = () => Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+// Each call is a different file: the same receipt file for two requests is a duplicate.
+export const PDF = () => Buffer.from(`%PDF-1.4\n%${randomUUID()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 
 export function testPhone() {
   return `091${uniqueSuffix().slice(-7)}`;

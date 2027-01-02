@@ -15,8 +15,8 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
-const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const TINY_PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
 // A synthetic passport-style test image shipped with the backend tests (no real person).
 const SAMPLE_PASSPORT = fs.readFileSync(path.resolve(__dirname, "../../backend/tests/fixtures/passport-mrz-sample.png"));
 const SHOTS = process.env.EGYPT_SHOTS_DIR || "";

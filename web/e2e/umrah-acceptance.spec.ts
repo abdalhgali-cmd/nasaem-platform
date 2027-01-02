@@ -13,7 +13,7 @@ import { assertNoHorizontalOverflow, loginAsSeededAdmin, readTrackingLoginCode }
 const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 const headers = { Origin: WEB };
 
 async function signInToTrack(page: Page, phone: string) {

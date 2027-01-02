@@ -118,6 +118,8 @@ export async function storeContactRequest(req, res, next) {
     }
 
     const contactRequest = await createContactRequest(parsed.data, req, req.files);
+    // A photo that is not the document asked for (document-type.js): nothing was created.
+    if (contactRequest?.refusal) return sendRefusal(res, contactRequest.refusal);
 
     // Platform 3.0 Phase 6: a file tagged with documentRequirementIds that
     // fails that requirement's own MIME/size/max-files rules — the whole
@@ -511,6 +513,7 @@ export async function confirmPayment(req, res, next) {
     if (received && !received.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "أدخل المبلغ المستلم والعملة كما في كشف البنك." });
     const result = await confirmContactRequestPayment(id, req.user.id, {
       received: received?.data ?? null,
+      transferReference: typeof req.body?.transferReference === "string" && req.body.transferReference.trim() ? req.body.transferReference.slice(0, 80) : undefined,
       reason: typeof req.body?.reason === "string" ? req.body.reason : undefined,
       // A duplicate bank reference can be confirmed only by an administrator,
       // with a written reason (the accountant role cannot override it).

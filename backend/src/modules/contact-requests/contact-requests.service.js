@@ -1,5 +1,5 @@
 import path from "path";
-import { classifyTransferReference } from "../payment-settlement/transfer-reference.js";
+import { classifyTransferReference, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
 import prismaPackage from "@prisma/client";
 import { withMaskedTravelers } from "../../utils/passportMask.js";
 import { validateEgyptIntake } from "../egypt-clearance/egypt-intake-validation.js";
@@ -41,6 +41,7 @@ import {
   OUTCOME_LABELS,
   STATUS_LABELS,
 } from "../contact-request-tracking/contact-request-tracking.status.js";
+import { checkDocumentType } from "../document-recognition/document-type.js";
 import { maybeRunPassportOcr } from "../passport-ocr/passport-ocr.service.js";
 import { getPublicChecklist } from "../requirements/requirements.service.js";
 import { deriveSlaState, syncCaseTasks } from "../case-tasks/case-tasks.service.js";
@@ -233,6 +234,7 @@ async function createContactRequestOnce(data, req, files) {
   // files tagged with a requirementId whose ocrEnabled is set (see the
   // validation loop below, which also builds requirementsById).
   const ocrResults = new Array(files.length).fill(null);
+  const documentChecks = [];
   // Egypt security approval: minimal retention — only an MRZ-found signal.
   const ocrSignalOnly = data.visaTypeId
     ? isEgyptClearanceCode((await prisma.visaType.findUnique({ where: { id: data.visaTypeId }, select: { code: true } }))?.code)
@@ -278,6 +280,9 @@ async function createContactRequestOnce(data, req, files) {
         return { error: "MAX_FILES_REACHED", details: { requirementId, maxFiles: requirement.maxFiles } };
       }
 
+      const typeCheck = await checkDocumentType(requirement, file);
+      if (typeCheck.refusal) return { refusal: { status: 422, ...typeCheck.refusal, details: { requirementId, fileIndex: i, fileName: file.originalname } } };
+      documentChecks[i] = typeCheck.check;
       ocrResults[i] = await maybeRunPassportOcr(requirement, file, { signalOnly: ocrSignalOnly });
     }
   }
@@ -429,6 +434,7 @@ async function createContactRequestOnce(data, req, files) {
                     requirementId: documentRequirementIds[index] || null,
                     ocrResult: ocrResults[index] ?? undefined,
                     qualitySignal: qualitySignals[index] ?? undefined,
+                    documentCheck: documentChecks[index] ?? undefined,
                     fileName: file.originalname,
                     storagePath: prepareFileForStorage(file),
                     mimeType: file.mimetype,
@@ -489,6 +495,7 @@ async function createContactRequestOnce(data, req, files) {
                   guarantorId: fileGuarantorId(index),
                   ocrResult: ocrResults[index] ?? undefined,
                   qualitySignal: qualitySignals[index] ?? undefined,
+                  documentCheck: documentChecks[index] ?? undefined,
                   fileName: file.originalname,
                   storagePath: prepareFileForStorage(file),
                   mimeType: file.mimetype,
@@ -695,7 +702,7 @@ function contactRequestSearchWhere(search) {
 const REQUEST_STATUSES = new Set(["NEW", "CONTACTED", "CLOSED"]);
 const PAYMENT_STATUSES = new Set(["NOT_REQUIRED", "AWAITING_TRANSFER", "UNDER_REVIEW", "CONFIRMED"]);
 
-function parseDay(value, endOfDay) {
+export function parseDay(value, endOfDay) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
   const date = new Date(value.length === 10 ? `${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z` : value);
   return Number.isNaN(date.getTime()) ? null : date;
@@ -1216,7 +1223,7 @@ export async function createOffer(contactRequestId, data, userId) {
 // the other is refused (PAYMENT_NOT_UNDER_REVIEW), and only the winner is
 // audited and announced. Accepting the payment also accepts its pending
 // receipts; it means "awaiting execution", nothing more.
-export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, referenceReviewNote, canOverrideDuplicate = false, received = null } = {}) {
+export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, referenceReviewNote, canOverrideDuplicate = false, received = null, transferReference: bankReference } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.CONFIRM_PAYMENT, contactRequest) || confirmWithoutReceiptRefusal(contactRequest, reason);
     if (refusal) refuseWith(refusal);
@@ -1229,9 +1236,19 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     // are still caught. Only an administrator may confirm anyway, with a
     // written reason (audited); the accountant cannot.
     const receiptDocument = currentReceiptDocument(contactRequest);
+    // The reference finance read on the bank statement replaces what the
+    // customer typed or the picture said, and is checked like any other.
+    if (bankReference && receiptDocument) {
+      const corrected = normalizeTransferReference(bankReference);
+      if (!corrected) refuseWith({ status: 400, code: "TRANSFER_REFERENCE_INVALID", message: "الرقم المرجعي غير صحيح. اكتبه كما في كشف البنك (أحرف وأرقام، 4 إلى 40)." });
+      if (corrected !== receiptDocument.transferReference) {
+        await tx.contactRequestDocument.update({ where: { id: receiptDocument.id }, data: { transferReference: corrected } });
+        receiptDocument.transferReference = corrected;
+      }
+    }
     const matches = await classifyTransferReference(tx, {
       contactRequestId, organizationId: contactRequest.organizationId,
-      settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null,
+      settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null, contentSha256: receiptDocument?.contentSha256 ?? null,
     });
     const duplicates = matches.exact;
     const override = String(duplicateOverrideReason || "").trim();
@@ -1252,8 +1269,8 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
         status: 409,
         code: "DUPLICATE_TRANSFER_REFERENCE",
         message: canOverrideDuplicate
-          ? "الرقم المرجعي لهذا التحويل مستخدم في طلب آخر. تحقق من وصول المبلغ مرتين قبل التأكيد، واكتب سبب التأكيد (5 أحرف على الأقل)."
-          : "الرقم المرجعي لهذا التحويل مستخدم في طلب آخر. لا يمكن تأكيده إلا من مدير بعد التحقق.",
+          ? "إشعار هذا التحويل أو رقمه المرجعي مستخدم في طلب آخر. تحقق من وصول المبلغ مرتين قبل التأكيد، واكتب سبب التأكيد (5 أحرف على الأقل)."
+          : "إشعار هذا التحويل أو رقمه المرجعي مستخدم في طلب آخر. لا يمكن تأكيده إلا من مدير بعد التحقق.",
         details: { transferReference: receiptDocument.transferReference, requests: duplicates.map((d) => ({ reference: d.reference, paymentStatus: d.paymentStatus, receiptStatus: d.receiptStatus })) },
       });
     }

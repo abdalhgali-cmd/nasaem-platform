@@ -13,7 +13,7 @@ import { createStaffUser, staffClient } from "./helpers/staff.js";
 // execution -> final delivery. The customer side is checked through phone
 // tracking; the staff side through the case detail. All three must agree.
 
-const PDF = () => Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 
 const JOURNEYS = [
   // Flights, ferries and hotels have no document requirement in the seeded

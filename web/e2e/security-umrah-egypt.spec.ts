@@ -11,7 +11,7 @@ import { loginAsSeededAdmin } from "./helpers";
 const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from("%PDF-1.4\n%%EOF");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n%%EOF`);
 const H = { Origin: WEB };
 
 async function staff(browser: Browser, admin: Page, role: "EMPLOYEE" | "ACCOUNTANT") {

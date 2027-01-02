@@ -1,6 +1,7 @@
 import "./env.js";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 import prisma from "../src/config/database.js";
 import { terminateOcrWorker } from "../src/modules/passport-ocr/passport-ocr.service.js";
@@ -60,8 +61,8 @@ describe("Egypt Security Approval — multi-traveler request", () => {
       .field("documentLabels", JSON.stringify(["صورة الجواز", "صورة الجواز"]))
       .field("documentRequirementIds", JSON.stringify([passportRequirement.id, passportRequirement.id]))
       .field("documentTravelerIndexes", JSON.stringify(["0", "1"]))
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01]), { filename: "traveler-one-passport.png", contentType: "image/png" })
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x02]), { filename: "traveler-two-passport.png", contentType: "image/png" });
+      .attach("documents", PASSPORT_PHOTO, { filename: "traveler-one-passport.png", contentType: "image/png" })
+      .attach("documents", PASSPORT_PHOTO, { filename: "traveler-two-passport.png", contentType: "image/png" });
 
     assert.equal(createRes.status, 201, JSON.stringify(createRes.body));
 

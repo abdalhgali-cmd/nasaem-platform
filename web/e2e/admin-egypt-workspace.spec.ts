@@ -13,7 +13,7 @@ const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const AIR = "VISA-EGYPT-CLEARANCE-AIR";
 const PASSPORT = path.join(__dirname, "fixtures", "passport-mrz-sample.png");
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 
 function khartoumDay(offsetDays = 0) {
   const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Khartoum", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).split("-").map(Number);

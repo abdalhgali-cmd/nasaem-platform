@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { fillApplication, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
@@ -8,7 +10,7 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 // price is a fixture typed by «staff».
 const BACKEND = "http://localhost:5000";
 const headers = { Origin: "http://localhost:3000" };
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
 const image = { name: "doc.png", mimeType: "image/png", buffer: PNG };
 const PDF = { name: "visa.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF") };
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);

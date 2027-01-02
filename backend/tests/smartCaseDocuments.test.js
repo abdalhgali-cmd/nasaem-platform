@@ -1,6 +1,7 @@
 import "./env.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 
 // Smart Case Operations — Release A: document versioning (replacing a
@@ -35,7 +36,7 @@ async function loginTrackingAgent(phone) {
 }
 
 function attachPng(req) {
-  return req.attach("file", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "doc.png", contentType: "image/png" });
+  return req.attach("file", PASSPORT_PHOTO, { filename: "doc.png", contentType: "image/png" });
 }
 
 describe("document versioning and traveler-scoped document ownership", () => {
@@ -65,7 +66,7 @@ describe("document versioning and traveler-scoped document ownership", () => {
       .field("serviceId", service.id)
       .field("documentLabels", JSON.stringify(["جواز السفر"]))
       .field("documentRequirementIds", JSON.stringify([requirementId]))
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: "v1.png", contentType: "image/png" });
+      .attach("documents", PASSPORT_PHOTO, { filename: "v1.png", contentType: "image/png" });
     assert.equal(createRes.status, 201, JSON.stringify(createRes.body));
     const contactRequestId = createRes.body.data.id;
 
@@ -187,8 +188,8 @@ describe("document versioning and traveler-scoped document ownership", () => {
       .field("documentLabels", JSON.stringify(["صورة الجواز — المسافر الأول", "صورة الجواز — المسافر الثاني"]))
       .field("documentRequirementIds", JSON.stringify([travelerRequirementId, travelerRequirementId]))
       .field("documentTravelerIndexes", JSON.stringify(["0", "1"]))
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x01]), { filename: "t1.png", contentType: "image/png" })
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x02]), { filename: "t2.png", contentType: "image/png" });
+      .attach("documents", PASSPORT_PHOTO, { filename: "t1.png", contentType: "image/png" })
+      .attach("documents", PASSPORT_PHOTO, { filename: "t2.png", contentType: "image/png" });
 
     assert.equal(createRes.status, 201, JSON.stringify(createRes.body));
 

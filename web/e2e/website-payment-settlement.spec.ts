@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { expect, test, type Route } from "@playwright/test";
 
 // /track at phone width (360px) against a mocked tracking API — the cases the
@@ -15,8 +17,8 @@ import { expect, test, type Route } from "@playwright/test";
 // payment-recovery.spec.ts.
 
 const API = "http://localhost:5000/api";
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 
 test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
 

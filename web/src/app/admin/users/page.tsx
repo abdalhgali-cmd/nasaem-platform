@@ -4,10 +4,10 @@ import { BranchesManager } from "@/components/admin/branches-manager";
 import { StaffUsersManager } from "@/components/admin/staff-users-manager";
 
 export const metadata: Metadata = {
-  title: "المستخدمون — مركز التحكم — نسائم الحرمين",
+  title: "الموظفون — مركز التحكم — نسائم الحرمين",
   description: "إدارة حسابات موظفي نسائم الحرمين وأدوارهم وحالاتهم.",
 };
 
 export default function AdminUsersPage() {
-  return <AdminShell title="المستخدمون" description="إدارة الموظفين والحسابات الداخلية من خلال الصلاحيات الحالية."><StaffUsersManager /><BranchesManager /></AdminShell>;
+  return <AdminShell title="الموظفون" description="الحسابات والخدمات والصلاحيات ومتابعة العمل. الإسناد اختياري: يمكنك تنفيذ أي طلب بنفسك دون موظف."><StaffUsersManager /><BranchesManager /></AdminShell>;
 }

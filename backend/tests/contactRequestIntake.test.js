@@ -1,6 +1,7 @@
 import "./env.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { PASSPORT_PHOTO } from "./helpers/passport-photo.js";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
 
 // Covers the Public Service Intake fields added to the existing, previously
@@ -204,11 +205,11 @@ describe("service intake — extended contact request creation", () => {
       .field("documentRequirementIds", JSON.stringify([passport.id, ""]))
       .field("documentTravelerIndexes", JSON.stringify(["0", ""]))
       .field("documentLabels", JSON.stringify(["صورة الجواز", "الصورة الشخصية"]))
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+      .attach("documents", PASSPORT_PHOTO, {
         filename: "passport.png",
         contentType: "image/png",
       })
-      .attach("documents", Buffer.from([0x89, 0x50, 0x4e, 0x47]), {
+      .attach("documents", PASSPORT_PHOTO, {
         filename: "photo.png",
         contentType: "image/png",
       });

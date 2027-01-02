@@ -181,6 +181,40 @@ export async function changeUserRole({ id, role, actor }) {
   });
 }
 
+// A new temporary password for an employee who lost theirs (recovered from PR
+// #16). Every open session of that account ends. Nobody resets their own here:
+// that needs the current password (auth change-password).
+export async function resetUserPassword({ id, password, actor }) {
+  if (id === actor.id) throw httpError(400, "غيّر كلمة مرورك من صفحة حسابك بكلمة المرور الحالية.", "SELF_PASSWORD_RESET");
+  const existing = await prisma.user.findFirst({ where: { id, organizationId: actor.organizationId }, select: { id: true } });
+  if (!existing) return null;
+  const passwordHash = await hashPassword(password);
+  return prisma.user.update({ where: { id }, data: { passwordHash, sessionVersion: { increment: 1 } }, select: userListSelect });
+}
+
+const DAY = 86_400_000;
+/** One employee's file: account, services, current work and what they did lately. */
+export async function getStaffFile(id, organizationId, now = new Date()) {
+  const user = await prisma.user.findFirst({ where: { id, organizationId }, select: { ...userListSelect, lastLogin: true, workSchedule: true } });
+  if (!user) return null;
+  const own = { organizationId, assignedUserId: id };
+  const [memberships, open, requests, tasks, closed, decisions, activity] = await Promise.all([
+    prisma.staffDepartmentMember.findMany({ where: { userId: id, department: { organizationId } }, select: { available: true, maxOpenCases: true, department: { select: { key: true, name: true, restrictToMembers: true, autoAssign: true } } } }),
+    prisma.contactRequest.count({ where: { ...own, status: { not: "CLOSED" } } }),
+    prisma.contactRequest.findMany({ where: { ...own, status: { not: "CLOSED" } }, orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: 20, select: { id: true, name: true, service: true, dueAt: true, createdAt: true, paymentStatus: true } }),
+    prisma.caseTask.findMany({ where: { assignedUserId: id, status: "OPEN", contactRequest: { organizationId } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, title: true, dueAt: true, contactRequestId: true } }),
+    prisma.contactRequest.count({ where: { ...own, status: "CLOSED", outcome: "COMPLETED", closedAt: { gte: new Date(now - 30 * DAY) } } }),
+    prisma.activityLog.count({ where: { userId: id, organizationId, action: { in: ["CONTACT_REQUEST_PAYMENT_CONFIRMED", "CONTACT_REQUEST_PAYMENT_REJECTED"] }, createdAt: { gte: new Date(now - 30 * DAY) } } }),
+    // What and when only: the values of each change stay in the activity log.
+    prisma.activityLog.findMany({ where: { userId: id, organizationId }, orderBy: { createdAt: "desc" }, take: 30, select: { id: true, action: true, entity: true, entityId: true, createdAt: true } }),
+  ]);
+  return {
+    user, requests, tasks, activity,
+    services: memberships.map((m) => ({ ...m.department, available: m.available, maxOpenCases: m.maxOpenCases })),
+    counts: { open, completed30Days: closed, paymentDecisions30Days: decisions },
+  };
+}
+
 // The independent financial authorization of an operational employee. A super
 // admin gives it, never to themselves (they are not an employee), and it ends
 // with a change of role.

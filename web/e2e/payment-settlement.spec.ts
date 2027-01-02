@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { devices, expect, test, type BrowserContext, type Page } from "@playwright/test";
 import path from "node:path";
 import { loginAsSeededAdmin } from "./helpers";
@@ -15,8 +16,8 @@ import { loginAsSeededAdmin } from "./helpers";
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
 const SHOTS = process.env.EGYPT_SHOTS_DIR || "";
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
 test.describe.serial("USD invoice settled in SDG into an agency-approved account", () => {

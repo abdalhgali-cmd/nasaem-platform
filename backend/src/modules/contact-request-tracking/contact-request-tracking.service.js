@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import { randomInt } from "node:crypto";
 import { trackingScope } from "../../utils/publicOrganization.js";
@@ -25,6 +26,7 @@ import { CUSTOMER_GROUP_SELECT } from "../umrah-groups/umrah-group-schedule.js";
 import { publicPrice } from "../payment-settlement/public-price.js";
 import { getCurrencyRates } from "../flights/flights.service.js";
 import { loadSettlementAccounts, payableOf, resolveSettlement, settlementView } from "../payment-settlement/payment-settlement.service.js";
+import { initialReading, readReceipt } from "../payment-settlement/receipt-reading.js";
 import { classifyTransferReference, normalizeTransferReference } from "../payment-settlement/transfer-reference.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "./customer-checklist.js";
 
@@ -291,6 +293,7 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
   // The receipt is what puts the payment in front of the accountant. This only
   // moves it to "under review": it is never marked paid until staff accept it.
   const discardFile = () => (file?.path ? fs.promises.unlink(file.path).catch(() => undefined) : undefined);
+  const contentSha256 = crypto.createHash("sha256").update(file.buffer || (await fs.promises.readFile(file.path))).digest("hex");
   let result;
   try {
     result = await withLockedRequest(contactRequestId, scope, async (tx, request) => {
@@ -308,7 +311,7 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
       const settlementAccountId = resolved.settlement?.accountId ?? null;
       // Exact (same account) and ambiguous (another account or service) matches
       // are both flagged to the accountant; confirmation applies the rules.
-      const matches = await classifyTransferReference(tx, { contactRequestId, organizationId: request.organizationId, settlementAccountId, transferReference });
+      const matches = await classifyTransferReference(tx, { contactRequestId, organizationId: request.organizationId, settlementAccountId, transferReference, contentSha256 });
       const duplicates = [...matches.exact, ...matches.ambiguous];
       const document = await tx.contactRequestDocument.create({
         data: {
@@ -318,6 +321,8 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
           transferReference,
           settlementAccountId,
           paymentSettlement: resolved.settlement,
+          contentSha256,
+          receiptReading: initialReading(file.mimetype),
           fileName: file.originalname,
           storagePath: path.join("contact-request-documents", file.filename),
           mimeType: file.mimetype,
@@ -357,13 +362,16 @@ export async function recordPaymentReceipt(contactRequestId, scope, file, settle
     organizationId: result.request.organizationId,
     title: "رفع إشعار دفع جديد",
     message: result.duplicates?.length
-      ? `رفع ${result.request.name} إشعار دفع برقم مرجعي مستخدم في طلب آخر (${result.duplicates.map((d) => d.reference).join("، ")}). راجعه قبل التأكيد.`
+      ? `رفع ${result.request.name} إشعار دفع مستخدم في طلب آخر (${result.duplicates.map((d) => d.reference).join("، ")}). راجعه قبل التأكيد.`
       : `رفع ${result.request.name} إشعار الدفع لطلبه، بانتظار المراجعة`,
     type: "CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED",
     contactRequestId,
     alsoRoles: ["ACCOUNTANT"],
   });
   await refreshCaseTasks(contactRequestId);
+  // Not awaited: reading the picture never delays the customer; the worker
+  // finishes what a restart interrupts.
+  if (result.document.receiptReading?.status === "PENDING") readReceipt(result.document.id).catch((error) => console.error("[receipt-reading]", error?.message));
   return { document: result.document };
 }
 

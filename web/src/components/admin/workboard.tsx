@@ -1,17 +1,19 @@
 "use client";
 
-// Open requests by what they wait for (backend operations-overview): counted
-// from the requests themselves, per department and employee, with search by
+// The one inbox (backend operations-overview): every open request with its
+// state, its payment, what is missing, the last thing done and the next step,
+// counted from the requests themselves, per department and employee, with search by
 // order number, name, phone or passport (the number is never shown back).
 import * as React from "react";
 import Link from "next/link";
 import { Loader2, Rocket, Search } from "lucide-react";
 import { adminRequest } from "@/lib/admin-api";
+import { actionLabel } from "@/lib/case-actions";
 import { useAdminUser } from "@/components/admin/admin-shell";
 import { SavedFilters, readFiltersFromUrl, useSearchKey, writeUrl } from "@/components/admin/saved-filters";
 import { Notice, btn, cx } from "@/components/admin/operations/ops-ui";
 
-type Row = { id: string; name: string; service: string; department: string; label: string; priority: string; dueAt: string | null; createdAt: string; assignedTo: string | null; travelers: number; buckets: string[]; expeditedAt: string | null; reservationDeadline: string | null };
+type Row = { source: "contact_request" | "order"; reference: string; next: { owner: "STAFF" | "CUSTOMER"; label: string; href: string }; missing: string[]; payment: { status: string; label: string }; lastAction: { action: string; at: string; by: string | null } | null; id: string; name: string; service: string; department: string; label: string; priority: string; dueAt: string | null; createdAt: string; assignedTo: string | null; travelers: number; buckets: string[]; expeditedAt: string | null; reservationDeadline: string | null };
 type Overview = { totals: Record<string, number>; labels: Record<string, string>; departments: ({ key: string; name: string } & Record<string, number | string>)[]; rows: Row[]; total: number; page: number; limit: number };
 type Staff = { id: string; fullName: string };
 
@@ -72,7 +74,7 @@ export function Workboard() {
   return (
     <div className="mx-auto grid max-w-7xl gap-5 px-4 py-6 sm:px-6 lg:px-10" data-testid="workboard">
       {error ? <Notice tone="error">{error}</Notice> : null}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         {Object.entries(data.labels).map(([key, label]) => (
           <button key={key} type="button" data-testid={`bucket-${key}`} aria-pressed={filters.bucket === key} onClick={() => set({ bucket: key })}
             className={cx("rounded-[14px] border p-3 text-start transition", filters.bucket === key ? "border-primary bg-[var(--nh-primary-soft)]" : "border-border bg-card hover:border-primary")}>
@@ -95,12 +97,21 @@ export function Workboard() {
       <ul className="divide-y divide-border rounded-[14px] border border-border bg-card" data-testid="workboard-rows">
         {!data.rows.length ? <li className="p-6 text-center text-sm text-muted-foreground">لا طلبات مطابقة.</li> : null}
         {data.rows.map((row) => (
-          <li key={row.id}><Link href={`/admin/cases?requestId=${encodeURIComponent(row.id)}`} data-testid={`row-${row.id}`} onClick={() => sessionStorage.setItem("nasaem-admin-board-row", row.id)} className="grid gap-1 px-4 py-3 text-sm transition hover:bg-[var(--nh-primary-soft)] md:grid-cols-[2fr_2fr_1fr_1fr] md:items-center">
-            <span><b className="block">{row.name}</b><span className="text-xs text-muted-foreground">{row.service}{row.travelers > 1 ? ` · ${row.travelers} مسافرين` : ""} · <bdi dir="ltr" className="font-mono">{row.id.slice(-8)}</bdi></span></span>
-            <span>{row.label}{row.expeditedAt ? <span className="mt-1 flex w-fit items-center gap-1 rounded-md bg-[var(--nh-warning-soft)] px-2 py-0.5 text-xs font-bold text-[var(--nh-warning-ink)]"><Rocket className="size-3" />طلب تسريع {time(row.expeditedAt)}</span> : null}{row.reservationDeadline ? <span className="mt-1 block text-xs font-bold text-destructive">مهلة الحجز {time(row.reservationDeadline)}</span> : null}</span>
-            <span className={cx("text-xs", row.buckets.includes("delayed") && "font-bold text-destructive")}>الموعد: {day(row.dueAt)}<span className="block text-muted-foreground">أولوية {PRIORITY[row.priority] || "عادية"}</span></span>
-            <span className="text-xs">{row.assignedTo || (row.buckets.includes("queued") ? "ينتظر موظفًا متاحًا" : "بلا موظف")}<span className="block text-muted-foreground">منذ {day(row.createdAt)}</span></span>
-          </Link></li>
+          <li key={row.id}>
+            <Link href={row.next.href} data-testid={`row-${row.id}`} onClick={() => sessionStorage.setItem("nasaem-admin-board-row", row.id)}
+              className="grid gap-x-4 gap-y-2 px-4 py-3 text-sm transition hover:bg-[var(--nh-primary-soft)] sm:grid-cols-2 xl:grid-cols-[1.6fr_1.5fr_1.7fr_1.1fr] xl:items-start">
+              <span className="min-w-0"><b className="block">{row.name}</b><span className="text-xs text-muted-foreground">{row.service}{row.travelers > 1 ? ` · ${row.travelers} مسافرين` : ""} · <bdi dir="ltr" className="font-mono">{row.reference}</bdi></span>
+                {row.expeditedAt ? <span className="mt-1 flex w-fit items-center gap-1 rounded-md bg-[var(--nh-warning-soft)] px-2 py-0.5 text-xs font-bold text-[var(--nh-warning-ink)]"><Rocket className="size-3" />طلب تسريع {time(row.expeditedAt)}</span> : null}
+                {row.reservationDeadline ? <span className="mt-1 block text-xs font-bold text-destructive">مهلة الحجز {time(row.reservationDeadline)}</span> : null}</span>
+              <span className="min-w-0">{row.label}
+                <span className="mt-1 block text-xs text-muted-foreground" data-testid="row-payment">الدفع: <b className={cx(row.payment.status === "UNDER_REVIEW" && "text-[var(--nh-warning-ink)]", ["CONFIRMED", "PAID"].includes(row.payment.status) && "text-[var(--nh-success-ink)]")}>{row.payment.label}</b></span>
+                {row.missing.length ? <span className="mt-1 block text-xs text-[var(--nh-warning-ink)]" data-testid="row-missing">{row.missing.join(" ")}</span> : null}</span>
+              <span className="min-w-0" data-testid="row-next"><span className={cx("block font-bold", row.next.owner === "STAFF" ? "text-[var(--nh-primary-ink)]" : "text-muted-foreground")}>{row.next.owner === "STAFF" ? "التالي: " : "بانتظار العميل: "}{row.next.label}</span>
+                {row.lastAction ? <span className="mt-1 block text-xs text-muted-foreground">آخر إجراء: {actionLabel(row.lastAction.action)} · {time(row.lastAction.at)}{row.lastAction.by ? ` · ${row.lastAction.by}` : ""}</span> : null}</span>
+              <span className="text-xs"><span className={cx("block", row.buckets.includes("delayed") && "font-bold text-destructive")}>{row.dueAt ? `الموعد: ${day(row.dueAt)}` : `منذ ${day(row.createdAt)}`}{row.priority === "NORMAL" ? "" : ` · أولوية ${PRIORITY[row.priority]}`}</span>
+                {row.assignedTo ? <span className="block text-muted-foreground">{row.assignedTo}</span> : row.buckets.includes("queued") ? <span className="block text-muted-foreground">ينتظر موظفًا متاحًا</span> : null}</span>
+            </Link>
+          </li>
         ))}
       </ul>
       {pages > 1 ? <div className="flex items-center gap-3 text-sm"><button type="button" className={cx(btn.base, btn.secondary, btn.sm)} disabled={data.page <= 1} onClick={() => setFilters((f) => ({ ...f, page: String(data.page - 1) }))}>السابق</button>صفحة {data.page} من {pages}<button type="button" className={cx(btn.base, btn.secondary, btn.sm)} disabled={data.page >= pages} onClick={() => setFilters((f) => ({ ...f, page: String(data.page + 1) }))}>التالي</button></div> : null}

@@ -8,7 +8,7 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 // requirement are created for this run and switched off afterwards.
 
 const BACKEND = "http://localhost:5000";
-const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 const localPhone = () => `09${unique().slice(-8)}`;
 const normalized = (phone: string) => `249${phone.slice(1)}`;

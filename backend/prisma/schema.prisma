@@ -1985,6 +1985,14 @@ model ContactRequestDocument {
   // administrator overrides it with a reason.
   transferReference   String?
   settlementAccountId String?
+  // What kind of document an uploaded photo looks like (document-recognition/):
+  // { expected, result: RECOGNIZED | UNCERTAIN | NOT_CHECKED }. Never its text.
+  documentCheck       Json?
+  // Transfer receipts: the reference and amount read from the picture, a help
+  // for the reviewer and for finding duplicates, never proof of payment; and
+  // the file's own fingerprint (the same file for two requests).
+  receiptReading      Json?
+  contentSha256       String?
   createdAt           DateTime                     @default(now())
   updatedAt           DateTime                     @updatedAt
 
@@ -2003,6 +2011,7 @@ model ContactRequestDocument {
   @@index([requirementId])
   @@index([travelerId])
   @@index([settlementAccountId, transferReference])
+  @@index([contentSha256])
 }
 
 // What a final file is. GENERAL: the service's final output (visa, ticket

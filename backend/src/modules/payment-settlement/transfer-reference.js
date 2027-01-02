@@ -28,23 +28,24 @@ export function normalizeTransferReference(value) {
 //   exact      another request's receipt, same reference, same account: the
 //              same transfer counted twice. Only an administrator may confirm
 //              anyway, with a reason.
+//              The very same file for another request counts as exact too.
 //   ambiguous  the same reference on another (or no) account, or on an order
 //              payment (flights, hotels …): it may be a different bank
 //              operation, so a person must check the bank statement and write
 //              what they found before confirming (accountant or administrator).
 // Rejected receipts and payments and refunds are ignored. Never across
 // organizations.
-export async function classifyTransferReference(db, { contactRequestId, organizationId, settlementAccountId, transferReference }) {
-  if (!transferReference) return { exact: [], ambiguous: [] };
+export async function classifyTransferReference(db, { contactRequestId, organizationId, settlementAccountId, transferReference, contentSha256 = null }) {
+  if (!transferReference && !contentSha256) return { exact: [], ambiguous: [] };
   const receipts = await db.contactRequestDocument.findMany({
     where: {
-      transferReference,
+      OR: [...(transferReference ? [{ transferReference }] : []), ...(contentSha256 ? [{ contentSha256 }] : [])],
       classification: "FINANCIAL_DOCUMENT",
       contactRequestId: { not: contactRequestId },
       status: { not: "REJECTED" },
       ...(organizationId ? { contactRequest: { organizationId } } : {}),
     },
-    select: { id: true, contactRequestId: true, status: true, settlementAccountId: true, contactRequest: { select: { paymentStatus: true, organizationId: true } } },
+    select: { id: true, contactRequestId: true, status: true, settlementAccountId: true, contentSha256: true, contactRequest: { select: { paymentStatus: true, organizationId: true } } },
     orderBy: { createdAt: "asc" },
   });
   const exact = [];
@@ -59,8 +60,10 @@ export async function classifyTransferReference(db, { contactRequestId, organiza
       paymentStatus: row.contactRequest?.paymentStatus ?? null,
       sameAccount: Boolean(settlementAccountId) && row.settlementAccountId === settlementAccountId,
     };
-    (match.sameAccount ? exact : ambiguous).push(match);
+    match.sameFile = Boolean(contentSha256) && row.contentSha256 === contentSha256;
+    (match.sameAccount || match.sameFile ? exact : ambiguous).push(match);
   }
+  if (!transferReference) return { exact, ambiguous };
   // Order payments keep the reference as typed: compared after the same
   // normalization (letters and digits, upper-case).
   const payments = await db.$queryRaw`

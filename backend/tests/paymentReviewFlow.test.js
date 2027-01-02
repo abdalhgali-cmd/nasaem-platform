@@ -7,7 +7,7 @@ import { app, request, registerCustomer, uniqueSuffix, quoteVersion } from "./he
 import { createStaffUser, staffClient } from "./helpers/staff.js";
 import { computeSdgSnapshot } from "../src/modules/finance/fx-snapshot.js";
 
-const PDF = () => Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
 
 async function trackingLogin(phone) {
   const agent = request.agent(app);

@@ -133,6 +133,33 @@ router.patch("/me/availability", requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE",
   }
 });
 
+// The services one employee works on (their memberships, in one save). Work
+// already assigned to them is not taken away.
+router.put("/staff/:userId/services", requireRole("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
+  try {
+    const parsed = z.object({ keys: z.array(z.enum(Object.keys(DEPARTMENT_KEYS))).max(Object.keys(DEPARTMENT_KEYS).length) }).strict().safeParse(req.body || {});
+    if (!parsed.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "اختر الخدمات من القائمة." });
+    const { organizationId } = req.user;
+    const user = await prisma.user.findFirst({ where: { id: req.params.userId, organizationId }, select: { id: true, role: true, status: true, financeAccess: true } });
+    if (!user) return res.status(404).json({ success: false, message: "الموظف غير موجود" });
+    const keys = [...new Set(parsed.data.keys)];
+    const refused = keys.filter((key) => !isEligible(key, user));
+    if (refused.length) return res.status(400).json({ success: false, code: "INVALID_MEMBER", message: `دور الموظف أو حالته لا يسمح بالانضمام إلى: ${refused.map((key) => DEPARTMENT_KEYS[key]).join("، ")}.` });
+    const before = await prisma.staffDepartmentMember.findMany({ where: { userId: user.id, department: { organizationId } }, select: { department: { select: { key: true } } } });
+    await prisma.$transaction(async (tx) => {
+      await tx.staffDepartmentMember.deleteMany({ where: { userId: user.id, department: { organizationId, key: { notIn: keys } } } });
+      for (const key of keys) {
+        const department = await tx.staffDepartment.upsert({ where: { organizationId_key: { organizationId, key } }, create: { organizationId, key, name: DEPARTMENT_KEYS[key] }, update: {} });
+        await tx.staffDepartmentMember.upsert({ where: { departmentId_userId: { departmentId: department.id, userId: user.id } }, create: { departmentId: department.id, userId: user.id }, update: {} });
+      }
+    });
+    await logActivity({ userId: req.user.id, action: "STAFF_SERVICES_UPDATED", entity: "User", entityId: user.id, organizationId, oldValue: { keys: before.map((m) => m.department.key) }, newValue: { keys } });
+    res.json({ success: true, data: { keys } });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // An employee's weekly working hours (null clears them).
 router.put("/staff/:userId/schedule", requireRole("SUPER_ADMIN", "ADMIN"), async (req, res, next) => {
   try {

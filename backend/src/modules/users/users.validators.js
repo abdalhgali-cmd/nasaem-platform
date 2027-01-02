@@ -10,6 +10,10 @@ export const createUserSchema = z.object({
   branchId: z.string().optional().nullable(),
 });
 
+export const resetPasswordSchema = z.object({
+  password: z.string().min(12, "كلمة المرور المؤقتة 12 حرفًا على الأقل.").max(200),
+}).strict();
+
 export const updateUserStatusSchema = z.object({
   status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]),
 });
