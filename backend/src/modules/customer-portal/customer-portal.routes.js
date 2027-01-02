@@ -1,3 +1,4 @@
+import { confirmMyRequestDeliverableReceipt } from "./customer-portal.service.js";
 import { downloadMyOrderInvoice } from "../payment-receipts/invoices.controller.js";
 import { confirmRateHandler } from "../payment-settlement/payment-settlement.controller.js";
 import { changeHandlers } from "../service-changes/service-changes.controller.js";
@@ -36,6 +37,11 @@ router.get("/requests", getRequests);
 router.get("/requests/:id", getRequest);
 router.post("/requests/:id/documents", requireFeatureEnabled("CUSTOMER_UPLOAD"), uploadContactRequestDocument, uploadRequestDocument);
 router.get("/requests/:id/deliverables/:deliverableId/file", downloadRequestDeliverable);
+router.post("/requests/:id/deliverables/:deliverableId/confirm-receipt", (req, res, next) => (async () => {
+  const result = await confirmMyRequestDeliverableReceipt(req.customer.id, req.params.id, req.params.deliverableId);
+  if (result.status !== 200) return res.status(result.status).json({ success: false, message: "الملف غير موجود" });
+  return res.json({ success: true, data: result.data });
+})().catch(next));
 router.get("/requests/:id/payment-receipt/file", downloadAccountReceipt);
 router.post("/requests/:id/egypt/flight", postAccountFlightChoice);
 router.post("/requests/:id/application/ticket", applicationTicketHandler("customer"));

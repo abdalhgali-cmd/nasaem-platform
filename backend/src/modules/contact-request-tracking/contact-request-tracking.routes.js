@@ -1,3 +1,4 @@
+import { confirmMyDeliverableReceipt } from "./contact-request-tracking.service.js";
 import { trackingScope } from "../../utils/publicOrganization.js";
 import { confirmRateHandler } from "../payment-settlement/payment-settlement.controller.js";
 import { changeHandlers } from "../service-changes/service-changes.controller.js";
@@ -71,6 +72,12 @@ router.post("/requests/:id/documents", requireTrackingAuth, requireFeatureEnable
 router.post("/requests/:id/egypt-travel-plan", requireTrackingAuth, requireFeatureEnabled("CUSTOMER_UPLOAD"), handleUpload, saveEgyptTravelPlan);
 router.get("/requests/:id/documents/:documentId/file", requireTrackingAuth, downloadMyDocumentFile);
 router.get("/requests/:id/deliverables/:deliverableId/file", requireTrackingAuth, downloadMyDeliverableFile);
+// OPS-04: the customer confirms they received a published final file.
+router.post("/requests/:id/deliverables/:deliverableId/confirm-receipt", requireTrackingAuth, (req, res, next) => (async () => {
+  const result = await confirmMyDeliverableReceipt(req.trackingPhone, req.params.id, req.params.deliverableId);
+  if (result.status !== 200) return res.status(result.status).json({ success: false, message: "الملف غير موجود" });
+  return res.json({ success: true, data: result.data });
+})().catch(next));
 // Egypt approval: "book my flight through Nasaem" (opens one linked booking
 // inquiry), and the paid receipt PDF.
 router.post("/requests/:id/egypt/flight", requireTrackingAuth, postMyFlightChoice);

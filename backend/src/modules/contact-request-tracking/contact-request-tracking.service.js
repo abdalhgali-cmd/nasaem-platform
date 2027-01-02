@@ -15,6 +15,7 @@ import {
   getContactRequestDocumentFile,
 } from "../contact-request-documents/contact-request-documents.service.js";
 import { getContactRequestDeliverableFile } from "../contact-request-deliverables/contact-request-deliverables.service.js";
+import { confirmReceipt, markCustomerDownload } from "../contact-request-deliverables/receipt.js";
 import path from "path";
 import { notifyAdmins, refreshCaseTasks } from "../contact-requests/contact-requests.service.js";
 import { ACTIONS, allowedActions, checkAction, paymentLockReasons, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
@@ -375,7 +376,13 @@ export async function getMyDocumentFile(phoneNormalized, contactRequestId, docum
 export async function getMyDeliverableFile(phoneNormalized, contactRequestId, deliverableId) {
   const contactRequest = await findOwnedContactRequest(phoneNormalized, contactRequestId);
   if (!contactRequest) return null;
-  return getContactRequestDeliverableFile(contactRequestId, deliverableId, { publishedOnly: true });
+  const file = await getContactRequestDeliverableFile(contactRequestId, deliverableId, { publishedOnly: true });
+  if (file) await markCustomerDownload(deliverableId);
+  return file;
+}
+
+export function confirmMyDeliverableReceipt(phoneNormalized, contactRequestId, deliverableId) {
+  return confirmReceipt(trackingScope(phoneNormalized), contactRequestId, deliverableId, "TRACKING");
 }
 
 // Customer decisions on a price. Each runs under the request's row lock, so
