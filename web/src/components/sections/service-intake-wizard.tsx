@@ -1998,7 +1998,8 @@ export function ServiceIntakeWizard({
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="font-bold text-foreground" data-testid="intake-option-name">{kind ? <span data-testid="package-kind">{UMRAH_KIND_LABELS[kind]}</span> : item.name}</span>
+                    <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
+                    {kind && UMRAH_KIND_LABELS[kind] !== item.name ? <span className="text-sm font-semibold text-primary dark:text-secondary" data-testid="package-kind">{UMRAH_KIND_LABELS[kind]}</span> : null}
                     {service !== "package" ? (
                       <span className="text-xs text-muted-foreground">{(item as PublicVisaType).country}</span>
                     ) : null}
@@ -2569,7 +2570,7 @@ export function ServiceIntakeWizard({
               <div className="rounded-xl border border-border/70 p-4" data-testid="review-package">
                 <ReviewHeading title="الباقة" onEdit={() => goToSection("select")} />
                 <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
-                  <span className="font-semibold text-foreground">{umrahKind ? UMRAH_KIND_LABELS[umrahKind] : selectedPackage.name}</span>
+                  <span className="font-semibold text-foreground">{selectedPackage.name}</span>
                   {umrahPackageDetails(selectedPackage.features).included.length ? (
                     <span>يشمل: {umrahPackageDetails(selectedPackage.features).included.join("، ")}</span>
                   ) : null}

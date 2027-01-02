@@ -10,7 +10,7 @@ import { fillFamilyVisit, loginAsSeededAdmin, openKeptAppService, readTrackingLo
 
 const BACKEND = "http://localhost:5000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const file = (name: string) => ({ name, mimeType: "image/png", buffer: PNG });
+const file = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.concat([PNG, Buffer.from(`${Math.random()}`)]) }); // a new file each time, see transfer-reference.js
 
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 const localPhone = () => `09${unique().slice(-8)}`;

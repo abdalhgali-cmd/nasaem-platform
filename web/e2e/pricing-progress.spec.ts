@@ -13,7 +13,7 @@ import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from ".
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 
 test.describe.serial("pricing modes and interactive progress", () => {
@@ -234,7 +234,7 @@ test.describe.serial("pricing modes and interactive progress", () => {
     await expect(action).toHaveText("رفع إثبات الدفع");
     await action.click();
     await app.locator('[name="settlementAccountId"]').first().check();
-    await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF });
+    await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() });
     await app.locator("#receiptSubmitBtn").click();
     await expect(app.locator(".pay-state")).toContainText("بانتظار مراجعة الدفع", { timeout: 15_000 });
 
@@ -283,7 +283,7 @@ test.describe.serial("pricing modes and interactive progress", () => {
       await expect(app.locator("#directPaymentAmount")).toContainText("USD");
       await expect(step.getByTestId("payment-account").filter({ hasText: accountNumber })).toContainText("بنك التطبيق للاختبار");
       await step.getByTestId("payment-account").filter({ hasText: accountNumber }).locator('[name="settlementAccountId"]').check();
-      await step.locator('[data-receipt-input="PDF"]').setInputFiles({ name: "transfer.pdf", mimeType: "application/pdf", buffer: PDF });
+      await step.locator('[data-receipt-input="PDF"]').setInputFiles({ name: "transfer.pdf", mimeType: "application/pdf", buffer: PDF() });
       const uploaded = app.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
       await app.locator("#sendReceiptBtn").click();
       expect((await uploaded).status()).toBe(201);

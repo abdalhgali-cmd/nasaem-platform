@@ -11,7 +11,7 @@ import { assertNoHorizontalOverflow, loginAsSeededAdmin, readTrackingLoginCode }
 const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n%%EOF`);
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const headers = { Origin: WEB };
 
 async function staffPage(browser: Browser, admin: Page, role: "EMPLOYEE" | "ACCOUNTANT") {
@@ -68,7 +68,7 @@ test.describe.serial("Umrah visa state", () => {
     // payment, document review and execution through the existing endpoints
     const access = { ...headers, "x-payment-access": body.paymentAccess.token };
     const summary = (await (await admin.request.get(`${BACKEND}/api/contact-requests/${requestId}/payment-access`, { headers: access })).json()).data;
-    const receipt = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF } } });
+    const receipt = await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/payment-access/receipt`, { headers: access, multipart: { settlementAccountId: accountId, invoiceVersion: String(summary.invoiceVersion), file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() } } });
     expect(receipt.status(), await receipt.text()).toBe(201);
     expect((await admin.request.post(`${BACKEND}/api/contact-requests/${requestId}/confirm-payment`, { headers, data: {} })).ok()).toBeTruthy();
     const detail = (await (await admin.request.get(`${BACKEND}/api/contact-requests/${requestId}`)).json()).data;
@@ -131,7 +131,7 @@ test.describe.serial("Umrah visa state", () => {
   test("a published visa decides «issued»: the pilgrim's control disappears and one visa never closes the group", async ({ page }) => {
     await loginAsSeededAdmin(page);
     const file = await page.request.post(`${BACKEND}/api/contact-requests/${requestId}/deliverables`, {
-      headers, multipart: { label: "تأشيرة المعتمر الأول", travelerIds: JSON.stringify([travelers[0].id]), publish: "true", file: { name: "visa.pdf", mimeType: "application/pdf", buffer: PDF } },
+      headers, multipart: { label: "تأشيرة المعتمر الأول", travelerIds: JSON.stringify([travelers[0].id]), publish: "true", file: { name: "visa.pdf", mimeType: "application/pdf", buffer: PDF() } },
     });
     expect(file.status(), await file.text()).toBe(201);
     await page.goto(`/admin/cases?requestId=${requestId}&tab=umrah`);

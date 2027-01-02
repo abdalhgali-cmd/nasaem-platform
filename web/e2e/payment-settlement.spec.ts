@@ -16,7 +16,7 @@ import { loginAsSeededAdmin } from "./helpers";
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
 const SHOTS = process.env.EGYPT_SHOTS_DIR || "";
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 
@@ -124,7 +124,7 @@ test.describe.serial("USD invoice settled in SDG into an agency-approved account
     await step.locator('[data-receipt-input="CAMERA"]').setInputFiles({ name: "camera.png", mimeType: "image/png", buffer: PNG });
     await expect(step.locator(".receipt-preview-img")).toBeVisible();
     if (SHOTS) await app.screenshot({ path: path.join(SHOTS, "receipt-sdg-preview-360.png"), fullPage: true });
-    await step.locator('[data-receipt-input="PDF"]').setInputFiles({ name: "transfer.pdf", mimeType: "application/pdf", buffer: PDF });
+    await step.locator('[data-receipt-input="PDF"]').setInputFiles({ name: "transfer.pdf", mimeType: "application/pdf", buffer: PDF() });
     await expect(step.locator(".receipt-preview-img")).toHaveCount(0);
     await expect(step.locator("[data-receipt-name]")).toContainText("transfer.pdf");
     // A file type the server refuses never leaves the phone.

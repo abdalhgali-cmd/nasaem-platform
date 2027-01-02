@@ -16,7 +16,7 @@ const BACKEND = "http://localhost:5000";
 const WEB = "http://localhost:3000";
 const FIXTURE = path.join(__dirname, "fixtures", "sample-document.png");
 const PNG = fs.readFileSync(FIXTURE);
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const headers = { Origin: WEB };
 
 async function staffPage(browser: Browser, admin: Page, role: "EMPLOYEE") {
@@ -200,7 +200,7 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
     const workflow = employee.page.getByTestId("case-workflow");
     const form = workflow.getByTestId("workflow-deliverable");
     await form.locator('input[name="label"]').fill(`تأشيرة ${names[0]}`, { timeout: 20_000 });
-    await form.locator('input[name="file"]').setInputFiles({ name: "visa.pdf", mimeType: "application/pdf", buffer: PDF });
+    await form.locator('input[name="file"]').setInputFiles({ name: "visa.pdf", mimeType: "application/pdf", buffer: PDF() });
     await form.locator(`input[name="travelerIds"][value="${p1.id}"]`).check();
     await form.getByRole("button", { name: "رفع" }).click();
     await expect(workflow.getByTestId("publish-confirm-travelers")).toHaveText(`يخص: ${names[0]}`);

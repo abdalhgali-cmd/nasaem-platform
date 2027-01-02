@@ -16,8 +16,8 @@ import { fillFamilyVisit, fillPassengers, loginAsSeededAdmin, openKeptAppService
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
 const PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
-const png = (name: string) => ({ name, mimeType: "image/png", buffer: PNG });
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
+const png = (name: string) => ({ name, mimeType: "image/png", buffer: Buffer.concat([PNG, Buffer.from(`${Math.random()}`)]) });
 
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 const AWAITING = "تم قبول الدفع، بانتظار بدء التنفيذ";
@@ -358,7 +358,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       await expect(app.locator("#uploadReceiptBtn")).toBeVisible({ timeout: 15_000 });
       await app.locator("#uploadReceiptBtn").click();
       await app.locator('[name="settlementAccountId"]').first().check();
-      await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF });
+      await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() });
       await app.locator("#receiptSubmitBtn").click();
       await expect(app.locator(".pay-state")).toContainText("بانتظار مراجعة الدفع", { timeout: 15_000 });
 
@@ -386,7 +386,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
         await expect(app.locator(".pay-state-bad")).toContainText("المبلغ غير مطابق");
         await app.locator("#uploadReceiptBtn").click();
         await app.locator('[name="settlementAccountId"]').first().check();
-        await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF });
+        await app.locator('#receiptForm [data-receipt-input="PDF"]').setInputFiles({ name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF() });
         await app.locator("#receiptSubmitBtn").click();
         await expect(app.locator(".pay-state")).toContainText("بانتظار مراجعة الدفع", { timeout: 15_000 });
         await openStaffRequest(id, travelers[0]);
@@ -414,7 +414,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       await openStaffRequest(id, travelers[0]);
       const travelerIds = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.travelers.map((t: { id: string }) => t.id);
       await office.fill("#cr-deliverable-label", `الملف النهائي — ${travelers[0]}`);
-      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-1.pdf", mimeType: "application/pdf", buffer: PDF });
+      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-1.pdf", mimeType: "application/pdf", buffer: PDF() });
       await office.locator(`[data-cr-form="deliverable"] input[name="travelerIds"][value="${travelerIds[0]}"]`).check();
       await expect(office.locator('[data-cr-form="deliverable"] input[name="publish"]')).toBeChecked();
       await staffAct(detail.locator('[data-cr-form="deliverable"] button[type="submit"]'), "تم رفع الملف ونشره");
@@ -426,7 +426,7 @@ test.describe.serial("service journeys: customer app and back-office, in the bro
       // the second traveler's file: prepared as a draft (invisible), then published
       await openStaffRequest(id, travelers[0]);
       await office.fill("#cr-deliverable-label", `الملف النهائي — ${travelers[1]}`);
-      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-2.pdf", mimeType: "application/pdf", buffer: PDF });
+      await office.locator("#cr-deliverable-file").setInputFiles({ name: "final-2.pdf", mimeType: "application/pdf", buffer: PDF() });
       await office.locator(`[data-cr-form="deliverable"] input[name="travelerIds"][value="${travelerIds[1]}"]`).check();
       await office.locator('[data-cr-form="deliverable"] input[name="publish"]').uncheck();
       await staffAct(detail.locator('[data-cr-form="deliverable"] button[type="submit"]'), "مسودة");

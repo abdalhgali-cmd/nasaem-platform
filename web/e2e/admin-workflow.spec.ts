@@ -8,7 +8,7 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 // requirement are created for this run and switched off afterwards.
 
 const BACKEND = "http://localhost:5000";
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1000)}`.slice(-9);
 const localPhone = () => `09${unique().slice(-8)}`;
 const normalized = (phone: string) => `249${phone.slice(1)}`;
@@ -39,7 +39,7 @@ async function createRequest(api: APIRequestContext, phone: string, names: strin
   form.set("documentLabels", JSON.stringify(withDocsFor.map((i) => `جواز ${names[i]}`)));
   form.set("documentRequirementIds", JSON.stringify(withDocsFor.map(() => requirementId)));
   form.set("documentTravelerIndexes", JSON.stringify(withDocsFor.map(String)));
-  for (const i of withDocsFor) form.append("documents", new Blob([PDF], { type: "application/pdf" }), `passport-${i}.pdf`);
+  for (const i of withDocsFor) form.append("documents", new Blob([PDF()], { type: "application/pdf" }), `passport-${i}.pdf`);
   const res = await api.post(`${BACKEND}/api/contact-requests`, { multipart: form });
   expect(res.status(), await res.text()).toBe(201);
   return (await res.json()).data.id as string;
@@ -59,7 +59,7 @@ async function priceApproveReceipt(api: APIRequestContext, token: string, id: st
   expect((await missing.json()).code).toBe("QUOTE_VERSION_REQUIRED");
   expect((await asCustomer(api, token, "post", `/requests/${id}/invoice/approve`, { data: { invoiceVersion: version } })).ok()).toBeTruthy();
   const receipt = await asCustomer(api, token, "post", `/requests/${id}/payment-receipt`, {
-    multipart: { label: "إثبات الدفع", file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF } },
+    multipart: { label: "إثبات الدفع", file: { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() } },
   });
   expect(receipt.status(), await receipt.text()).toBe(201);
 }
@@ -117,7 +117,7 @@ test.describe.serial("Next.js admin: request workflow in /admin/cases, /admin/pa
     // the customer uploads the missing passport; staff accept both in «المستندات»
     const travelers = (await (await api.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.travelers as { id: string; fullName: string }[];
     const upload = await asCustomer(api, token, "post", `/requests/${id}/documents`, {
-      multipart: { label: `جواز ${names[1]}`, requirementId, travelerId: travelers[1].id, file: { name: "p2.pdf", mimeType: "application/pdf", buffer: PDF } },
+      multipart: { label: `جواز ${names[1]}`, requirementId, travelerId: travelers[1].id, file: { name: "p2.pdf", mimeType: "application/pdf", buffer: PDF() } },
     });
     expect(upload.status(), await upload.text()).toBe(201);
     await page.reload();
@@ -137,7 +137,7 @@ test.describe.serial("Next.js admin: request workflow in /admin/cases, /admin/pa
     const deliver = async (traveler: { id: string; fullName: string }) => {
       const form = workflow.getByTestId("workflow-deliverable");
       await form.locator('input[name="label"]').fill(`الملف النهائي — ${traveler.fullName}`);
-      await form.locator('input[name="file"]').setInputFiles({ name: "final.pdf", mimeType: "application/pdf", buffer: PDF });
+      await form.locator('input[name="file"]').setInputFiles({ name: "final.pdf", mimeType: "application/pdf", buffer: PDF() });
       await form.locator(`input[name="travelerIds"][value="${traveler.id}"]`).check();
       await expect(form.locator('input[name="publish"]')).toBeChecked();
       await form.getByRole("button", { name: "رفع" }).click();
@@ -180,7 +180,7 @@ test.describe.serial("Next.js admin: request workflow in /admin/cases, /admin/pa
     expect(detail.paymentRejectionReason).toBe("TEST-WF المبلغ غير مطابق");
 
     const again = await asCustomer(api, token, "post", `/requests/${id}/payment-receipt`, {
-      multipart: { label: "إثبات الدفع", file: { name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF } },
+      multipart: { label: "إثبات الدفع", file: { name: "receipt2.pdf", mimeType: "application/pdf", buffer: PDF() } },
     });
     expect(again.status()).toBe(201);
     await page.reload();
@@ -202,7 +202,7 @@ test.describe.serial("Next.js admin: request workflow in /admin/cases, /admin/pa
     await expect(workflow.getByTestId("workflow-label")).toHaveText("جارٍ استخراج التأشيرة");
     const form = workflow.getByTestId("workflow-deliverable");
     await form.locator('input[name="label"]').fill("التأشيرة الصادرة");
-    await form.locator('input[name="file"]').setInputFiles({ name: "visa.pdf", mimeType: "application/pdf", buffer: PDF });
+    await form.locator('input[name="file"]').setInputFiles({ name: "visa.pdf", mimeType: "application/pdf", buffer: PDF() });
     await form.getByRole("button", { name: "رفع" }).click();
     await expect(workflow.getByTestId("publish-confirm-travelers")).toHaveText("يخص: الطلب كاملًا");
     await workflow.getByTestId("publish-confirm-submit").click();

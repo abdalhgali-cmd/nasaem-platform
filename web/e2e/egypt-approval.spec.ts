@@ -15,7 +15,7 @@ import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 const BACKEND = "http://localhost:5000";
 const APP = "http://localhost:8081";
-const PDF = Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`);
+const PDF = () => Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); // a new file each time: the same receipt file for two requests is a duplicate
 const TINY_PNG = fs.readFileSync(path.join(__dirname, "fixtures", "sample-document.png"));
 // A synthetic passport-style test image shipped with the backend tests (no real person).
 const SAMPLE_PASSPORT = fs.readFileSync(path.resolve(__dirname, "../../backend/tests/fixtures/passport-mrz-sample.png"));
@@ -124,7 +124,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await slot.locator('input[data-capture="UPLOAD"]').setInputFiles({ name: "passport.png", mimeType: "image/png", buffer: SAMPLE_PASSPORT });
     await expect(app.locator(".passport-slot.slot-ok")).toHaveCount(1, { timeout: 15_000 });
 
-    await attachIntakeFiles(app, { name: "doc.pdf", mimeType: "application/pdf", buffer: PDF });
+    await attachIntakeFiles(app, { name: "doc.pdf", mimeType: "application/pdf", buffer: PDF() });
     await pressNext(app);
     // The air route has defaults (editable), and no border crossing field.
     await expectStep(app, "route");
@@ -156,7 +156,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await expect(app.locator('[data-testid="payment-account"] [data-copy]').first()).toBeVisible();
     await shot(app, "egypt-04-payment-390");
     await app.locator('[name="settlementAccountId"]').first().check();
-    await app.setInputFiles('#directReceiptForm [data-receipt-input="PDF"]', { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF });
+    await app.setInputFiles('#directReceiptForm [data-receipt-input="PDF"]', { name: "receipt.pdf", mimeType: "application/pdf", buffer: PDF() });
     await expect(app.locator("[data-receipt-name]")).toContainText("receipt.pdf");
     await app.locator("#sendReceiptBtn").click();
     // Since 9f236eb («keep payment journey continuous») the customer stays on
@@ -187,7 +187,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await shot(app, "egypt-05-tracking-review-390");
   });
 
-  test("staff confirm payment (receipt PDF), accept documents, issue the approval; the customer sees and can download it", async () => {
+  test("staff confirm payment (receipt PDF()), accept documents, issue the approval; the customer sees and can download it", async () => {
     test.setTimeout(180_000);
     await openWorkspace(airRequestId);
     await staffAct(office.locator("[data-cr-confirm-payment]"), "تم تأكيد استلام الدفع");
@@ -204,7 +204,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     }
     // The device's passport hints are shown to staff as hints (never a refusal).
     await expect(office.locator("#egypt-workspace")).toContainText("جودة صور الجواز");
-    await office.locator("#egypt-approval-file").setInputFiles({ name: "approval.pdf", mimeType: "application/pdf", buffer: PDF });
+    await office.locator("#egypt-approval-file").setInputFiles({ name: "approval.pdf", mimeType: "application/pdf", buffer: PDF() });
     await staffAct(office.locator('[data-cr-form="egypt-approval"] button[type="submit"]'), "تم تسجيل إصدار الموافقة");
     await expect(office.locator("#egypt-workspace")).toContainText("الحالية — يراها العميل");
     if (SHOTS) await office.screenshot({ path: path.join(SHOTS, "egypt-admin-workspace.png"), fullPage: true });
@@ -235,10 +235,10 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await expect(app.locator("#egyptPrep")).toContainText("تذكرة الطيران لم تُرفع بعد");
 
     await openWorkspace(airRequestId);
-    await office.locator("#egypt-ticket-file").setInputFiles({ name: "ticket.pdf", mimeType: "application/pdf", buffer: PDF });
+    await office.locator("#egypt-ticket-file").setInputFiles({ name: "ticket.pdf", mimeType: "application/pdf", buffer: PDF() });
     await staffAct(office.locator('[data-cr-form="egypt-ticket"] button[type="submit"]'), "تم إرفاق التذكرة");
     await staffAct(office.locator("[data-egypt-circular-start]"), "بدأ تجهيز التعميم");
-    await office.locator("#egypt-circular-file").setInputFiles({ name: "circular.pdf", mimeType: "application/pdf", buffer: PDF });
+    await office.locator("#egypt-circular-file").setInputFiles({ name: "circular.pdf", mimeType: "application/pdf", buffer: PDF() });
     await staffAct(office.locator('[data-cr-form="egypt-circular"] button[type="submit"]'), "تم رفع التعميم");
 
     await openTracked(airRequestId);
@@ -267,7 +267,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await chooseEgypt(app, "VISA-EGYPT-CLEARANCE-BORDER");
     await fillIntake(app, {
       name: "مسافر بري", phone, travelers: ["مسافر بري"], values: { t_passport_0: "SYNTH-E2E-LAND", entryPort: "أرقين" },
-      file: { name: "passport.pdf", mimeType: "application/pdf", buffer: PDF },
+      file: { name: "passport.pdf", mimeType: "application/pdf", buffer: PDF() },
       onPage: async (step) => {
         if (step !== "route") return;
         await expect(app.locator('[name="entryPort"]')).toBeVisible();
@@ -279,7 +279,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
     await app.locator("#nextStepBtn").click();
     await expect(app.getByTestId("direct-payment-step")).toBeVisible({ timeout: 30_000 });
     await app.locator('[name="settlementAccountId"]').first().check();
-    await app.setInputFiles('#directReceiptForm [data-receipt-input="PDF"]', { name: "land-receipt.pdf", mimeType: "application/pdf", buffer: PDF });
+    await app.setInputFiles('#directReceiptForm [data-receipt-input="PDF"]', { name: "land-receipt.pdf", mimeType: "application/pdf", buffer: PDF() });
     await app.locator("#sendReceiptBtn").click();
     await expect(app.locator("#paymentUnderReview")).toBeVisible({ timeout: 30_000 });
     await expect(app.locator("#requestReference")).toBeVisible({ timeout: 30_000 });
@@ -298,7 +298,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
       await office.locator("[data-doc-accept]").first().click();
       await expect(office.locator("[data-doc-accept]")).toHaveCount(before - 1, { timeout: 15_000 });
     }
-    await office.locator("#egypt-approval-file").setInputFiles({ name: "land-approval.pdf", mimeType: "application/pdf", buffer: PDF });
+    await office.locator("#egypt-approval-file").setInputFiles({ name: "land-approval.pdf", mimeType: "application/pdf", buffer: PDF() });
     await staffAct(office.locator('[data-cr-form="egypt-approval"] button[type="submit"]'), "تم تسجيل إصدار الموافقة");
 
     await openTracked(id);
@@ -313,7 +313,7 @@ test.describe.serial("Egypt security approval: customer app and back-office", ()
 
     await openWorkspace(id);
     await staffAct(office.locator("[data-egypt-circular-start]"), "بدأ تجهيز التعميم");
-    await office.locator("#egypt-circular-file").setInputFiles({ name: "land-circular.pdf", mimeType: "application/pdf", buffer: PDF });
+    await office.locator("#egypt-circular-file").setInputFiles({ name: "land-circular.pdf", mimeType: "application/pdf", buffer: PDF() });
     await staffAct(office.locator('[data-cr-form="egypt-circular"] button[type="submit"]'), "تم رفع التعميم");
 
     await openTracked(id);

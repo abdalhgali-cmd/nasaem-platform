@@ -67,10 +67,10 @@ export function HomeServices({ catalog: initial }: { catalog: PublicCatalog }) {
           </ul>
         </div>
       )}
-      <Link href="/tickets" className="flex min-h-17 items-center gap-4 rounded-2xl border border-border bg-card px-5 py-3 text-primary dark:text-secondary"><ServiceArt name="flight" size={44} /><b className="flex-1 text-xl font-extrabold">حجز تذكرة</b><ArrowLeft className="size-6 shrink-0" aria-hidden="true" /></Link>
-      <Link href="/track" className="flex min-h-17 items-center gap-4 rounded-2xl bg-[#e6e9f7] px-5 py-3 text-primary transition hover:bg-[#dadff4] dark:bg-card dark:text-navy">
-        <Route className="size-8 shrink-0" aria-hidden="true" /><b className="flex-1 text-xl font-extrabold">تتبّع طلبك</b><ArrowLeft className="size-6 shrink-0" aria-hidden="true" />
-      </Link>
+      <div className="grid grid-cols-2 gap-3 [&>a]:flex [&>a]:min-h-17 [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-2xl [&>a]:px-4 [&>a]:py-3 [&_b]:flex-1 [&_b]:text-lg [&_b]:font-extrabold sm:[&_b]:text-xl">
+        <Link href="/track" className="bg-[#e6e9f7] text-primary transition hover:bg-[#dadff4] dark:bg-card dark:text-navy"><Route className="size-8 shrink-0" aria-hidden="true" /><b>تتبّع طلبك</b><ArrowLeft className="size-6 shrink-0 max-sm:hidden" aria-hidden="true" /></Link>
+        <Link href="/tickets" className="border border-border bg-card text-primary transition hover:border-primary dark:text-secondary"><ServiceArt name="flight" size={32} /><b>حجز تذكرة</b><ArrowLeft className="size-6 shrink-0 max-sm:hidden" aria-hidden="true" /></Link>
+      </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <div>
           <button type="button" aria-expanded={guide} aria-controls="home-finder" onClick={() => setGuide((shown) => !shown)} className={`${row} w-full font-bold`}><span className="flex-1">محتاج مساعدة في الاختيار؟</span><ArrowLeft className={`size-5 transition-transform motion-reduce:transition-none ${guide ? "-rotate-90" : ""}`} aria-hidden="true" /></button>

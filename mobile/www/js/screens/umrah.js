@@ -153,16 +153,19 @@ export async function renderUmrahScreen({ bodyEl, params }) {
 
 function packageCard(pkg) {
   const details = umrahPackageDetails(pkg);
+  // The kind in the agency's own words; the package's name too when it says
+  // more (two flight packages are told apart by it).
   const title = details.kindLabel || pkg.name;
+  const own = pkg.name && pkg.name !== title ? pkg.name : "";
   const fixed = umrahPriceText(pkg);
   const price = startingPrice(pkg);
   const sdg = fixed && price ? sdgText(price) || (sdgUnavailable(price) ? SDG_UNAVAILABLE_NOTICE : "") : "";
   const trip = umrahTripFacts(pkg);
   return `
-    <article class="nx-umrah-option"><button type="button" class="package-card${fixed ? "" : " package-unavailable"}" role="radio" aria-checked="false" data-id="${esc(pkg.id)}" aria-label="${esc(`${title}${fixed ? `، ${fixed}` : `، ${UMRAH_PRICE_MISSING}`}`)}" ${fixed ? "" : 'disabled aria-disabled="true"'}>
+    <article class="nx-umrah-option"><button type="button" class="package-card${fixed ? "" : " package-unavailable"}" role="radio" aria-checked="false" data-id="${esc(pkg.id)}" aria-label="${esc(`${title}${own ? `، ${own}` : ""}${fixed ? `، ${fixed}` : `، ${UMRAH_PRICE_MISSING}`}`)}" ${fixed ? "" : 'disabled aria-disabled="true"'}>
       <span class="package-radio" aria-hidden="true"></span>
       <div class="package-body">
-        <span class="package-title-row"><b>${esc(title)}</b></span>
+        <span class="package-title-row"><b>${esc(title)}</b>${own ? `<span class="package-own-name">${esc(own)}</span>` : ""}</span>
         ${shortDescription(pkg) ? `<span class="package-description">${esc(shortDescription(pkg, 82))}</span>` : ""}
         ${durationOf(pkg) ? `<span class="package-duration">${icon("clock", { size: 13 })} ${esc(durationOf(pkg))}</span>` : ""}
         ${trip.facts.map((fact) => `<span class="package-duration">${icon("calendar", { size: 13 })} ${esc(fact)}</span>`).join("")}
