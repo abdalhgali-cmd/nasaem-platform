@@ -322,6 +322,8 @@ a.nx-card:hover img { transform: scale(1.04); }
 @media (min-width: 768px) { .nx-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; } .nx-card { aspect-ratio: 4 / 3; border-radius: 20px; } }
 .nx-page-photo { height: clamp(130px, 26vh, 260px); margin: -20px -20px 20px; overflow: hidden; border-radius: 22px 22px 0 0; background: #e6e9f7; }
 @media (min-width: 640px) { .nx-page-photo { margin: -32px -32px 28px; } }
+/* Phones: a slim banner so the first choice (e.g. the Umrah package) shows on the first screen (audit P2-02). */
+@media (max-width: 639px) { .nx-page-photo { height: clamp(84px, 13vh, 130px); margin-bottom: 14px; } }
 .nx-tip { display: flex; align-items: center; gap: 16px; padding: 16px; border-radius: 16px; background: #fff3e0; color: #2e3791; font-size: 1.0625rem; line-height: 1.6; }
 .nx-tip-icon { flex: none; display: grid; place-items: center; width: 44px; height: 54px; border-radius: 6px; background: #2e3791; color: #fff; }
 .nx-auth-photo { height: clamp(150px, 32vh, 320px); overflow: hidden; background: linear-gradient(160deg, #f3a254, #6b5a92 55%, #101d49); }
