@@ -12,7 +12,7 @@ import { a11yProblems } from "./support/a11y";
 const BACKEND = "http://localhost:5000";
 const DOCUMENTS = path.join(__dirname, "..", "..", "backend", "tests", "fixtures", "documents");
 const picture = (name: string) => ({ name, mimeType: "image/jpeg", buffer: fs.readFileSync(path.join(DOCUMENTS, name)) });
-const shots = "test-results/owner-desk";
+const shots = process.env.E2E_SHOTS || "test-results/owner-desk";
 
 test("inbox → receipt read → confirmed by the owner alone; the same receipt again is refused", async ({ page }) => {
   test.setTimeout(150_000);
