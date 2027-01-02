@@ -103,6 +103,7 @@ export const navigationGroups: readonly { id: string; label: string; items: read
   ] },
   { id: "finance", label: "المال والتقارير", items: [
     { href: "/admin/finance-center", label: "مركز الإدارة المالية", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/my-custody", label: "عهدتي المالية", icon: Landmark, roles: ["EMPLOYEE"] },
     { href: "/admin/oversight", label: "الرقابة والتخطيط", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/ledger", label: "الدفتر المالي", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/treasury", label: "البنوك وشجرة الحسابات", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },

@@ -18,9 +18,11 @@ const router = Router();
 
 router.use(requireAuth);
 const financeRoles = ["SUPER_ADMIN","ADMIN","ACCOUNTANT"];
-router.post("/external/:id/deposit", requireRole(...financeRoles), requireFeatureEnabled("DOCUMENTS"), uploadPassportImage, submitDeposit);
+// EMPLOYEE: only the holder of that personal custody (checked in submitDeposit).
+router.post("/external/:id/deposit", requireRole(...financeRoles,"EMPLOYEE"), requireFeatureEnabled("DOCUMENTS"), uploadPassportImage, submitDeposit);
 router.post("/external/:id/deposit-review", requireRole(...financeRoles), requireFeatureEnabled("DOCUMENTS"), decideDeposit);
-router.get("/external", requireRole(...financeRoles), externalQueue);
+// EMPLOYEE: only the personal custodies they hold (filtered in externalQueue).
+router.get("/external", requireRole(...financeRoles,"EMPLOYEE"), externalQueue);
 router.post("/external", requireRole(...financeRoles,"EMPLOYEE"), requireFeatureEnabled("DOCUMENTS"), uploadPassportImage, submitExternal);
 router.get("/external/:id/proof", requireRole(...financeRoles), requireFeatureEnabled("DOCUMENTS"), externalProof);
 router.post("/external/:id/review", requireRole(...financeRoles), reviewExternal);
