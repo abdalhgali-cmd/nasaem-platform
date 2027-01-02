@@ -13,7 +13,7 @@ const APP = "http://localhost:8093";
 const shots = process.env.SHOT_DIR || "../test-results/qa";
 const secret = process.env.QA_TEST_ACCOUNTS_PASSWORD || "";
 const image = path.join(__dirname, "../e2e/fixtures/sample-document.png");
-const PDF = { name: "test.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF") };
+const PDF = { name: "test.pdf", mimeType: "application/pdf", get buffer() { return Buffer.from(`%PDF-1.4\n%${Math.random()}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF`); } }; // a new file each time: one receipt file for two requests is a duplicate
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 let serial = Number(String(Date.now()).slice(-8));
 const next = () => String((serial += 7)).slice(-8).padStart(8, "1");

@@ -856,6 +856,10 @@ function CaseDetail({
       </div>
 
       <div className="mt-4">
+        {/* In every tab: the inbox opens a request where its next step is. */}
+      {caseRow.expedites?.filter((e) => e.status === "OPEN").slice(0, 1).map((expedite) => <div key={expedite.id} className="mb-4"><ExpediteNotice expedite={expedite} busy={busy} onHandle={(note) => run(async () => {
+        await readJson(await fetch(`${API_URL}/contact-requests/${caseRow.id}/expedites/${expedite.id}/handle`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }));
+      })} /></div>)}
         {tab === "overview" && caseRow.status !== "CLOSED" && <ShiftHandoff key={caseRow.id} requestId={caseRow.id} onChanged={onChanged} />}
         {tab === "overview" ? <OverviewTab caseRow={caseRow} staff={staff} busy={busy} run={run} /> : null}
         {tab === "umrah" && isUmrah ? <UmrahCasePanel caseRow={caseRow as unknown as UmrahCase} onOpenTab={setTab} /> : null}
@@ -926,13 +930,9 @@ function OverviewTab({
       body: JSON.stringify({ assignedUserId, ...(why ? { reason: why } : {}) }),
     }));
   });
-  const expedite = caseRow.expedites?.find((e) => e.status === "OPEN");
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {expedite ? <ExpediteNotice expedite={expedite} busy={busy} onHandle={(note) => run(async () => {
-        await readJson(await fetch(`${API_URL}/contact-requests/${caseRow.id}/expedites/${expedite.id}/handle`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }));
-      })} /> : null}
       <div className="rounded-2xl border border-border/70 p-4">
         <h3 className="text-sm font-black">الجاهزية</h3>
         <ul className="mt-2 flex flex-col gap-2">
