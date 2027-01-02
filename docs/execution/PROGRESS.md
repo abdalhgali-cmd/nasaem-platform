@@ -1,0 +1,6 @@
+# Progress log
+
+## 2027-01-02
+- Recovery ref for main: branch `recovery/main-20270102-af5467c` (tag push refused by the git proxy).
+- Candidate branch `integration/nasaem-unified-release-20270102` = `a904e25` (#246, CI fully green incl. Playwright and staging gate) + merge of #245 (`2afa39d`) + `6e3e3fa` (S-01/S-02/S-03) + `0577581` (audit doc) + `28bb8bd` (semver) + Egypt-variants test isolation.
+- #247 excluded (10 Playwright failures on its own SHA).
