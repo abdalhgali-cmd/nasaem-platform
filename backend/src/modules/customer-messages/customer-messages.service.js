@@ -4,6 +4,7 @@ import { sendWhatsAppMessage, whatsAppAvailability } from "../../utils/whatsapp.
 import { isValidRecipient, sendCustomerEmail } from "../../utils/providerEmail.js";
 import { EMAIL, PAYMENT_RECEIPT, generateReceiptPdf, getReceiptFile } from "../payment-receipts/payment-receipts.service.js";
 import { processPendingEvents } from "./request-events.js";
+import { processPendingOutbound } from "./outbox.js";
 
 // Customer-facing transactional messages with a delivery record: the "we
 // received your request" confirmation over WhatsApp and, when the customer
@@ -257,6 +258,8 @@ export function startConfirmationReconciler({ intervalMs = 60_000 } = {}) {
       if (events.processed || events.uncertain || events.expired) console.log("[customer-messages] events", JSON.stringify(events));
       const receipts = await processPendingReceipts();
       if (receipts.pdfs || receipts.processed || receipts.uncertain) console.log("[customer-messages] receipts", JSON.stringify(receipts));
+      const outbound = await processPendingOutbound();
+      if (outbound.processed || outbound.uncertain || outbound.expired) console.log("[customer-messages] outbox", JSON.stringify(outbound));
     } catch (error) {
       console.error("[customer-messages] reconcile failed", error?.message);
     } finally {
