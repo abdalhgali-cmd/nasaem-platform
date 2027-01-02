@@ -175,9 +175,15 @@ describe("assignment gate for EMPLOYEE on Umrah requests", () => {
     assert.equal((await request(app).post(`/api/contact-requests/${id}/claim`).send({})).status, 401);
   });
 
-  test("a request that is not Umrah keeps the old behaviour: an employee works it without claiming", async () => {
+  // Owner decision 2027-01-02 (OPS-02): the claim gate now covers every service.
+  test("a request that is not Umrah is claimed first too, then worked", async () => {
     const res = await request(app).post("/api/contact-requests").send({ name: "TEST-ASG inquiry", phone: testPhone(), message: "استفسار عام للاختبار فقط" });
     assert.equal(res.status, 201, JSON.stringify(res.body));
-    assert.equal((await employee.patch(`/api/contact-requests/${res.body.data.id}/status`).send({ status: "CONTACTED" })).status, 200);
+    const id = res.body.data.id;
+    const refused = await employee.patch(`/api/contact-requests/${id}/status`).send({ status: "CONTACTED" });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.code, "CLAIM_REQUIRED");
+    assert.equal((await employee.post(`/api/contact-requests/${id}/claim`).send({})).status, 200);
+    assert.equal((await employee.patch(`/api/contact-requests/${id}/status`).send({ status: "CONTACTED" })).status, 200);
   });
 });

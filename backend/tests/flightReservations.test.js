@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { app, request } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, testPhone, trackingClient } from "./helpers/workflow.js";
+import { PDF, testPhone, trackingClient, claimFor } from "./helpers/workflow.js";
 import { flightProviders, registerFlightProvider } from "../src/modules/flight-reservations/flight-providers.js";
 import { expireReservations, flightWork, reserveThroughProvider } from "../src/modules/flight-reservations/flight-reservations.service.js";
 import { backoff, planSync, runSync, syncInterval, syncSetting } from "../src/modules/flight-reservations/flight-sync.js";
@@ -33,6 +33,7 @@ async function book(legs, travelers = [person()]) {
   const res = await request(app).post("/api/contact-requests").send({ name: NAME, phone, message: "TEST حجز طيران", serviceId: service.id, travelers, travelerCount: travelers.length, applicationDetails: details(legs) });
   assert.equal(res.status, 201, JSON.stringify(res.body));
   const id = res.body.data.id;
+  await claimFor(employee, id);
   const tracking = trackingClient(phone);
   return {
     id, tracking, view: () => tracking.request(id),

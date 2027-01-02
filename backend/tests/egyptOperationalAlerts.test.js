@@ -17,6 +17,7 @@ const HOUR = 60 * 60 * 1000;
 let admin;
 let adminUser;
 let employee;
+let employeeUser;
 let airVisa;
 let previousSetting;
 let settingsKey;
@@ -51,7 +52,8 @@ const alertsFor = (id) => prisma.operationalAlert.findMany({ where: { contactReq
 before(async () => {
   adminUser = await createStaffUser({ role: "ADMIN" });
   admin = staffClient(adminUser);
-  employee = staffClient(await createStaffUser({ role: "EMPLOYEE" }));
+  employeeUser = await createStaffUser({ role: "EMPLOYEE" });
+  employee = staffClient(employeeUser);
   airVisa = await prisma.visaType.findUnique({ where: { code: "VISA-EGYPT-CLEARANCE-AIR" } });
   settingsKey = alertSettingsKey(adminUser.organizationId || "org_nasaem_default");
   previousSetting = await prisma.setting.findUnique({ where: { key: settingsKey } });
@@ -178,7 +180,8 @@ describe("operational alerts", () => {
 
 describe("case priority", () => {
   test("staff set priority and due date; invalid values are refused; audited; other organizations cannot", async () => {
-    const request = await egyptRequest();
+    // Assigned to the employee: unassigned requests are claimed first (OPS-02).
+    const request = await egyptRequest({ assignedUserId: employeeUser.id });
     const set = await employee.patch(`/api/contact-requests/${request.id}/priority`).send({ priority: "URGENT", dueAt: isoDay(3) });
     assert.equal(set.status, 200, JSON.stringify(set.body));
     assert.equal(set.body.data.priority, "URGENT");

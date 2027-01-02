@@ -64,7 +64,7 @@ after(async () => {
 
 describe("circular stage and issue date", () => {
   test("travel ready → «جاري إصدار التعميم» is current; the circular records its issue date (never in the future) and the customer sees it", async () => {
-    const req = await paidRequest({ entryDate: addDays(10) });
+    const req = await paidRequest({ entryDate: addDays(10), data: { assignedUserId: employeeUser.id } });
     assert.equal((await issueApproval(req.id)).status, 201);
     await employee.post(`/api/contact-requests/${req.id}/egypt/tickets`).attach("file", PDF(), { filename: "ticket.pdf", contentType: "application/pdf" });
     let mine = await req.tracking.request(req.id);
@@ -98,7 +98,7 @@ describe("circular stage and issue date", () => {
 
 describe("flight details", () => {
   test("the customer adds flight details with the ticket; staff verify or correct them, audited; a customer edit needs verifying again", async () => {
-    const req = await paidRequest();
+    const req = await paidRequest({ data: { assignedUserId: employeeUser.id } });
     const save = (fields) => {
       let r = req.tracking.post(`/api/tracking/requests/${req.id}/egypt-travel-plan`).field("bookingStatus", "EXISTING").field("entryDate", addDays(12));
       for (const [k, v] of Object.entries(fields)) r = r.field(k, v);
@@ -134,7 +134,7 @@ describe("flight details", () => {
   });
 
   test("staff can clear a field; a flight correction after the circular withdraws it to processing", async () => {
-    const req = await paidRequest({ entryDate: addDays(9) });
+    const req = await paidRequest({ entryDate: addDays(9), data: { assignedUserId: employeeUser.id } });
     assert.equal((await issueApproval(req.id)).status, 201);
     await employee.post(`/api/contact-requests/${req.id}/egypt/tickets`).attach("file", PDF(), { filename: "t.pdf", contentType: "application/pdf" });
     const set = await employee.patch(`/api/contact-requests/${req.id}/egypt/flight-details`).send({ flightNumber: "SD 345", arrivalTime: "10:45", verified: true });
@@ -154,7 +154,7 @@ describe("flight details", () => {
   });
 
   test("overland requests have no flight details; the accountant role cannot verify", async () => {
-    const req = await paidRequest({ visa: borderVisa, route: { entryMode: "BORDER", entryPort: "أرقين" } });
+    const req = await paidRequest({ visa: borderVisa, route: { entryMode: "BORDER", entryPort: "أرقين" }, data: { assignedUserId: employeeUser.id } });
     const res = await employee.patch(`/api/contact-requests/${req.id}/egypt/flight-details`).send({ flightNumber: "SD 1", verified: true });
     assert.equal(res.status, 400);
     assert.equal(res.body.code, "NOT_AIR");
@@ -166,10 +166,14 @@ describe("flight details", () => {
 describe("travel schedule", () => {
   test("entry point, priority order within the same date, assignee and priority filters", async () => {
     const date = addDays(4);
+    // Its own employee: the requests above are assigned to `employee` (OPS-02),
+    // and "mine" must list only what this test assigned.
+    const plannerUser = await createStaffUser({ role: "EMPLOYEE" });
+    const planner = staffClient(plannerUser);
     const normal = await paidRequest({ entryDate: date });
     const urgent = await paidRequest({ entryDate: date, data: { priority: "URGENT" } });
-    const border = await paidRequest({ visa: borderVisa, entryDate: addDays(2), route: { entryMode: "BORDER", entryPort: "أشكيت" }, data: { assignedUserId: employeeUser.id } });
-    const { body } = await employee.get(`/api/contact-requests/egypt/queue?view=schedule&search=TEST-EP3`);
+    const border = await paidRequest({ visa: borderVisa, entryDate: addDays(2), route: { entryMode: "BORDER", entryPort: "أشكيت" }, data: { assignedUserId: plannerUser.id } });
+    const { body } = await planner.get(`/api/contact-requests/egypt/queue?view=schedule&search=TEST-EP3`);
     const rows = body.data.rows;
     const index = (id) => rows.findIndex((row) => row.id === id);
     assert.ok(index(border.id) < index(urgent.id), "nearest date first");
@@ -178,9 +182,9 @@ describe("travel schedule", () => {
     assert.equal(rows[index(normal.id)].entryPoint, "مطار القاهرة الدولي");
     assert.ok(Number.isInteger(body.data.leadDays));
 
-    const mine = await employee.get(`/api/contact-requests/egypt/queue?view=schedule&assignee=mine&search=TEST-EP3`);
+    const mine = await planner.get(`/api/contact-requests/egypt/queue?view=schedule&assignee=mine&search=TEST-EP3`);
     assert.deepEqual(mine.body.data.rows.map((row) => row.id), [border.id]);
-    const unassigned = await employee.get(`/api/contact-requests/egypt/queue?assignee=unassigned&search=TEST-EP3`);
+    const unassigned = await planner.get(`/api/contact-requests/egypt/queue?assignee=unassigned&search=TEST-EP3`);
     assert.ok(!unassigned.body.data.rows.some((row) => row.id === border.id));
     const high = await admin.get(`/api/contact-requests/egypt/queue?filter=HIGH_PRIORITY&search=TEST-EP3`);
     assert.ok(high.body.data.rows.some((row) => row.id === urgent.id));

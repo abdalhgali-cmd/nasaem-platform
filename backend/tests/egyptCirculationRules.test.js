@@ -19,7 +19,7 @@ const addDays = (days) => {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 };
 const TERMS = { validityMonths: 3, promotion: null, circularLeadHours: 72, emergencyTargetHours: 24 };
-let admin; let employee; let accountant; let border;
+let admin; let employee; let employeeUser; let accountant; let border;
 const created = [];
 
 // Paid, approved, overland (crossing and date are all the circular needs).
@@ -27,7 +27,7 @@ async function approved({ entryDate, travelers = 2 }) {
   const phone = testPhone();
   const row = await prisma.contactRequest.create({
     data: {
-      name: "TEST-EGC عميل", phone, phoneNormalized: normalizePhone(phone), message: "TEST-EGC", organizationId: "org_nasaem_default",
+      name: "TEST-EGC عميل", phone, phoneNormalized: normalizePhone(phone), message: "TEST-EGC", organizationId: "org_nasaem_default", assignedUserId: employeeUser.id,
       visaTypeId: border.id, requestKind: "SERVICE_APPLICATION", pricingMode: "FIXED", paymentStatus: "CONFIRMED", paymentConfirmedAt: new Date(),
       intakeData: { egyptRoute: { entryMode: "BORDER", entryPort: "أرقين" }, egyptTravel: { entryMode: "BORDER", bookingStatus: "EXISTING", entryDate } },
       travelEntryDate: new Date(`${entryDate}T00:00:00.000Z`),
@@ -48,7 +48,8 @@ const dateOf = async (id) => (await prisma.contactRequest.findUnique({ where: { 
 
 before(async () => {
   admin = staffClient(await createStaffUser({ role: "ADMIN" }));
-  employee = staffClient(await createStaffUser({ role: "EMPLOYEE" }));
+  employeeUser = await createStaffUser({ role: "EMPLOYEE" });
+  employee = staffClient(employeeUser);
   accountant = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
   border = await prisma.visaType.findUnique({ where: { code: "VISA-EGYPT-CLEARANCE-BORDER" } });
 });

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { app, request, uniqueSuffix } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, deliverable, staffDetail, testPhone, trackingClient, uploadReceipt } from "./helpers/workflow.js";
+import { PDF, deliverable, staffDetail, testPhone, trackingClient, uploadReceipt, claimFor } from "./helpers/workflow.js";
 
 // Fixed-price versus quote-required services, end to end through the real
 // API and PostgreSQL. The pricing mode is explicit admin configuration;
@@ -14,11 +14,13 @@ import { PDF, deliverable, staffDetail, testPhone, trackingClient, uploadReceipt
 
 let admin;
 let employee;
+let employeeUser;
 let accountant;
 
 before(async () => {
   admin = staffClient(await createStaffUser({ role: "ADMIN" }));
-  employee = staffClient(await createStaffUser({ role: "EMPLOYEE" }));
+  employeeUser = await createStaffUser({ role: "EMPLOYEE" });
+  employee = staffClient(employeeUser);
   accountant = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
 });
 
@@ -102,6 +104,7 @@ describe("fixed-price service", () => {
     const created = await submit({ phone, ...fixture, travelers: 2, acceptedTotal: "300.00", acceptedCurrency: "USD" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
+    await claimFor(employee, id);
 
     const stored = await prisma.contactRequest.findUnique({ where: { id }, include: { invoice: true } });
     assert.equal(stored.pricingMode, "FIXED");
@@ -187,6 +190,7 @@ describe("fixed-price service", () => {
     const created = await submit({ phone, ...fixture, travelers: 2, acceptedTotal: 150, acceptedCurrency: "USD" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
+    await claimFor(employee, id);
     const tracking = trackingClient(phone);
 
     let mine = await tracking.request(id);
@@ -233,6 +237,7 @@ describe("quote-required service", () => {
     const created = await submit({ phone, ...fixture, travelers: 1 });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
+    await claimFor(employee, id);
     const tracking = trackingClient(phone);
     let mine = await tracking.request(id);
     assert.equal(mine.progress.pricingMode, "QUOTE");
@@ -272,7 +277,7 @@ describe("Egypt travel tasks by stable key", () => {
     // A historical request may have no initial passports; its keyed tasks
     // must still prevent closure after the new intake rules are deployed.
     const created = await prisma.contactRequest.create({ data: {
-      name: "TEST-WF مصر", phone: testPhone(), message: "TEST-WF legacy", visaTypeId: egypt.id,
+      name: "TEST-WF مصر", phone: testPhone(), message: "TEST-WF legacy", visaTypeId: egypt.id, assignedUserId: employeeUser.id,
       intakeData: { egyptTravel: { entryMode: "AIR", bookingStatus: "NEEDS_NASAEM", entryDate: "2031-01-01" } },
     } });
     const id = created.id;
@@ -296,6 +301,7 @@ describe("older installed app (main) against this backend", () => {
     const created = await submit({ phone, ...fixture, travelers: 1 });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
+    await claimFor(employee, id);
     assert.equal((await prisma.contactRequest.findUnique({ where: { id } })).pricingMode, "QUOTE");
     assert.equal((await employee.post(`/api/contact-requests/${id}/invoice`).send({ amount: 150, currency: "USD" })).status, 200);
     const tracking = trackingClient(phone);
