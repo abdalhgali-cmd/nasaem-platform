@@ -125,6 +125,20 @@ describe("a fixed price, paid and reviewed", () => {
     assert.equal((await prisma.contactRequestDocument.findUnique({ where: { id: b.document.id } })).transferReference, own.toUpperCase().replace(/[^A-Z0-9]/g, ""));
   });
 
+  test("two requests corrected to one reference at the same moment: only one is confirmed", async () => {
+    const [a, b] = [await pay(copyOf(RECEIPT), { transferReference: `GGG-${uniqueSuffix()}` }), await pay(copyOf(RECEIPT), { transferReference: `HHH-${uniqueSuffix()}` })];
+    const transferReference = `RACE${uniqueSuffix()}`;
+    const answers = await Promise.all([a, b].map(({ id }) => confirm(accountant, id, { transferReference })));
+    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 409], JSON.stringify(answers.map((r) => r.body.code)));
+  });
+
+  test("a payment confirmed before its picture was read still keeps the reference", async () => {
+    const { id, document } = await pay(copyOf(RECEIPT), { transferReference: `III-${uniqueSuffix()}` });
+    await prisma.contactRequestDocument.update({ where: { id: document.id }, data: { transferReference: null, status: "ACCEPTED", receiptReading: { status: "PENDING" } } });
+    await readReceipt(document.id);
+    assert.equal((await prisma.contactRequestDocument.findUnique({ where: { id: document.id } })).transferReference, REFERENCE, id);
+  });
+
   test("an interrupted reading is finished by the worker; a failing one stops after three tries", async () => {
     const { document } = await pay(copyOf(RECEIPT), { transferReference: `FFF-${uniqueSuffix()}` });
     await prisma.contactRequestDocument.update({ where: { id: document.id }, data: { receiptReading: { status: "PENDING" }, createdAt: new Date(Date.now() - 3_600_000) } });

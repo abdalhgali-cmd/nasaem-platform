@@ -1246,6 +1246,11 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
         receiptDocument.transferReference = corrected;
       }
     }
+    // Two requests confirmed at the same moment with one reference take turns:
+    // the second sees what the first has written.
+    if (receiptDocument?.transferReference) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`transfer:${contactRequest.organizationId}:${receiptDocument.transferReference}`}))`;
+    }
     const matches = await classifyTransferReference(tx, {
       contactRequestId, organizationId: contactRequest.organizationId,
       settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null, contentSha256: receiptDocument?.contentSha256 ?? null,

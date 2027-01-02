@@ -72,7 +72,8 @@ export const initialReading = (mimeType) => ({ status: String(mimeType || "").st
 /**
  * Reads one stored receipt and keeps the result with it. A reference the
  * customer did not type is filled from the picture, so the same transfer is
- * found wherever it was presented. Never throws.
+ * found wherever it was presented, even when the payment was confirmed before
+ * the reading ended. Never throws.
  */
 export async function readReceipt(documentId, { read = readImageText } = {}) {
   const document = await prisma.contactRequestDocument.findUnique({ where: { id: documentId } });
@@ -89,7 +90,7 @@ export async function readReceipt(documentId, { read = readImageText } = {}) {
   }
   await prisma.contactRequestDocument.updateMany({ where: { id: documentId }, data: { receiptReading } });
   if (receiptReading.reference) {
-    await prisma.contactRequestDocument.updateMany({ where: { id: documentId, transferReference: null, status: "PENDING" }, data: { transferReference: receiptReading.reference } });
+    await prisma.contactRequestDocument.updateMany({ where: { id: documentId, transferReference: null, status: { not: "REJECTED" } }, data: { transferReference: receiptReading.reference } });
   }
   return receiptReading;
 }
