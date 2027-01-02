@@ -11,16 +11,19 @@ test("handoff retains owner until the named active recipient accepts once", asyn
     shiftHandoff: { findFirst: async () => pending?.outcome === "PENDING" ? pending : null,
       create: async ({data}) => { pending = { ...data, id: "invite", outcome: "PENDING" }; },
       update: async ({data}) => Object.assign(pending, data) },
+    staffDepartment: { findFirst: async () => null },
     activityLog: { create: async () => { logged++; } } };
+  // A refusal is a message; success carries the in-app notice to send.
+  const succeeded = outcome => typeof outcome !== "string" && outcome?.notify?.userId;
   const act = (id, action) => changeShift(tx, {id, role:"EMPLOYEE", organizationId:"org"}, "case", {action, id:"invite", toId:"b", dueAt:new Date(Date.now()+60000)});
-  assert.ok(await act("b","offer"));
-  assert.equal(await act("a","offer"), undefined);
-  assert.ok(await act("a","offer"));
-  assert.ok(await act("c","accept"));
+  assert.equal(typeof await act("b","offer"), "string");
+  assert.equal(succeeded(await act("a","offer")), "b");
+  assert.equal(typeof await act("a","offer"), "string");
+  assert.equal(typeof await act("c","accept"), "string");
   assert.equal(row.assignedUserId,"a");
-  assert.equal(await act("b","accept"), undefined);
+  assert.equal(succeeded(await act("b","accept")), "a");
   assert.equal(row.assignedUserId,"b");
-  assert.ok(await act("b","accept"));
+  assert.equal(typeof await act("b","accept"), "string");
   assert.equal(logged,1);
 });
 test("a replacement approval needs fresh delivery confirmation", () => {

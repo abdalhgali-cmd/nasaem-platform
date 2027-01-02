@@ -34,7 +34,7 @@ export async function requireContactRequestOrganizationOnly(req, res, next) {
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // T10: a regular EMPLOYEE may change an Umrah request only while it is
-// assigned to them. Reading is open to all staff. Managers (ADMIN,
+// assigned to them; any other service only while it is unassigned or theirs. Reading is open to all staff. Managers (ADMIN,
 // SUPER_ADMIN) keep their authority (including reassigning), and the finance
 // role is unchanged: it only reaches finance actions through its own guards.
 // An unassigned request is taken with the explicit, concurrency-safe claim
@@ -45,11 +45,15 @@ async function enforceUmrahAssignment(req, res, next, contactRequest) {
   if ((req.actingRole || req.user.role) !== "EMPLOYEE" || READ_METHODS.has(req.method)) return next();
   if (contactRequest.assignedUserId === req.user.id) return next();
   if (await outsideDepartment(req, contactRequest)) return refuseDepartment(res);
-  const isUmrah = await prisma.contactRequest.count({ where: { id: contactRequest.id, AND: [SERVICE_KIND_FILTERS.UMRAH] } });
-  if (!isUmrah) return next();
+  // Every service: a request assigned to a colleague is theirs to change
+  // (audit 2027-01-02; it used to hold for Umrah only). Reassignment or an
+  // accepted shift handoff moves it.
   if (contactRequest.assignedUserId) {
     return res.status(403).json({ success: false, code: "ASSIGNED_TO_OTHER", message: "هذا الطلب مُسند إلى موظف آخر. يعيد المدير إسناده إذا لزم." });
   }
+  // An unassigned request needs the explicit claim only for Umrah.
+  const isUmrah = await prisma.contactRequest.count({ where: { id: contactRequest.id, AND: [SERVICE_KIND_FILTERS.UMRAH] } });
+  if (!isUmrah) return next();
   return res.status(409).json({ success: false, code: "CLAIM_REQUIRED", message: "هذا الطلب غير مُسند لأحد. استلمه أولًا ثم تابع العمل عليه." });
 }
 

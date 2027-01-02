@@ -75,7 +75,7 @@ export async function withLockedRequest(id, scope, work) {
       // Middleware's earlier read is not authorization for a later write:
       // a manager may have reassigned the case while this transaction waited.
       if (staff && request.organizationId !== staff.organizationId) return { error: "NOT_FOUND" };
-      if (staff?.role === "EMPLOYEE" && isUmrahRequest(request) && request.assignedUserId !== staff.userId) {
+      if (staff?.role === "EMPLOYEE" && request.assignedUserId !== staff.userId && (request.assignedUserId || isUmrahRequest(request))) {
         refuseWith(request.assignedUserId
           ? { status: 403, code: "ASSIGNED_TO_OTHER", message: "هذا الطلب مُسند إلى موظف آخر. يعيد المدير إسناده إذا لزم." }
           : { status: 409, code: "CLAIM_REQUIRED", message: "هذا الطلب غير مُسند لأحد. استلمه أولًا ثم تابع العمل عليه." });
