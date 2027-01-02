@@ -145,3 +145,21 @@ test("post-visa CTA opens the standalone ticket chooser when available", () => {
   const html = umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "AIR", modes: ["AIR", "SEA"] } }), esc, icon);
   assert.match(html, /حجز تذكرة الآن/);
 });
+
+test("each pilgrim's visa number and confirmed trip are shown beside that pilgrim only when the server sends them, escaped", () => {
+  const travel = { carrier: "طيران <تجريبي>", tripNumber: "XY123", bookingRef: "ABC123", from: "الخرطوم", to: "جدة", departureAt: "2027-01-10T06:30:00.000Z", returnAt: null };
+  const html = umrahJourneyHtml(journey({
+    pilgrims: [
+      { id: "t1", name: "الأول", visa: "ISSUED", visaNumber: "V123456", visaIssuedAt: "2026-12-01T00:00:00.000Z", visaFiles: [], services: "DELIVERED", serviceFiles: [], travel },
+      { id: "t2", name: "الثاني", visa: "IN_PROGRESS", visaFiles: [], services: "PREPARING", serviceFiles: [] },
+    ],
+  }), esc, icon);
+  const [first, second] = html.split('<li class="umrah-pilgrim">').slice(1);
+  assert.match(first, /رقم التأشيرة: <bdi>V123456<\/bdi> — صدرت <bdi>2026-12-01<\/bdi>/);
+  assert.match(first, /XY123/);
+  assert.match(first, /2027-01-10 09:30 \(السعودية\)/, "Saudi local time");
+  assert.match(first, /رقم الحجز <bdi>ABC123<\/bdi>/);
+  assert.match(first, /طيران &lt;تجريبي&gt;/);
+  assert.doesNotMatch(first, /العودة/);
+  assert.doesNotMatch(second, /رقم التأشيرة|الرحلة:/);
+});

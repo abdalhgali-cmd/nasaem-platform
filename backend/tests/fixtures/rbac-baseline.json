@@ -174,6 +174,7 @@
   "GET /api/staff-departments/me": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PATCH /api/staff-departments/me/availability": ["ACCOUNTANT", "ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PUT /api/staff-departments/:key": ["ADMIN", "SUPER_ADMIN"],
+  "PUT /api/contact-requests/:id/umrah/pilgrim-travel": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/contact-requests/:id/documents/:documentId/history": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/umrah/guarantors/:guarantorId/extract": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PATCH /api/contact-requests/:id/documents/:documentId/status": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],

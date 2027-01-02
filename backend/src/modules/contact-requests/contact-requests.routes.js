@@ -15,6 +15,7 @@ import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guar
 import { postRefund } from "../umrah/umrah-refunds.js";
 import { getDocumentHistory, patchPilgrimVisaDetails, patchTravelerNote } from "../umrah/umrah-visa-details.js";
 import { getTravelPlan, putTravelPlan } from "../umrah/umrah-travel-plan.js";
+import { putPilgrimTravel } from "../umrah/umrah-pilgrim-travel.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -283,6 +284,8 @@ router.get("/:id/documents/:documentId/history", requireAuth, requireRole("SUPER
 router.get("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getTravelPlan);
 router.put("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putTravelPlan);
 mountStaffExpedite(router);
+// Umrah with flight/sea services: the travel confirmed for one or several pilgrims.
+router.put("/:id/umrah/pilgrim-travel", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putPilgrimTravel);
 router.patch(
   "/:id/assign",
   requireAuth,
