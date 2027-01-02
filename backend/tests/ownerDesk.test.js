@@ -49,6 +49,7 @@ describe("one person runs a request from start to finish", () => {
     at = await row(owner, id);
     assert.deepEqual([at.next.label, at.payment.status], ["راجع إشعار التحويل وأكّد الدفع", "UNDER_REVIEW"], "no second price step after acceptance and payment");
     assert.ok(at.buckets.includes("paymentReview"));
+    assert.equal(at.lastAction.action, "CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED", "what the customer did, not the task the server opened for it");
     // The safeguards hold for the owner too: another amount is not confirmed.
     assert.equal((await owner.post(`/api/contact-requests/${id}/confirm-payment`).send({ received: { amount: "90", currency: "USD" } })).body.code, "PAYMENT_AMOUNT_MISMATCH");
     const open = (await owner.get("/api/finance/reconciliations")).body.data.find((r) => r.contactRequestId === id);

@@ -102,7 +102,7 @@ test("an employee's file: services, payment approval, a new password and suspens
   await services.getByRole("button", { name: "حفظ الخدمات" }).click();
   await expect(file.getByText("حُفظت خدمات الموظف.")).toBeVisible();
   await expect(services.getByLabel("العمرة")).toBeChecked();
-  await file.getByTestId("staff-finance").check();
+  await file.getByTestId("staff-finance").click();
   await expect(file.getByText("أصبح يعتمد الدفعات.")).toBeVisible();
   await file.getByLabel(/كلمة مرور مؤقتة/).fill(`Temporary-${stamp}`);
   await file.getByRole("button", { name: "تعيين وإنهاء الجلسات" }).click();

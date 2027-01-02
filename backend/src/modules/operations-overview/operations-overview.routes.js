@@ -67,11 +67,12 @@ async function openOrders({ organizationId, assignedUserId, search, createdFrom,
   });
 }
 
-// The last thing recorded for each row of the page.
+// The last thing someone did for each row of the page; the bookkeeping the
+// server adds by itself (system tasks) is not it.
 async function lastActions(rows) {
   if (!rows.length) return new Map();
   const logs = await prisma.activityLog.findMany({
-    where: { entity: { in: ["ContactRequest", "Order"] }, entityId: { in: rows.map((r) => r.id) } }, distinct: ["entityId"], orderBy: [{ entityId: "asc" }, { createdAt: "desc" }],
+    where: { entity: { in: ["ContactRequest", "Order"] }, entityId: { in: rows.map((r) => r.id) }, action: { notIn: ["TASK_CREATED", "TASK_COMPLETED", "AUTO_ASSIGN_NO_CANDIDATE"] } }, distinct: ["entityId"], orderBy: [{ entityId: "asc" }, { createdAt: "desc" }],
     select: { entityId: true, action: true, createdAt: true, user: { select: { fullName: true } } },
   });
   return new Map(logs.map((log) => [log.entityId, { action: log.action, at: log.createdAt, by: log.user?.fullName || null }]));
