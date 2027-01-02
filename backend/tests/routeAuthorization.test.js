@@ -49,6 +49,7 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/application-forms/:itemId",
   "POST /api/application-forms/:itemId/check",
   "POST /api/application-forms/:itemId/passport",
+  "POST /api/application-forms/document-check/:requirementId",
   "GET /api/site-assets",
   "GET /api/site-assets/:key/file",
   "GET /api/flights/search",
