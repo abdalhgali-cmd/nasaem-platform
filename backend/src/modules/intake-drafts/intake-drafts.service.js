@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { DuplicateActiveRequest, guardDuplicateActive } from "../contact-requests/duplicate-guard.js";
 import { validateEgyptClearanceDraft } from "./egypt-clearance-draft.js";
 import fs from "fs";
 import path from "path";
@@ -489,6 +490,9 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
     const current = await tx.intakeDraft.findUnique({ where: { id: draft.id }, select: { updatedAt: true, submittedContactRequestId: true } });
     if (current.submittedContactRequestId) throw new DraftAlreadySubmitted();
     if (current.updatedAt.getTime() !== draft.updatedAt.getTime()) throw new DraftChanged();
+    const duplicateScope = { organizationId: draft.organizationId, serviceId: draft.serviceId || null, visaTypeId: draft.visaTypeId || null,
+      travelEntryDate: egyptTicket?.plan?.entryDate ? new Date(`${egyptTicket.plan.entryDate}T00:00:00.000Z`) : null };
+    await guardDuplicateActive(tx, duplicateScope, travelers.map((traveler) => traveler.passportNo));
     const created = await tx.contactRequest.create({
       data: {
         name: draft.name,
@@ -573,15 +577,20 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
       data: { submittedContactRequestId: created.id },
     });
     if (claimed.count !== 1) throw new DraftAlreadySubmitted();
+    if (duplicateScope.consumedExceptions?.length) {
+      await tx.duplicateRequestException.updateMany({ where: { id: { in: duplicateScope.consumedExceptions } }, data: { usedByRequestId: created.id } });
+    }
 
     return created;
   }).catch((error) => {
+    if (error instanceof DuplicateActiveRequest) return "DUPLICATE";
     if (error instanceof DraftAlreadySubmitted) return null;
     if (error instanceof DraftChanged) return "CHANGED";
     if (error instanceof GuarantorLimitError) return { guarantorLimit: error.details };
     throw error;
   });
   if (contactRequest === "CHANGED") return { error: "DRAFT_CHANGED" };
+  if (contactRequest === "DUPLICATE") return { error: "DUPLICATE_ACTIVE_REQUEST" };
   if (contactRequest?.guarantorLimit) return { error: "GUARANTOR_PILGRIM_LIMIT_ACROSS", details: contactRequest.guarantorLimit };
   if (!contactRequest) return { error: "ALREADY_SUBMITTED" };
 

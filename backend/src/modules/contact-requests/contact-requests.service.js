@@ -20,6 +20,7 @@ import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AG
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
 import { checkPermitLinks, attachGuarantorsAtSubmission, GuarantorLimitError, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { autoAssignRequest } from "../staff-departments/auto-assign.js";
+import { DuplicateActiveRequest, guardDuplicateActive } from "./duplicate-guard.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
@@ -134,6 +135,7 @@ export async function createContactRequest(data, req, files = []) {
   try {
     return await createContactRequestOnce(data, req, files);
   } catch (error) {
+    if (error instanceof DuplicateActiveRequest) return { error: "DUPLICATE_ACTIVE_REQUEST" };
     // Two concurrent retries with the same key: the loser of the unique
     // index race gets the winner's request.
     if (error?.code === "P2002" && data.submissionKey) {
@@ -437,6 +439,8 @@ async function createContactRequestOnce(data, req, files) {
           },
         })
       : await prisma.$transaction(async (tx) => {
+          const duplicateScope = { ...baseData };
+          await guardDuplicateActive(tx, duplicateScope, travelers.map((traveler) => traveler.passportNo));
           const created = await tx.contactRequest.create({
             data: {
               ...baseData,
@@ -456,6 +460,9 @@ async function createContactRequestOnce(data, req, files) {
             },
             include: { travelers: { orderBy: { sortOrder: "asc" } }, serviceRef: { select: { category: true } } },
           });
+          if (duplicateScope.consumedExceptions?.length) {
+            await tx.duplicateRequestException.updateMany({ where: { id: { in: duplicateScope.consumedExceptions } }, data: { usedByRequestId: created.id } });
+          }
 
           // Umrah: the guarantors and the pilgrims' links, before the files
           // so a per-guarantor file is created already linked.

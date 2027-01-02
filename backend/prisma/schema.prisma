@@ -149,6 +149,7 @@ model Organization {
   activityLogs     ActivityLog[]
   intakeDrafts     IntakeDraft[]
   staffDepartments StaffDepartment[]
+  duplicateRequestExceptions DuplicateRequestException[]
 }
 
 model Branch {
@@ -3074,4 +3075,22 @@ model ShiftHandoff {
 
   @@index([organizationId, outcome, dueAt])
   @@index([requestId, createdAt])
+}
+
+// A manager's one-time permission for one more active request with the same
+// passport, service (or variant) and travel date. Consumed by that request.
+model DuplicateRequestException {
+  id              String    @id @default(cuid())
+  organizationId  String
+  key             String
+  reason          String
+  createdById     String
+  createdAt       DateTime  @default(now())
+  expiresAt       DateTime
+  usedAt          DateTime?
+  usedByRequestId String?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, key])
 }
