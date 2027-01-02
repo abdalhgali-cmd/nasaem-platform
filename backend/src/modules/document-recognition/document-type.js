@@ -7,6 +7,7 @@
 //   refused       no page of text (a selfie, a scene, a page too blurred to
 //                 read), or clearly the other document: the customer is asked
 //                 for a replacement before anything is stored
+import { createHash } from "crypto";
 import fs from "fs/promises";
 import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
 import { readImageDimensions } from "../passport-ocr/passport-ocr.service.js";
@@ -53,6 +54,20 @@ const MESSAGES = {
   IMAGE_UNREADABLE: (name) => `تعذّر قراءة الصورة؛ قد تكون تالفة أو صغيرة جدًا. أعد تصوير ${name} بوضوح.`,
 };
 
+// A picture judged when the customer chose it is not read again when they send
+// it. Only its fingerprint and the verdict are kept, in memory.
+const VERDICTS = new Map();
+const MAX_VERDICTS = 500;
+async function verdictOf(expected, image, read) {
+  const key = `${expected}:${createHash("sha256").update(image).digest("hex")}`;
+  if (!VERDICTS.has(key)) {
+    const verdict = judgeDocument(expected, await read(image));
+    if (VERDICTS.size >= MAX_VERDICTS) VERDICTS.delete(VERDICTS.keys().next().value);
+    VERDICTS.set(key, verdict);
+  }
+  return VERDICTS.get(key);
+}
+
 /**
  * { check } to store with the document, { refusal: { code, message } } when the
  * customer must send another file, or {} when this requirement is not checked.
@@ -66,12 +81,11 @@ export async function checkDocumentType(requirement, file, { read = readImageTex
   const image = file.buffer || (await fs.readFile(file.path));
   const size = readImageDimensions(image);
   if (!size || Math.max(size.width, size.height) < MIN_LONG_SIDE) return refuse("IMAGE_UNREADABLE");
-  let reading;
+  let verdict;
   try {
-    reading = await read(image);
+    verdict = await verdictOf(expected, image, read);
   } catch {
     return keep("NOT_CHECKED");
   }
-  const verdict = judgeDocument(expected, reading);
   return ["RECOGNIZED", "UNCERTAIN"].includes(verdict) ? keep(verdict) : refuse(verdict);
 }

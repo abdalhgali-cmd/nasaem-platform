@@ -379,6 +379,7 @@
   "POST /api/customer/requests/:id/egypt/emergency": "CUSTOMER",
   "GET /api/application-forms/:itemId": "PUBLIC",
   "POST /api/application-forms/:itemId/check": "PUBLIC",
+  "POST /api/application-forms/document-check/:requirementId": "PUBLIC",
   "GET /api/country-visas": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "PUT /api/country-visas": ["ADMIN", "SUPER_ADMIN"],
   "GET /api/contact-requests/:id/application": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],

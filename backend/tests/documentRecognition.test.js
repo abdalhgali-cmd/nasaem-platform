@@ -53,7 +53,7 @@ describe("the real reader on synthetic specimens", () => {
 test("a PDF, a busy reader or a requirement of another kind never blocks the customer; a damaged picture does", async () => {
   const busy = async () => { throw new Error("busy"); };
   assert.deepEqual(await checkDocumentType(passport, { buffer: Buffer.from("%PDF"), mimetype: "application/pdf" }), { check: { expected: "PASSPORT", result: "NOT_CHECKED" } });
-  assert.deepEqual(await checkDocumentType(passport, photo("drawn-selfie.jpg"), { read: busy }), { check: { expected: "PASSPORT", result: "NOT_CHECKED" } });
+  assert.deepEqual(await checkDocumentType(passport, { ...photo("drawn-selfie.jpg"), buffer: Buffer.concat([sample("drawn-selfie.jpg"), Buffer.from("other")]) }, { read: busy }), { check: { expected: "PASSPORT", result: "NOT_CHECKED" } });
   assert.deepEqual(await checkDocumentType({ name: "تذكرة" }, photo("drawn-selfie.jpg")), {});
   assert.equal((await checkDocumentType(passport, { buffer: Buffer.from("not an image"), mimetype: "image/jpeg" })).refusal.reason, "IMAGE_UNREADABLE");
 });
@@ -84,6 +84,17 @@ describe("uploading in a draft", () => {
     assert.equal(good.status, 201, JSON.stringify(good.body));
     const stored = await prisma.contactRequestDocument.findFirst({ where: { requirementId: requirement.id } });
     assert.deepEqual(stored.documentCheck, { expected: "PASSPORT", result: "RECOGNIZED" }, "the kind only, never what the page says");
+  });
+
+  test("asked as soon as the photo is chosen: refused or accepted, and nothing is stored either way", async () => {
+    const ask = (id, file) => request(app).post(`/api/application-forms/document-check/${id}`).set("X-Requested-With", "XMLHttpRequest").attach("image", sample(file), { filename: file, contentType: "image/jpeg" });
+    const before = await prisma.contactRequestDocument.count();
+    const selfie = await ask(requirement.id, "drawn-selfie.jpg");
+    assert.deepEqual([selfie.status, selfie.body.code], [422, "DOCUMENT_NOT_ACCEPTED"]);
+    const good = await ask(requirement.id, "passport-specimen.jpg");
+    assert.deepEqual([good.status, good.body.data], [200, { result: "RECOGNIZED" }]);
+    assert.equal((await ask("unknown", "passport-specimen.jpg")).status, 404);
+    assert.equal(await prisma.contactRequestDocument.count(), before);
   });
 
   test("switched off by the owner: every file goes to staff", async () => {

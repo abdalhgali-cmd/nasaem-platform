@@ -281,7 +281,7 @@ async function createContactRequestOnce(data, req, files) {
       }
 
       const typeCheck = await checkDocumentType(requirement, file);
-      if (typeCheck.refusal) return { refusal: { status: 422, ...typeCheck.refusal, details: { requirementId, fileIndex: i, fileName: file.originalname } } };
+      if (typeCheck.refusal) return { refusal: { status: 422, ...typeCheck.refusal, message: `${data.documentLabels?.[i] || requirement.name}: ${typeCheck.refusal.message}`, details: { requirementId, fileIndex: i, fileName: file.originalname } } };
       documentChecks[i] = typeCheck.check;
       ocrResults[i] = await maybeRunPassportOcr(requirement, file, { signalOnly: ocrSignalOnly });
     }
