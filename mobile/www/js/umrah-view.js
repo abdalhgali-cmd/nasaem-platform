@@ -5,8 +5,8 @@ import { startingPrice, sdgText, sdgUnavailable, SDG_UNAVAILABLE_NOTICE } from "
 
 export const UMRAH_KIND_LABELS = Object.freeze({
   VISA_ONLY: "تأشيرة فقط",
-  AIR: "مع خدمات الطيران",
-  SEA: "مع خدمات البحر",
+  AIR: "عمرة مع خدمات بالطيران",
+  SEA: "عمرة مع خدمات بالبحر",
 });
 
 const UMRAH_CATEGORIES = ["umrah", "UMRAH_PACKAGE", "umrah_package"];

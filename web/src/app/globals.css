@@ -356,3 +356,22 @@ button.nx-cal-day[aria-pressed="true"] i { color: #fab60d; }
 .nx-flight-path::before, .nx-flight-path::after { content: ""; position: absolute; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #2e3791; }
 .nx-flight-path::before { inset-inline-start: 0; }
 .nx-flight-path::after { inset-inline-end: 0; background: var(--color-accent); }
+
+/* Shared interaction feedback, including ordinary controls in the staff UI.
+   No forced page animation, no interference with keyboard focus or reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(button:not(:disabled), a[data-slot="button"], summary, [role="button"]:not([aria-disabled="true"])) {
+    transition: scale 140ms cubic-bezier(.2,.8,.2,1), transform 180ms ease-out, background-color 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
+  }
+  :is(button:not(:disabled), a[data-slot="button"], summary):active { scale: .975; }
+  :is(input, select, textarea) { transition: border-color 160ms ease-out, box-shadow 160ms ease-out; }
+  .nx-site details[open] > :not(summary) { animation: nx-step-in 200ms ease-out both; }
+  .nx-expand-arrow { transition: rotate 200ms ease-out; }
+  details[open] > summary .nx-expand-arrow { rotate: 180deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  :is(button, a[data-slot="button"], summary):active { scale: 1; }
+  .nx-site details > :not(summary) { animation: none !important; }
+}
+.nx-package-disclosure summary::-webkit-details-marker { display: none; }

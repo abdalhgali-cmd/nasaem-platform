@@ -32,7 +32,7 @@ function journey(overrides = {}) {
 
 test("optional tickets: only server-authorized actions are offered; an existing inquiry cannot be sent again", () => {
   assert.doesNotMatch(umrahJourneyHtml(journey(), esc, icon), /umrah-tickets-btn/);
-  assert.match(umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "SEA" } }), esc, icon), /طلب حجز تذاكر البحر/);
+  assert.match(umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "SEA" } }), esc, icon), /حجز تذكرة الآن/);
   const sent = umrahJourneyHtml(journey({ ticketBooking: { available: false, inquiryId: "inquiry-1", mode: "AIR" } }), esc, icon);
   assert.match(sent, /inquiry-1/);
   assert.doesNotMatch(sent, /umrah-tickets-btn/);
@@ -141,8 +141,7 @@ test("the group's program is shown in order, with the last change and a safe map
   assert.equal(groupProgramHtml(undefined, esc), "");
 });
 
-test("both ticket choices are offered when both services are open", () => {
+test("post-visa CTA opens the standalone ticket chooser when available", () => {
   const html = umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "AIR", modes: ["AIR", "SEA"] } }), esc, icon);
-  assert.match(html, /data-ticket-mode="AIR"/);
-  assert.match(html, /data-ticket-mode="SEA"/);
+  assert.match(html, /حجز تذكرة الآن/);
 });

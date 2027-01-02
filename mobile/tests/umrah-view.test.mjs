@@ -5,7 +5,7 @@ import { isContactPhone, umrahNeedsGuarantor, umrahPackageDetails, umrahPackageS
 const air = { id: "a", code: "SVC-UMRAH-AIR", name: "عمرة مع خدمات الطيران", category: "UMRAH_PACKAGE", pricingMode: "FIXED", basePrice: "1500", currency: "SAR", priceUnit: "PER_TRAVELER", features: ["KIND: AIR", "INCLUDED: إصدار تأشيرة العمرة", "INCLUDED: تذاكر الطيران", "EXCLUDED: السكن"] };
 
 test("package type, inclusions and exclusions come from the package's features", () => {
-  assert.deepEqual(umrahPackageDetails(air), { kind: "AIR", kindLabel: "مع خدمات الطيران", included: ["إصدار تأشيرة العمرة", "تذاكر الطيران"], excluded: ["السكن"] });
+  assert.deepEqual(umrahPackageDetails(air), { kind: "AIR", kindLabel: "عمرة مع خدمات بالطيران", included: ["إصدار تأشيرة العمرة", "تذاكر الطيران"], excluded: ["السكن"] });
   assert.equal(umrahPackageDetails({ features: ["KIND: other"] }).kind, null);
   assert.equal(umrahPackageDetails({}).kind, null);
 });
