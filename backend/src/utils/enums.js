@@ -16,7 +16,7 @@ export const VISA_TYPE_CATEGORIES = ["INTERNATIONAL", "UMRAH", "FAMILY_VISIT", "
 
 // Currencies relevant to the routes this platform actually serves (Saudi
 // Arabia / Egypt / Sudan travel services, per backend/public/assets/services-data.js).
-export const SUPPORTED_CURRENCIES = ["SAR", "USD", "EUR", "EGP", "SDG", "AED", "GBP", "QAR"];
+export const SUPPORTED_CURRENCIES = ["SAR", "USD", "EUR", "EGP", "SDG", "AED", "GBP", "QAR", "OMR"];
 
 // Fixed icon set for anything admin-configurable that shows a small
 // symbolic icon (homepage sections, the service catalog, ...). Shared here

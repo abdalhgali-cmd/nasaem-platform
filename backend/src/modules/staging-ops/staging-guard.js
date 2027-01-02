@@ -38,11 +38,14 @@ const SIGNATURE_PATTERN = /^[0-9a-f]{64}$/;
 // key.
 const seenNonces = new Map();
 
-function stagingKey() {
-  if (process.env.DEPLOYMENT_ENVIRONMENT !== "staging") return null;
-  const key = process.env.ENVIRONMENT_ATTESTATION_KEY || "";
+function stagingKey(env = process.env) {
+  if (env.DEPLOYMENT_ENVIRONMENT !== "staging") return null;
+  const key = env.ENVIRONMENT_ATTESTATION_KEY || "";
   return KEY_PATTERN.test(key) ? key : null;
 }
+
+/** Yes/no only; the key itself never leaves this module. */
+export const isStagingServer = (env = process.env) => Boolean(stagingKey(env));
 
 export function sha256Hex(value) {
   return crypto.createHash("sha256").update(value).digest("hex");

@@ -11,12 +11,19 @@ import { getPublicChecklist } from "../requirements/requirements.service.js";
 import { validateUmrahPassports } from "../requirements/umrah-passport.js";
 import { validateServiceIntakeProfile } from "../requirements/service-intake-profiles.js";
 import { isUmrahServiceCategory } from "../requirements/umrah-guarantor.js";
+import { openLinkedFlightInquiry } from "../egypt-clearance/linked-flight.service.js";
+import { resolveEgyptTicket } from "../egypt-clearance/egypt-ticket-option.js";
+import { applicationForm } from "../application-forms/application-forms.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, resolveEgyptRoute } from "../egypt-clearance/egypt-clearance-variants.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
+import { checkPermitLinks, attachGuarantorsAtSubmission, GuarantorLimitError, submissionGuarantors } from "../umrah/umrah-guarantors.js";
 import { announceNewContactRequest } from "../contact-requests/contact-requests.service.js";
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
 import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
+import { hasDuplicatePassport } from "../case-intelligence/case-intelligence.service.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
+import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
+import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 
 // Smart Case Operations — Release B (server-side intake drafts). The
 // authoritative pre-submission state for an in-progress intake, so a weak
@@ -184,7 +191,7 @@ export async function updateDraft(token, data) {
 // never costs the files already sent. Reuses the exact same storage path
 // convention, requirement validation and passport OCR as every other
 // upload path in this codebase (see contact-request-documents.service.js).
-export async function addDraftDocument(token, { label, file, requirementId, travelerIndex }) {
+export async function addDraftDocument(token, { label, file, requirementId, travelerIndex, guarantorIndex }) {
   const found = await findMutableDraft(token);
   if (found.error) return found;
   const draft = found.draft;
@@ -219,6 +226,10 @@ export async function addDraftDocument(token, { label, file, requirementId, trav
   }
 
   const travelerRef = travelerIndex === undefined || travelerIndex === null || travelerIndex === "" ? null : String(travelerIndex);
+  // Per-guarantor file: kept in the same refs map under a "g:" key (resolved at submit).
+  const guarantorRefValue = requirement?.scope === "GUARANTOR"
+    ? String(guarantorIndex === undefined || guarantorIndex === null || guarantorIndex === "" ? 0 : guarantorIndex)
+    : null;
 
   const ocrResult = await maybeRunPassportOcr(requirement, file);
 
@@ -246,7 +257,10 @@ export async function addDraftDocument(token, { label, file, requirementId, trav
     if (requirement) {
       const siblings = await tx.contactRequestDocument.findMany({ where: { draftId: draft.id, requirementId, supersededAt: null }, select: { id: true } });
       const perTraveler = requirement.scope === "TRAVELER";
-      const existingCount = perTraveler ? siblings.filter((doc) => (refs[doc.id] ?? null) === travelerRef).length : siblings.length;
+      const perGuarantor = requirement.scope === "GUARANTOR";
+      const existingCount = perTraveler ? siblings.filter((doc) => (refs[doc.id] ?? null) === travelerRef).length
+        : perGuarantor ? siblings.filter((doc) => (refs[`g:${doc.id}`] ?? "0") === guarantorRefValue).length
+          : siblings.length;
       if (existingCount >= requirement.maxFiles) {
         return { error: "MAX_FILES_REACHED", details: { maxFiles: requirement.maxFiles } };
       }
@@ -274,7 +288,11 @@ export async function addDraftDocument(token, { label, file, requirementId, trav
     await tx.intakeDraft.update({
       where: { id: draft.id },
       data: {
-        ...(travelerRef !== null ? { documentTravelerRefs: { ...refs, [created.id]: travelerRef } } : {}),
+        ...(travelerRef !== null || guarantorRefValue !== null ? { documentTravelerRefs: {
+          ...refs,
+          ...(travelerRef !== null ? { [created.id]: travelerRef } : {}),
+          ...(guarantorRefValue !== null ? { [`g:${created.id}`]: guarantorRefValue } : {}),
+        } } : {}),
         expiresAt: draftExpiry(),
       },
     });
@@ -333,7 +351,7 @@ class DraftChanged extends Error {}
 // Everything runs in one transaction: either the request exists with all
 // its travelers and documents attached, or nothing changed and the
 // customer's draft is still intact to retry.
-export async function submitDraft(token, { submissionKey, message, acceptedTotal, acceptedCurrency, guarantorPhone, extraContactName, extraContactPhone, preferredTravelDate, departureCity, arrivalAirport, entryPort } = {}, { customer = null } = {}) {
+export async function submitDraft(token, { submissionKey, message, acceptedTotal, acceptedCurrency, guarantorPhone, guarantors, extraContactName, extraContactPhone, preferredTravelDate, departureCity, arrivalAirport, entryPort, egyptTicketOption, egyptTravelDate } = {}, { customer = null } = {}) {
   const found = await findMutableDraft(token);
   if (found.error) return found;
 
@@ -343,6 +361,13 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   });
 
   if (!draft.name || !draft.phone) return { error: "INCOMPLETE_DRAFT" };
+  // A draft can outlive a service toggle. Apply the same published-category
+  // gate as direct intake before converting it, keeping its data resumable.
+  if (draft.serviceId) {
+    const service = await prisma.service.findUnique({ where: { id: draft.serviceId }, select: { category: true } });
+    const flagKey = service ? SERVICE_CATEGORY_FEATURE_FLAGS[service.category] : null;
+    if (flagKey && !(await isFeatureEnabled(flagKey))) return { error: "FEATURE_DISABLED" };
+  }
   const egyptValidation = await validateEgyptClearanceDraft(draft);
   if (egyptValidation) return egyptValidation;
 
@@ -373,6 +398,7 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   // Only named travelers are created; keep each one's index in the
   // submitted list so document refs (by that index) find the right person.
   const namedTravelers = travelers.map((traveler, index) => ({ traveler, index })).filter(({ traveler }) => traveler?.fullName);
+  if (hasDuplicatePassport(travelers)) return { error: "DUPLICATE_TRAVELER" };
   const positionBySubmittedIndex = new Map(namedTravelers.map(({ index }, position) => [index, position]));
 
   // Egypt clearance: the variant fixes the entry method (recorded as the
@@ -380,10 +406,13 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   let answers = draft.answers;
   let egyptEntryMode = null;
   let egyptRoute = null;
+  let egyptTicket = null;
   let intakeCode = null;
   if (draft.visaTypeId) {
     const visaType = await prisma.visaType.findUnique({ where: { id: draft.visaTypeId }, select: { code: true, active: true, pricingMode: true, basePrice: true, currency: true } });
     intakeCode = visaType?.code;
+    // Its own form is the only way to apply (application-forms/).
+    if (applicationForm(visaType?.code) && !applicationForm(visaType.code).optional) return { error: "APPLICATION_DETAILS_REQUIRED" };
     const unavailable = egyptVariantBookingError(visaType, { acceptedTotal });
     if (unavailable) return unavailable;
     const egypt = applyEgyptEntryMode(visaType?.code, requirementsSnapshot, answers);
@@ -393,18 +422,28 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
     const route = resolveEgyptRoute(visaType?.code, { departureCity, arrivalAirport, entryPort });
     if (route.error) return route;
     egyptRoute = route.route;
+    egyptTicket = resolveEgyptTicket(egyptRoute, { egyptTicketOption, egyptTravelDate, departureCity, arrivalAirport, entryPort });
+    if (egyptTicket.error) return egyptTicket;
+    if (egyptTicket.withTicket) egyptRoute = egyptTicket.route;
   }
 
   // Umrah: the guarantor's phone and extra contact (same rule as POST /contact-requests).
   let umrahContacts = null;
   let umrahTravel = null;
   let umrahPackage = null;
+  let umrahGuarantors = null;
+  if (Array.isArray(guarantors) && guarantors.length && !guarantorPhone) guarantorPhone = guarantors[0]?.phone || "";
   if (draft.serviceId && !draft.visaTypeId) {
     const service = await prisma.service.findUnique({ where: { id: draft.serviceId }, select: { code: true, category: true, features: true } });
     intakeCode = service?.code;
     const umrah = resolveUmrahContacts(service?.category, { guarantorPhone, extraContactName, extraContactPhone });
     if (umrah.error) return umrah;
     umrahContacts = umrah.contacts;
+    if (umrahContacts) {
+      // Only named travelers are created; their guarantor choice travels with them.
+      umrahGuarantors = submissionGuarantors({ guarantors, guarantorPhone }, namedTravelers.map(({ traveler }) => traveler));
+      if (umrahGuarantors.error) return umrahGuarantors;
+    }
     const travel = resolveUmrahTravel(service?.category, service?.features, preferredTravelDate);
     if (travel.error) return travel;
     umrahTravel = travel.travel;
@@ -424,8 +463,8 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   // the total and currency the server recomputes; without a confirmation it
   // is a quote request (reason kept); a mismatch creates nothing (409).
   const pricing = await resolveSubmissionPricing(
-    { serviceId: draft.serviceId, visaTypeId: draft.visaTypeId, travelerCount: draft.travelerCount, acceptedTotal, acceptedCurrency },
-    { travelers: namedTravelers.length }
+    { serviceId: draft.serviceId, visaTypeId: draft.visaTypeId, travelerCount: draft.travelerCount, answers, acceptedTotal, acceptedCurrency },
+    { travelers: namedTravelers.length, travelerRows: namedTravelers.map(({ traveler }) => traveler), organizationId: draft.organizationId }
   );
   if (pricing.error) return pricing;
 
@@ -435,6 +474,11 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
       travelerIndex: travelerRefs[d.id] == null || travelerRefs[d.id] === "" ? null : Number(travelerRefs[d.id]) })),
   });
   if (passportError) return passportError;
+  if (umrahGuarantors) {
+    const missingPermit = checkPermitLinks(guarantors, requirementsSnapshot,
+      draft.documents.map(d => ({ requirementId: d.requirementId, index: travelerRefs[`g:${d.id}`] })));
+    if (missingPermit) return missingPermit;
+  }
 
   const contactRequest = await prisma.$transaction(async (tx) => {
     // Same row lock as an upload: a file or autosave that landed after the
@@ -476,7 +520,9 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
           ...(umrahTravel ? { umrahTravel } : {}),
           ...(umrahPackage ? { umrahPackage } : {}),
           ...(egyptRoute ? { egyptRoute } : {}),
+          ...(egyptTicket?.withTicket ? { egyptFlight: { choice: "REQUEST", updatedAt: new Date().toISOString() }, egyptTravel: egyptTicket.plan } : {}),
         },
+        ...(egyptTicket?.plan ? { travelEntryDate: new Date(`${egyptTicket.plan.entryDate}T00:00:00.000Z`) } : {}),
         requirementsSnapshot: requirementsSnapshot && requirementsSnapshot.length ? requirementsSnapshot : undefined,
         message: message || draft.notes || "طلب خدمة عبر نموذج الحجز الإلكتروني",
         travelers: namedTravelers.length
@@ -489,6 +535,7 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
                   birthDate: traveler.birthDate ? new Date(traveler.birthDate) : null,
                   gender: traveler.gender || null,
                   isPrimary: Boolean(traveler.isPrimary),
+                  passportExpiry: traveler.passportExpiry && !Number.isNaN(new Date(traveler.passportExpiry).getTime()) ? new Date(traveler.passportExpiry) : null,
                   sortOrder: index,
                 })),
             }
@@ -496,6 +543,9 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
       },
       include: { travelers: { orderBy: { sortOrder: "asc" } } },
     });
+
+    // Umrah guarantors and the pilgrims' links (before the files are moved).
+    const guarantorIds = umrahGuarantors ? await attachGuarantorsAtSubmission(tx, created, umrahGuarantors, created.travelers) : [];
 
     for (const document of draft.documents) {
       // A ref is the traveler's index in the submitted list (unnamed ones
@@ -506,7 +556,12 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
 
       await tx.contactRequestDocument.update({
         where: { id: document.id },
-        data: { contactRequestId: created.id, draftId: null, travelerId },
+        data: {
+          contactRequestId: created.id, draftId: null, travelerId,
+          ...(travelerRefs[`g:${document.id}`] !== undefined && guarantorIds.length
+            ? { guarantorId: guarantorIds[Number(travelerRefs[`g:${document.id}`])] ?? null }
+            : {}),
+        },
       });
     }
 
@@ -523,12 +578,18 @@ export async function submitDraft(token, { submissionKey, message, acceptedTotal
   }).catch((error) => {
     if (error instanceof DraftAlreadySubmitted) return null;
     if (error instanceof DraftChanged) return "CHANGED";
+    if (error instanceof GuarantorLimitError) return { guarantorLimit: error.details };
     throw error;
   });
   if (contactRequest === "CHANGED") return { error: "DRAFT_CHANGED" };
+  if (contactRequest?.guarantorLimit) return { error: "GUARANTOR_PILGRIM_LIMIT_ACROSS", details: contactRequest.guarantorLimit };
   if (!contactRequest) return { error: "ALREADY_SUBMITTED" };
 
   await announceNewContactRequest(contactRequest, { documentCount: draft.documents.length, customerId: contactRequest.customerId || null });
+
+  if (egyptTicket?.withTicket) {
+    await openLinkedFlightInquiry(contactRequest.id).catch((error) => console.error("[egypt-flight] inquiry not opened", error?.message));
+  }
 
   return { contactRequest };
 }

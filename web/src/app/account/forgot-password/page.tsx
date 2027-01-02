@@ -17,7 +17,7 @@ export default function AccountForgotPasswordPage() {
         title="استعد الوصول لحسابك"
         description="أدخل رقم هاتفك وسنرسل لك رمز إعادة التعيين عبر واتساب."
       />
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <AccountForgotPasswordCard />
         </Container>

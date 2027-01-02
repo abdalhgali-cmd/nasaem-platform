@@ -74,6 +74,8 @@ test("account notification opens pilgrim 2's rejected passport; replacing it kee
     expect(rejected.ok(), await rejected.text()).toBeTruthy();
 
     // The notification opens the request at pilgrim 2's passport, with the reason.
+    // The list of requests arrives after the request itself: the row still gets the focus.
+    await page.route(/\/api\/customer\/requests(\?.*)?$/, async (route) => { await new Promise((resolve) => setTimeout(resolve, 2_000)); await route.continue(); });
     await page.goto("/account");
     await page.getByRole("tab", { name: "الإشعارات" }).click();
     await page.locator('[data-notification-type="CONTACT_REQUEST_DOCUMENT_REJECTED"]').first().click();

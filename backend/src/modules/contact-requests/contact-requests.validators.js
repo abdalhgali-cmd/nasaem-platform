@@ -70,6 +70,13 @@ export const createContactRequestSchema = z.object({
   // (a linked booking inquiry is opened; never a fare or a booking), already
   // booked it, or decides later.
   egyptFlightChoice: z.enum(["REQUEST", "BOOKED", "LATER"]).optional().or(z.literal("")),
+  // Egypt variants: the approval alone, or with a ticket (air: flight, over
+  // land: bus). With a ticket the trip itself is required.
+  egyptTicketOption: z.enum(["APPROVAL_ONLY", "WITH_TICKET"]).optional().or(z.literal("")),
+  egyptTravelDate: z.string().trim().max(20).optional().or(z.literal("")),
+  // Services with a server-described form (application-forms/): the answers,
+  // { case: {…}, travelers: [{…}] }, checked against that form.
+  applicationDetails: z.preprocess(parseIfJsonString, z.object({ case: z.record(z.string(), z.unknown()).default({}), travelers: z.array(z.record(z.string(), z.unknown())).max(20).default([]) }).optional()),
   // Parallel to `documents`: image-quality hints measured on the device
   // (egypt-clearance/document-quality.js sanitizes them). Hints only.
   documentQuality: z.preprocess(parseIfJsonString, z.array(z.any()).max(40).optional()),
@@ -117,10 +124,37 @@ export const createContactRequestSchema = z.object({
           birthDate: z.string().trim().max(30).optional().or(z.literal("")),
           gender: z.enum(["MALE", "FEMALE", "OTHER"]).optional(),
           isPrimary: z.coerce.boolean().optional(),
+          passportIssueDate: z.string().trim().max(30).optional().or(z.literal("")),
+          passportExpiry: z.string().trim().max(30).optional().or(z.literal("")),
+          // Umrah: index into `guarantors` below (optional with one guarantor).
+          guarantorIndex: z.union([z.coerce.number().int().min(0), z.literal("")]).optional(),
         })
       )
       .max(20)
       .optional()
+  ),
+  // Umrah guarantors (several per request, up to seven pilgrims each, the
+  // iqama number unique within the request; see umrah/umrah-guarantors.js).
+  // Optional: a client sending only guarantorPhone gets one guarantor.
+  guarantors: z.preprocess(
+    parseIfJsonString,
+    z
+      .array(
+        z.object({
+          fullName: z.string().trim().max(200).optional().or(z.literal("")),
+          phone: z.string().trim().max(30).optional().or(z.literal("")),
+          iqamaNumber: z.string().trim().max(30).optional().or(z.literal("")),
+          iqamaExpiry: z.string().trim().max(30).optional().or(z.literal("")),
+        })
+      )
+      .max(20)
+      .optional()
+  ),
+  // Parallel to `documents`: "" or the index into `guarantors` that owns the
+  // file (the guarantor residence permit).
+  documentGuarantorIndexes: z.preprocess(
+    parseIfJsonString,
+    z.array(z.string().trim().max(10)).max(40).optional()
   ),
   // Parallel array (same order/length as `documents`) — each entry is
   // either "" (this document belongs to the case/customer, not a specific
@@ -144,6 +178,7 @@ export const createContactRequestSchema = z.object({
 // empty {} body already means "unassign" rather than "no-op".
 export const assignContactRequestSchema = z.object({
   assignedUserId: z.string().trim().min(1).optional().nullable(),
+  reason: z.string().trim().max(300).optional(),
 });
 
 export const updateContactRequestStatusSchema = z

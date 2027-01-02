@@ -176,6 +176,8 @@ describe("Egypt circular and tickets", () => {
     assert.equal(mine.egypt.circular.status, "ISSUED");
     assert.equal(mine.egypt.timeline.find((s) => s.key === "CIRCULAR_ISSUED").state, "done");
     assert.equal(mine.egypt.approval.issued, true, "the circular never replaces the approval");
+    const told = (await prisma.customerMessageDelivery.findMany({ where: { contactRequestId: req.id, kind: { startsWith: "EVENT:EGYPT_APPROVAL" } } })).map((m) => m.body);
+    assert.deepEqual([told.filter((t) => t.includes("تم إصدار الموافقة الأمنية")).length, told.filter((t) => t.includes("تم إصدار التعميم")).length], [1, 1], "the approval and the circular are two messages");
     assert.equal((await req.tracking.get(`/api/tracking/requests/${req.id}/deliverables/${pdf.body.data.id}/file`)).status, 200);
     // Re-issuing the approval withdraws the circular issued on the old one.
     await issueApproval(employee, req.id);

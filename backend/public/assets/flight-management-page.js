@@ -114,6 +114,10 @@ async function bootFlightManagement() {
   $fm("fx-body").addEventListener("click", async (event) => {
     const save = event.target.closest("[data-fx-save]");
     const off = event.target.closest("[data-fx-off]");
+    if (!save && !off) return;
+    // One rate change at a time: two in flight would land in any order.
+    const lock = (locked) => document.querySelectorAll("#fx-body button").forEach((button) => { button.disabled = locked; });
+    lock(true);
     try {
       if (save) {
         const code = save.dataset.fxSave;
@@ -126,6 +130,8 @@ async function bootFlightManagement() {
       }
     } catch (error) {
       showFm(error.message, true);
+    } finally {
+      lock(false);
     }
   });
 

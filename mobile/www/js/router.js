@@ -6,6 +6,7 @@ const stack = [];
 let screenEl;
 let navEl;
 let onEmptyStack = null;
+let renderGeneration = 0;
 
 // options.chrome === false: a full-bleed screen (welcome, onboarding) that
 // draws its own layout instead of the standard header bar.
@@ -37,8 +38,13 @@ export function interceptBack() {
   }
 }
 
+// A request being filled in: the bottom tabs give way to the step's action.
+export const setFlowMode = (on) => { if (globalThis.document?.body) document.body.dataset.flow = on ? "1" : "0"; };
+
 async function render(entry, { isRoot = false, direction = "fade" } = {}) {
+  const generation = ++renderGeneration;
   backInterceptor = null;
+  setFlowMode(false);
   const definition = screens.get(entry.name);
   if (!definition) {
     console.error(`[router] unknown screen: ${entry.name}`);
@@ -52,9 +58,8 @@ async function render(entry, { isRoot = false, direction = "fade" } = {}) {
   screenEl.innerHTML = definition.chrome
     ? `
     <header class="screen-head ${isRoot ? "screen-head-root" : ""}">
-      ${isRoot ? "" : `<button class="icon-btn back-btn" aria-label="رجوع">${icon("chevron-start", { size: 24 })}</button>`}
       <h1>${esc(entry.title || "")}</h1>
-      <span class="screen-head-spacer"></span>
+      ${isRoot ? "" : `<button class="icon-btn back-btn" aria-label="رجوع">${icon("arrow-left", { size: 28 })}</button>`}
     </header>
     <div class="screen-body screen-enter screen-enter-${direction}" id="screenBody"></div>
   `
@@ -71,10 +76,19 @@ async function render(entry, { isRoot = false, direction = "fade" } = {}) {
     params: entry.params,
     bodyEl,
     setTitle: (t) => {
+      if (generation !== renderGeneration) return;
       const h1 = screenEl.querySelector(".screen-head h1");
       if (h1) h1.textContent = t;
     },
   });
+  // A customer may leave a loading screen, or return to the same history
+  // entry while its first render is still pending. Only the newest render
+  // owns the header, active tab and focus; retire any late view resources.
+  if (generation !== renderGeneration || stack[stack.length - 1] !== entry) {
+    result?.cleanup?.();
+    return;
+  }
+  if (direction === "back" && entry.scrollY) requestAnimationFrame(() => window.scrollTo({ top: entry.scrollY, behavior: "instant" }));
   entry.cleanup = result?.cleanup || null;
   updateNavActive(entry.tab);
   // Screen readers land on the new screen's title, not on a stale control.
@@ -90,7 +104,9 @@ export async function go(name, params = {}, { title = "", tab = null, root = fal
     stack.forEach((entry) => entry.cleanup?.());
     stack.length = 0;
   } else {
-    stack[stack.length - 1]?.cleanup?.();
+    const leaving = stack[stack.length - 1];
+    if (leaving) leaving.scrollY = window.scrollY;
+    leaving?.cleanup?.();
   }
   const entry = { name, params, title, tab: tab || stack[stack.length - 1]?.tab || null };
   stack.push(entry);

@@ -25,7 +25,7 @@ export default function HotelsPage() {
     <>
       <HotelRequestClient />
 
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <SectionHeading eyebrow="خدمة الفنادق" title="تجهيز الحجز حسب احتياجك" />
           <div className="mt-10 grid gap-6 lg:grid-cols-3">
@@ -48,7 +48,7 @@ export default function HotelsPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="مميزات الإقامة" title="طلباتك تصلنا بتفاصيل واضحة" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

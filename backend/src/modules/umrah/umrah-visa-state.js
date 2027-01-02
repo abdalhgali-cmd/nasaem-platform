@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { auditInTransaction, refuseWith, sendRefusal, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
-import { ACTIONS, checkAction } from "../contact-request-workflow/workflow-policy.js";
-import { coverageOf, UMRAH_VISA_KINDS } from "./umrah-delivery.js";
+import { ACTIONS, checkAction, evaluateDelivery } from "../contact-request-workflow/workflow-policy.js";
+import { coverageOf, isUmrahRequest, UMRAH_VISA_KINDS } from "./umrah-delivery.js";
 
 // One pilgrim's visa processing state, recorded by staff while the request is
 // in execution. It is information, never a shortcut:
@@ -12,7 +12,7 @@ import { coverageOf, UMRAH_VISA_KINDS } from "./umrah-delivery.js";
 //    check needs every pilgrim's visa), and nothing here closes, refunds or
 //    reprices anything: that stays an explicit, owner-controlled decision;
 //  - every change is audited with who, when, from and to.
-export const VISA_STATES = Object.freeze(["PENDING", "IN_PROGRESS", "DELAYED", "REJECTED"]);
+export const VISA_STATES = Object.freeze(["PENDING", "IN_PROGRESS", "EXTERNAL_AUTHORITY", "NEEDS_REVIEW", "DELAYED", "REJECTED"]);
 export const MIN_REASON = 5;
 
 const bodySchema = z.object({
@@ -21,7 +21,7 @@ const bodySchema = z.object({
   followUpAt: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "followUpAt must be YYYY-MM-DD").optional().nullable(),
 });
 
-const STATE_LABEL_AR = { PENDING: "بانتظار المعالجة", IN_PROGRESS: "قيد المعالجة", DELAYED: "متأخرة", REJECTED: "مرفوضة" };
+const STATE_LABEL_AR = { PENDING: "بانتظار المعالجة", IN_PROGRESS: "قيد المعالجة", EXTERNAL_AUTHORITY: "لدى الجهة المختصة", NEEDS_REVIEW: "تحتاج مراجعة", DELAYED: "متأخرة", REJECTED: "مرفوضة" };
 
 function parseDay(value) {
   const date = new Date(`${value}T00:00:00.000Z`);
@@ -57,9 +57,10 @@ export async function setPilgrimVisaState(requestId, travelerId, input, { userId
     const refusal = checkAction(ACTIONS.SET_VISA_STATE, request);
     if (refusal) refuseWith(refusal);
     const traveler = request.travelers.find((t) => t.id === travelerId);
-    if (!traveler) refuseWith({ status: 404, code: "TRAVELER_NOT_FOUND", message: "المعتمر غير موجود في هذا الطلب." });
-    if (coverageOf(request, UMRAH_VISA_KINDS).coveredTravelerIds.includes(travelerId)) {
-      refuseWith({ status: 409, code: "VISA_ALREADY_ISSUED", message: "صدرت تأشيرة هذا المعتمر ونُشرت؛ لا تُغيَّر حالته." });
+    if (!traveler) refuseWith({ status: 404, code: "TRAVELER_NOT_FOUND", message: "المسافر غير موجود في هذا الطلب." });
+    const umrah = isUmrahRequest(request);
+    if ((umrah ? coverageOf(request, UMRAH_VISA_KINDS) : evaluateDelivery(request)).coveredTravelerIds.includes(travelerId)) {
+      refuseWith({ status: 409, code: "VISA_ALREADY_ISSUED", message: "صدرت هذه التأشيرة ونُشرت؛ لا تُغيَّر حالته." });
     }
     const before = { state: traveler.visaState || null, reason: traveler.visaStateReason || null, followUpAt: traveler.visaFollowUpAt || null };
     const now = new Date();
@@ -83,8 +84,8 @@ export async function setPilgrimVisaState(requestId, travelerId, input, { userId
           customerId: request.customerId,
           contactRequestId: requestId,
           type: next.state === "REJECTED" ? "UMRAH_VISA_REJECTED" : "UMRAH_VISA_DELAYED",
-          title: next.state === "REJECTED" ? "تأشيرة معتمر تحتاج قرارًا" : "تأخر في تأشيرة معتمر",
-          message: `${traveler.fullName || "أحد المعتمرين"}: ${STATE_LABEL_AR[next.state]}. ${next.reason}${next.followUpAt ? ` — المتابعة القادمة ${next.followUpAt.toISOString().slice(0, 10)}` : ""}. سنتواصل معك بالقرار.`,
+          title: next.state === "REJECTED" ? `تأشيرة ${umrah ? "معتمر" : "مسافر"} تحتاج قرارًا` : `تأخر في تأشيرة ${umrah ? "معتمر" : "مسافر"}`,
+          message: `${traveler.fullName || (umrah ? "أحد المعتمرين" : "أحد المسافرين")}: ${STATE_LABEL_AR[next.state]}. ${next.reason}${next.followUpAt ? ` — المتابعة القادمة ${next.followUpAt.toISOString().slice(0, 10)}` : ""}. سنتواصل معك بالقرار.`,
         },
       });
     }

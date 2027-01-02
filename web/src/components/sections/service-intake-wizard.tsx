@@ -2,14 +2,13 @@
 
 import { draftAuth, draftUrl } from "@/lib/draft-api";
 import { clearSubmissionKey, loadSubmissionKey, peekSubmissionKey, submissionFingerprint } from "@/lib/submission-key";
-import { RESUMABLE_INTAKE, deleteDraftDocument, dropEntry, entriesFromDraft, patchEntry, upsertEntry, uploadDraftDocument, type DraftDocEntry, type DraftDocMap } from "@/lib/draft-documents";
+import { RESUMABLE_INTAKE, deleteDraftDocument, dropEntry, entriesFromDraft, guarantorSlotKey, patchEntry, upsertEntry, uploadDraftDocument, type DraftDocEntry, type DraftDocMap } from "@/lib/draft-documents";
 import * as React from "react";
 
 import Link from "next/link";
 import {
   Check,
   CheckCircle2,
-  ChevronLeft,
   ChevronRight,
   Loader2,
   Send,
@@ -19,10 +18,20 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { resolveServiceHref } from "@/lib/service-routes";
 import { siteConfig } from "@/lib/site-config";
+import { isTravelPackage } from "@/lib/service-routes";
 import { UMRAH_KIND_LABELS, isValidContactPhone, umrahPackageDetails } from "@/lib/umrah-package";
 import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
+import { emptyGuarantor, guarantorProblem, guarantorsPayload, MAX_PILGRIMS_PER_GUARANTOR, pilgrimCounts, type GuarantorForm } from "@/lib/umrah-guarantors";
+import { Counter } from "@/components/sections/application-form";
+import { SavedTravelerPicker } from "@/components/sections/saved-travelers";
+import { StepPhoto } from "@/components/site-photo";
+import { SignInHint } from "@/components/sections/account-entry";
+import { StepButtons, StepRail, StepTip } from "@/components/ui/step-rail";
+import { stepCountText } from "@/lib/step-rail";
+import { clearTypedDraft, draftStorageKey, readTypedDraft, saveTypedDraft } from "@/lib/typed-draft";
 import { WizardSkeleton } from "@/components/sections/wizard-skeleton";
 import { duplicatePassportIndexes, mrzSexToGender, passportValidityWarning } from "@/lib/passport-review";
 import {
@@ -58,6 +67,7 @@ type PublicService = {
   priceUnit?: "PER_REQUEST" | "PER_TRAVELER" | null;
   paymentAfterDocumentReview?: boolean | null;
   features?: string[] | null;
+  active?: boolean;
 };
 
 type PublicVisaType = {
@@ -75,6 +85,9 @@ type PublicVisaType = {
   paymentAfterDocumentReview?: boolean | null;
   serviceId: string | null;
   category: string;
+  active?: boolean;
+  /** Applied for on its own page (server-described form), never here. */
+  applicationForm?: boolean;
 };
 
 type Traveler = {
@@ -85,6 +98,8 @@ type Traveler = {
   birthDate?: string;
   gender?: "MALE" | "FEMALE";
   passportExpiry?: string;
+  // Umrah: index into the request's guarantors (optional with one guarantor).
+  guarantorIndex?: number;
   // A scan filled fields the customer has not confirmed yet; the step
   // cannot continue until they do (ocrConfirmed).
   ocrPending?: boolean;
@@ -111,7 +126,7 @@ type PublicRequirement = {
   maxSizeBytes: number | null;
   ocrEnabled: boolean;
   type: "TEXT" | "NUMBER" | "DATE" | "SELECT" | "YES_NO" | "DOCUMENT";
-  scope: "CUSTOMER" | "TRAVELER" | "CASE";
+  scope: "CUSTOMER" | "TRAVELER" | "CASE" | "GUARANTOR";
   options: { value: string; label: string }[] | null;
   conditionRequirementId: string | null;
   conditionOperator: "EQUALS" | "NOT_EQUALS" | "GREATER_THAN" | "LESS_THAN" | null;
@@ -127,6 +142,8 @@ type DocumentSlot = {
   key: string;
   requirement: PublicRequirement;
   travelerIndex: number | null;
+  // Umrah: the guarantor a per-guarantor file (residence permit) belongs to.
+  guarantorIndex?: number | null;
   files: File[];
   // Resumable mode only: the slot is identified by the traveler's position in
   // the whole list (stable when another traveler is named or removed) and its
@@ -210,6 +227,9 @@ function formatFileSize(bytes: number) {
   return `${Math.max(1, Math.round(bytes / 1024))} كيلوبايت`;
 }
 
+// Typed or read from the passport: then the optional fields are shown to be checked.
+const hasPassportDetails = (t: Traveler) => Boolean(t.passportNo || t.nationality || t.birthDate || t.gender || t.passportExpiry || t.ocrPending);
+
 const SERVICE_TITLES: Record<IntakeServiceKind, string> = {
   umrah: "العمرة",
   visa: "التأشيرة",
@@ -217,8 +237,8 @@ const SERVICE_TITLES: Record<IntakeServiceKind, string> = {
 };
 
 const inputClass =
-  "h-12 rounded-xl border border-border bg-background px-4 text-sm outline-none transition focus:border-primary";
-const labelClass = "text-sm font-semibold text-foreground";
+  "h-13 rounded-xl border-[1.5px] border-[#b9c7d6] bg-background px-4 text-base outline-none transition focus:border-primary focus:ring-3 focus:ring-primary/20 dark:border-border";
+const labelClass = "text-base font-semibold text-foreground";
 
 function StepShell({
   title,
@@ -231,7 +251,7 @@ function StepShell({
 }) {
   return (
     <div>
-      <h2 className="text-lg font-bold text-foreground">{title}</h2>
+      <h2 className="text-2xl font-extrabold leading-snug text-primary sm:text-3xl dark:text-navy">{title}</h2>
       {description ? <p className="mt-1 text-sm text-muted-foreground">{description}</p> : null}
       <div className="mt-6">{children}</div>
     </div>
@@ -266,16 +286,8 @@ function StepNav({
   loading?: boolean;
 }) {
   return (
-    <div className="mt-8 flex items-center justify-between gap-3">
-      <Button type="button" variant="outline" onClick={onBack} disabled={backDisabled}>
-        <ChevronRight className="size-4" />
-        السابق
-      </Button>
-      <Button type="button" variant="gold" onClick={onNext} disabled={nextDisabled || loading}>
-        {loading ? <Loader2 className="size-4 animate-spin" /> : null}
-        {nextLabel}
-        {!loading ? <ChevronLeft className="size-4" /> : null}
-      </Button>
+    <div className="nx-sticky-actions mt-8">
+      <StepButtons onBack={backDisabled ? undefined : onBack} onNext={onNext} nextLabel={nextLabel} busy={loading} disabled={nextDisabled} />
     </div>
   );
 }
@@ -285,13 +297,16 @@ export function ServiceIntakeWizard({
   initialServiceCode,
   serviceCatalog = "packages",
   visaCategory,
+  visaServiceId,
   umrahFlow = false,
 }: {
   service: IntakeServiceKind;
   /** Deep-link into a specific package/visa type by its Service/VisaType code (e.g. from a package card's CTA). */
   initialServiceCode?: string;
-  /** A dedicated non-visa service uses the Service catalog, not Umrah packages. */
-  serviceCatalog?: "packages" | "services";
+  /** Keep ordinary travel packages separate from the Umrah package journey. */
+  serviceCatalog?: "packages" | "travel-packages" | "services";
+  /** Narrow a service with several linked visa types to its own options. */
+  visaServiceId?: string;
   /**
    * Restricts the "اختر نوع التأشيرة" step to one VisaType.category
    * (INTERNATIONAL/UMRAH/FAMILY_VISIT/OTHER — see backend/src/utils/enums.js).
@@ -327,6 +342,8 @@ export function ServiceIntakeWizard({
   // Umrah only: the guarantor's phone (required) and an optional second
   // contact person (checked again server-side, umrah/umrah-packages.js).
   const [guarantorPhone, setGuarantorPhone] = React.useState("");
+  // Umrah guarantors (umrah-guarantors.ts): the first one's phone is guarantorPhone.
+  const [guarantors, setGuarantors] = React.useState<GuarantorForm[]>([emptyGuarantor()]);
   const [extraContactName, setExtraContactName] = React.useState("");
   const [extraContactPhone, setExtraContactPhone] = React.useState("");
 
@@ -409,10 +426,13 @@ export function ServiceIntakeWizard({
   // the typed-in fields are restored; the customer is told to re-attach
   // documents after resuming rather than the wizard silently pretending
   // they're still there.
-  const draftKey = React.useMemo(
-    () => `nasaem-intake-draft:${service}:${initialServiceCode || "default"}`,
-    [service, initialServiceCode]
+  // Each account and the guest have their own copy; passport numbers and birth
+  // dates stay in this browser session only (lib/typed-draft.ts).
+  const typedKey = React.useMemo(
+    () => `wizard:${service}:${initialServiceCode || (serviceCatalog === "travel-packages" ? "travel-packages" : "default")}`,
+    [service, initialServiceCode, serviceCatalog]
   );
+  const draftKey = draftStorageKey(typedKey);
   const [draftAvailable, setDraftAvailable] = React.useState(false);
   const [draftRestored, setDraftRestored] = React.useState(false);
   // Guards against the autosave effect's very first run (triggered by the
@@ -433,6 +453,7 @@ export function ServiceIntakeWizard({
     travelers: Traveler[];
     notes: string;
     guarantorPhone?: string;
+    guarantors?: GuarantorForm[];
     extraContactName?: string;
     extraContactPhone?: string;
     // Smart Case Operations — Release A/B. Answer-type requirements are
@@ -474,12 +495,7 @@ export function ServiceIntakeWizard({
 
   function readDraft(): DraftShape | null {
     if (typeof window === "undefined") return null;
-    try {
-      const raw = window.localStorage.getItem(draftKey);
-      return raw ? (JSON.parse(raw) as DraftShape) : null;
-    } catch {
-      return null;
-    }
+    return readTypedDraft<DraftShape>(typedKey);
   }
 
   React.useEffect(() => {
@@ -510,6 +526,7 @@ export function ServiceIntakeWizard({
       travelers,
       notes,
       guarantorPhone,
+      guarantors,
       extraContactName,
       extraContactPhone,
       answers,
@@ -518,14 +535,9 @@ export function ServiceIntakeWizard({
     const isEmpty =
       !name && !phone && !email && !travelDate && !notes && !selectedServiceId && !selectedVisaTypeId &&
       travelers.every((t) => !t.fullName && !t.passportNo && !t.nationality);
-    try {
-      if (isEmpty && step === 0) window.localStorage.removeItem(draftKey);
-      else window.localStorage.setItem(draftKey, JSON.stringify(draft));
-    } catch {
-      // Storage can legitimately be unavailable (private browsing, quota) —
-      // the wizard must keep working without persistence either way.
-    }
-  }, [draftKey, step, selectedServiceId, selectedVisaTypeId, name, phone, email, travelDate, travelerCount, travelers, notes, guarantorPhone, extraContactName, extraContactPhone, answers, result]);
+    if (isEmpty && step === 0) clearTypedDraft(typedKey);
+    else saveTypedDraft(typedKey, draft, { name: service === "umrah" || umrahFlow ? "العمرة" : SERVICE_TITLES[service], href: window.location.pathname + window.location.search });
+  }, [typedKey, service, umrahFlow, step, selectedServiceId, selectedVisaTypeId, name, phone, email, travelDate, travelerCount, travelers, notes, guarantorPhone, guarantors, extraContactName, extraContactPhone, answers, result]);
 
   // Mirrors the local draft to the server, debounced so typing doesn't
   // produce a request per keystroke. Every failure path here is silent by
@@ -542,32 +554,10 @@ export function ServiceIntakeWizard({
     const timer = window.setTimeout(async () => {
       setAutosaveState("saving");
       try {
-        if (!serverDraftTokenRef.current) {
-          const existing = window.localStorage.getItem(serverDraftKey);
-          if (existing) serverDraftTokenRef.current = existing;
-        }
-
-        if (!serverDraftTokenRef.current) {
-          const createRes = await fetch(`${API_URL}/intake-drafts`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              serviceKind: service,
-              serviceId: selectedServiceId || undefined,
-              visaTypeId: selectedVisaTypeId || undefined,
-            }),
-          });
-          if (!createRes.ok) throw new Error("draft create failed");
-          const payload = await createRes.json();
-          const token = payload?.data?.token;
-          if (!token) throw new Error("draft create returned no token");
-          serverDraftTokenRef.current = token;
-          try {
-            window.localStorage.setItem(serverDraftKey, token);
-          } catch {
-            // Same tolerance as the local draft: storage may be unavailable.
-          }
-        }
+        // One draft per wizard: a slow create must not let the next autosave
+        // (or a document upload) create a second draft and leave the
+        // customer's uploads on a draft that a reload does not resume.
+        await ensureServerDraftToken();
 
         const patchRes = await fetch(draftUrl(API_URL), {
           method: "PATCH",
@@ -737,13 +727,13 @@ export function ServiceIntakeWizard({
     setTravelers(draft.travelers?.length ? draft.travelers : [{ fullName: "", passportNo: "", nationality: "" }]);
     setNotes(draft.notes || "");
     setGuarantorPhone(draft.guarantorPhone || "");
+    setGuarantors(draft.guarantors?.length ? draft.guarantors : [emptyGuarantor()]);
     setExtraContactName(draft.extraContactName || "");
     setExtraContactPhone(draft.extraContactPhone || "");
     setAnswers(draft.answers || {});
-    // The Umrah flow restores to «المعتمرون والضامن» at most (a draft saved by
-    // the older six-step form carries a different index); review is reached
-    // again with one tap, so nothing is skipped unchecked.
-    setStep(umrahFlow ? Math.min(1, Math.max(0, draft.step || 0)) : Math.max(0, draft.step || 0));
+    // Umrah opens again at the documents at most: the review is one press
+    // away and nothing is skipped unchecked.
+    setStep(umrahFlow ? Math.min(stepGroups.length - 2, Math.max(0, draft.step || 0)) : Math.max(0, draft.step || 0));
     setDraftAvailable(false);
     setDraftRestored(true);
     // The documents are not in the browser: they come back from the server draft.
@@ -752,7 +742,7 @@ export function ServiceIntakeWizard({
 
   function discardDraft() {
     try {
-      window.localStorage.removeItem(draftKey);
+      clearTypedDraft(typedKey);
       // Release B — drop the server draft's token too, or the next autosave
       // would resurrect the very draft the customer just discarded. The
       // row itself is left to expire on its own schedule rather than
@@ -770,7 +760,7 @@ export function ServiceIntakeWizard({
   React.useEffect(() => {
     if (!result) return;
     try {
-      window.localStorage.removeItem(draftKey);
+      clearTypedDraft(typedKey);
       // The server draft too: otherwise a refresh would offer to resume
       // (and resend) a request that already exists.
       window.localStorage.removeItem(serverDraftKey);
@@ -779,7 +769,7 @@ export function ServiceIntakeWizard({
     }
     clearSubmissionKey(submissionKeyStorage);
     serverDraftTokenRef.current = null;
-  }, [result, draftKey, serverDraftKey, submissionKeyStorage]);
+  }, [result, typedKey, serverDraftKey, submissionKeyStorage]);
 
   // A refresh during the payment step: back to that step, never the form.
   React.useEffect(() => {
@@ -793,7 +783,7 @@ export function ServiceIntakeWizard({
     let ignore = false;
 
     const query = visaCategory ? `?visaCategory=${encodeURIComponent(visaCategory)}` : "";
-    const catalogUrl = service === "package" && serviceCatalog === "packages"
+    const catalogUrl = service === "package" && serviceCatalog !== "services"
       ? `${API_URL}/services/public/packages`
       : `${API_URL}/services/public${query}`;
 
@@ -807,14 +797,15 @@ export function ServiceIntakeWizard({
       .then((payload) => {
         if (ignore) return;
         if (service === "package") {
-          setServices(Array.isArray(payload?.data) ? payload.data : payload?.data?.services ?? []);
+          const allServices: PublicService[] = Array.isArray(payload?.data) ? payload.data : payload?.data?.services ?? [];
+          setServices(allServices.filter(item => item.active !== false));
           setVisaTypes([]);
         } else {
-          setServices(payload?.data?.services ?? []);
+          setServices((payload?.data?.services ?? []).filter((item: PublicService) => item.active !== false));
           // Umrah has its own section: never offered as a visa type here
           // (an explicit ?visaCategory=UMRAH request still gets it).
           const allVisaTypes: PublicVisaType[] = payload?.data?.visaTypes ?? [];
-          setVisaTypes(visaCategory ? allVisaTypes : allVisaTypes.filter((visa) => visa.category !== "UMRAH"));
+          setVisaTypes(allVisaTypes.filter(visa => visa.active !== false && (visaCategory || visa.category !== "UMRAH") && (!visaServiceId || visa.serviceId === visaServiceId)));
         }
       })
       .catch(() => {
@@ -827,11 +818,13 @@ export function ServiceIntakeWizard({
     return () => {
       ignore = true;
     };
-  }, [service, visaCategory, serviceCatalog, catalogAttempt]);
+  }, [service, visaCategory, visaServiceId, serviceCatalog, catalogAttempt]);
 
   const packageServices = React.useMemo(
     () => serviceCatalog === "services"
       ? services.filter(s => s.code === initialServiceCode)
+      : serviceCatalog === "travel-packages"
+      ? services.filter(isTravelPackage)
       : services.filter(s => s.category === "UMRAH_PACKAGE" && (!umrahFlow || Boolean(umrahPackageDetails(s.features).kind))),
     [services, serviceCatalog, initialServiceCode, umrahFlow]
   );
@@ -856,10 +849,11 @@ export function ServiceIntakeWizard({
   const effectiveVisaTypeId =
     selectedVisaTypeId ||
     (service === "visa" && initialServiceCode
-      ? (visaTypes.find((v) => v.code === initialServiceCode)?.id ?? "")
+      ? (visaTypes.find((v) => v.code === initialServiceCode && !v.applicationForm)?.id ?? "")
       : "");
 
   const selectedPackage = packageServices.find((p) => p.id === effectiveServiceId);
+  const generalTravelPackage = Boolean(selectedPackage && isTravelPackage(selectedPackage));
   const isAppointment = selectedPackage?.category === "tasheel";
   const selectedVisaType = visaTypes.find((v) => v.id === effectiveVisaTypeId);
   // Same rule as the server: an Umrah service or package request (an Umrah
@@ -867,6 +861,32 @@ export function ServiceIntakeWizard({
   const needsGuarantor =
     service === "umrah" ||
     (service === "package" && ["UMRAH_PACKAGE", "umrah", "umrah_package"].includes(selectedPackage?.category ?? ""));
+  // Umrah guarantors: at most seven pilgrims each, iqama unique (same rules as the server).
+  const travelerGuarantorChoices = filledTravelers.map((t) => t.guarantorIndex);
+  function customerGuarantorProblem(choices: Array<number | undefined>) {
+    const missing = guarantors.findIndex((g, index) => index > 0 && !isValidContactPhone(g.phone));
+    if (missing >= 0) return `أدخل رقم هاتف صحيح للضامن ${missing + 1}.`;
+    return guarantorProblem(guarantors, choices, undefined, true);
+  }
+  const guarantorAssignmentProblem = needsGuarantor ? customerGuarantorProblem(travelerGuarantorChoices) : "";
+  const guarantorCounts = pilgrimCounts(guarantors.length, travelerGuarantorChoices);
+  const guarantorLabel = (index: number) => guarantors[index]?.fullName.trim() || `الضامن ${index + 1}`;
+  function slotLabel(slot: DocumentSlot) {
+    if (slot.guarantorIndex !== null && slot.guarantorIndex !== undefined) return `${slot.requirement.name} — ${guarantorLabel(slot.guarantorIndex)}`;
+    return slot.travelerIndex !== null ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}` : slot.requirement.name;
+  }
+  function updateGuarantor(index: number, patch: Partial<GuarantorForm>) {
+    setGuarantors((prev) => prev.map((g, i) => (i === index ? { ...g, ...patch } : g)));
+  }
+  function removeGuarantor(index: number) {
+    setGuarantors((prev) => prev.filter((_, i) => i !== index));
+    // Pilgrims of the removed guarantor choose again; later indexes shift down.
+    setTravelers((prev) => prev.map((t) => {
+      if (t.guarantorIndex === undefined) return t;
+      if (t.guarantorIndex === index) return { ...t, guarantorIndex: undefined };
+      return t.guarantorIndex > index ? { ...t, guarantorIndex: t.guarantorIndex - 1 } : t;
+    }));
+  }
   // Umrah with flight or sea services needs a preferred travel date (visa
   // only: optional). Provisional, not a booking; same rule as the server
   // (umrah-packages.js resolveUmrahTravel).
@@ -970,6 +990,15 @@ export function ServiceIntakeWizard({
   const documentSlots: DocumentSlot[] = applicableRequirements
     .filter((r) => r.type === "DOCUMENT")
     .flatMap((requirement): DocumentSlot[] => {
+      // Umrah: one residence-permit slot per guarantor.
+      if (requirement.scope === "GUARANTOR" && needsGuarantor) {
+        return guarantors.map((_, guarantorIndex) => {
+          const key = guarantorSlotKey(requirement.id, guarantorIndex);
+          return resumable
+            ? { key, requirement, travelerIndex: null, guarantorIndex, files: [], fullIndex: null, entries: draftDocs[key] ?? [] }
+            : { key, requirement, travelerIndex: null, guarantorIndex, files: documentFilesBySlotKey[key] ?? [] };
+        });
+      }
       if (requirement.scope === "TRAVELER" && filledTravelers.length > 0) {
         return filledTravelers.map((_, travelerIndex) => {
           const fullIndex = fullIndexOfFilled[travelerIndex];
@@ -1048,7 +1077,7 @@ export function ServiceIntakeWizard({
     try {
       const token = await ensureServerDraftToken();
       await patchDraftIdentity(token);
-      const label = slot.travelerIndex !== null ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}` : slot.requirement.name;
+      const label = slotLabel(slot);
       const handle = uploadDraftDocument({
         apiUrl: API_URL,
         token,
@@ -1056,6 +1085,7 @@ export function ServiceIntakeWizard({
         label,
         requirementId: slot.requirement.id,
         travelerIndex: slot.fullIndex ?? null,
+        guarantorIndex: slot.guarantorIndex ?? null,
         onProgress: (progress) => setDraftDocs((prev) => patchEntry(prev, slot.key, localId, { progress })),
       });
       uploadHandles.current.set(localId, handle);
@@ -1130,7 +1160,7 @@ export function ServiceIntakeWizard({
       <div key={slot.key} className="flex flex-col gap-2 rounded-xl border border-border/70 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold text-foreground">
-            {slot.requirement.name}
+            {slot.guarantorIndex !== null && slot.guarantorIndex !== undefined ? slotLabel(slot) : slot.requirement.name}
             {slot.requirement.required ? (
               <span className="ms-1 text-xs font-bold text-destructive">*</span>
             ) : (
@@ -1245,11 +1275,11 @@ export function ServiceIntakeWizard({
     : service === "package"
       ? isAppointment ? ["select", "customer", "details", "documents", "review"] : ["select", "customer", "trip", "details", "documents", "review"]
       : ["select", "customer", "details", "documents", "review"];
-  // Each step shows one or more sections. The Umrah page groups them into
-  // three: the package; the trip and party size, applicant and guarantor,
-  // pilgrims and their documents (in this order on the page); the review.
+  // Each step shows one or more sections. Umrah asks in the order a customer
+  // has things to hand: the package, how many and when, the pilgrims, then
+  // who guarantees them, the pictures, and the review.
   const stepGroups: string[][] = umrahFlow && service === "package" && !isAppointment
-    ? [["select"], ["trip", "customer", "details", "documents"], ["review"]]
+    ? [["select"], ["trip"], ["details"], ["customer"], ["documents"], ["review"]]
     : flatSteps.map((key) => [key]);
   const steps = stepGroups.map((group) => group.join("+"));
   const stepIndex = Math.min(step, stepGroups.length - 1);
@@ -1483,7 +1513,7 @@ export function ServiceIntakeWizard({
 
     if (current === "customer") {
       const contactOk = name.trim().length >= 2 && phone.trim().length >= 6;
-      return needsGuarantor ? contactOk && isValidContactPhone(guarantorPhone) && extraContactValid : contactOk;
+      return needsGuarantor ? contactOk && isValidContactPhone(guarantorPhone) && extraContactValid && !customerGuarantorProblem([]) && !guarantorAssignmentProblem : contactOk;
     }
 
     if (current === "details") {
@@ -1550,6 +1580,7 @@ export function ServiceIntakeWizard({
   // into the request. The documents are already stored; none is sent again.
   async function submitFromDraft() {
     if (needsGuarantor && !isValidContactPhone(guarantorPhone)) throw new Error("أدخل رقم هاتف الضامن قبل إرسال الطلب.");
+    if (needsGuarantor && guarantorAssignmentProblem) throw new Error(guarantorAssignmentProblem);
     if (needsGuarantor && !umrahDocumentsReady()) throw new Error("ارفع جواز كل معتمر والمستندات المطلوبة قبل إرسال الطلب.");
     const inSlots = documentSlots.flatMap((slot) => slot.entries ?? []);
     if (inSlots.some((entry) => entry.status === "uploading")) throw new Error("انتظر اكتمال رفع المستندات ثم أرسل الطلب.");
@@ -1596,6 +1627,7 @@ export function ServiceIntakeWizard({
         ...(needsGuarantor
           ? {
               guarantorPhone: guarantorPhone.trim(),
+              guarantors: guarantorsPayload(guarantors, guarantorPhone),
               preferredTravelDate: travelDate,
               ...(extraContactPhone.trim() ? { extraContactName: extraContactName.trim(), extraContactPhone: extraContactPhone.trim() } : {}),
             }
@@ -1693,9 +1725,14 @@ export function ServiceIntakeWizard({
       if (filledTravelers.length > 0) {
         formData.append(
           "travelers",
-          JSON.stringify(filledTravelers.map((t) => ({ fullName: t.fullName, passportNo: t.passportNo || undefined, nationality: t.nationality || undefined, birthDate: t.birthDate || undefined, gender: t.gender || undefined })))
+          JSON.stringify(filledTravelers.map((t) => ({
+            fullName: t.fullName, passportNo: t.passportNo || undefined, nationality: t.nationality || undefined, birthDate: t.birthDate || undefined, gender: t.gender || undefined,
+            passportExpiry: t.passportExpiry || undefined,
+            ...(needsGuarantor && t.guarantorIndex !== undefined ? { guarantorIndex: t.guarantorIndex } : {}),
+          })))
         );
       }
+      if (needsGuarantor) formData.append("guarantors", JSON.stringify(guarantorsPayload(guarantors, guarantorPhone)));
       if (Object.keys(answers).length > 0) {
         formData.append("answers", JSON.stringify(answers));
       }
@@ -1711,22 +1748,21 @@ export function ServiceIntakeWizard({
       const documentLabels: string[] = [];
       const documentRequirementIds: string[] = [];
       const documentTravelerIndexes: string[] = [];
+      const documentGuarantorIndexes: string[] = [];
       const documentFilesToSend: File[] = [];
       for (const slot of documentSlots) {
         for (const file of slot.files) {
-          documentLabels.push(
-            slot.travelerIndex !== null
-              ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}`
-              : slot.requirement.name
-          );
+          documentLabels.push(slotLabel(slot));
           documentRequirementIds.push(slot.requirement.id);
           documentTravelerIndexes.push(slot.travelerIndex !== null ? String(slot.travelerIndex) : "");
+          documentGuarantorIndexes.push(slot.guarantorIndex !== null && slot.guarantorIndex !== undefined ? String(slot.guarantorIndex) : "");
           documentFilesToSend.push(file);
         }
       }
       formData.append("documentLabels", JSON.stringify(documentLabels));
       formData.append("documentRequirementIds", JSON.stringify(documentRequirementIds));
       formData.append("documentTravelerIndexes", JSON.stringify(documentTravelerIndexes));
+      if (needsGuarantor) formData.append("documentGuarantorIndexes", JSON.stringify(documentGuarantorIndexes));
       documentFilesToSend.forEach((file) => formData.append("documents", file));
 
       const response = await fetch(`${API_URL}/contact-requests`, {
@@ -1858,7 +1894,7 @@ export function ServiceIntakeWizard({
     );
   }
 
-  if (loadingCatalog) return <WizardSkeleton />;
+  if (loadingCatalog) return <WizardSkeleton photo={umrahFlow ? "step-umrah" : undefined} />;
 
   // A failed load is said as such, with a retry that keeps everything the
   // customer already entered (the wizard's state and saved draft are untouched).
@@ -1877,19 +1913,21 @@ export function ServiceIntakeWizard({
   }
 
   const current = steps[stepIndex];
+  const forUmrah = needsGuarantor || umrahFlow;
   const stepNames: Record<string, string> = {
-    "trip+customer+details+documents": "المعتمرون والضامن",
-    review_umrah: "المراجعة والإرسال",
     select: service === "package" ? (serviceCatalog === "services" ? "الخدمة المختارة" : "اختيار الباقة") : "نوع التأشيرة",
-    trip: needsGuarantor ? "موعد العمرة" : "تفاصيل الرحلة",
-    customer: needsGuarantor ? "مقدم الطلب والضامن" : "بيانات العميل",
-    details: isAppointment ? "بيانات المتقدمين" : needsGuarantor ? "المعتمرون" : "بيانات الخدمة",
-    documents: "المستندات المطلوبة",
-    review: "مراجعة الطلب",
+    trip: forUmrah ? "العدد والموعد" : "تفاصيل الرحلة",
+    customer: forUmrah ? "التواصل والضامن" : "بيانات العميل",
+    details: isAppointment ? "بيانات المتقدمين" : forUmrah ? "المعتمرون" : "بيانات الخدمة",
+    documents: forUmrah ? "الجوازات والإقامة" : "المستندات المطلوبة",
+    review: "المراجعة والإرسال",
   };
 
+  const flowSteps = steps.map((key) => ({ key, title: stepNames[key] ?? "" }));
+
   return (
-    <div className="mx-auto max-w-2xl rounded-3xl border border-border bg-card p-7 shadow-sm sm:p-8">
+    <div className="mx-auto max-w-4xl rounded-3xl border border-border bg-card p-5 sm:p-8" data-flow-step={current}>
+      {stepIndex === 0 && forUmrah ? <StepPhoto name="step-umrah" /> : null}
       {draftAvailable ? (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/40 bg-accent/5 p-4 text-sm">
           <span className="font-semibold text-foreground">لديك طلب غير مكتمل — هل تريد متابعته؟</span>
@@ -1908,27 +1946,21 @@ export function ServiceIntakeWizard({
           {resumable ? "تمت استعادة بيانات الطلب؛ راجع المستندات المحفوظة قبل الإرسال." : "تمت استعادة بياناتك. أعد اختيار المستندات للمتابعة."}
         </div>
       ) : null}
-      <p className="mb-2 text-sm font-bold text-foreground" data-testid="wizard-step-label">
-        <span className="text-muted-foreground">الخطوة {stepIndex + 1} من {steps.length}:</span> {(umrahFlow && current === "review" ? stepNames.review_umrah : stepNames[current]) ?? ""}
-      </p>
-      <div className="mb-2 flex items-center gap-2" aria-hidden>
-        {steps.map((s, index) => (
-          <div
-            key={s}
-            className={`h-1.5 flex-1 rounded-full ${index <= stepIndex ? "bg-accent" : "bg-border"}`}
-          />
-        ))}
-      </div>
+      <div className="nx-flow">
+      <StepRail steps={flowSteps} current={current} onGo={goToSection} disabled={submitting} />
+      <div className="min-w-0">
+      <p className="mb-2 w-fit max-w-full rounded-2xl bg-[#eceef4] px-4 py-1 text-sm font-bold text-primary dark:bg-section dark:text-navy" data-testid="wizard-step-label">{stepCountText(stepIndex, steps.length)}: {stepNames[current] ?? ""}</p>
       {/* Release B — autosave is worth showing only once it has actually
           happened. "idle" renders nothing rather than promising a save the
           customer hasn't got yet, and a failed save says so plainly
           instead of silently implying their work is safe. */}
-      <p className="mb-6 h-4 text-xs text-muted-foreground" aria-live="polite">
+      <p className="mb-4 min-h-5 text-xs text-muted-foreground" aria-live="polite">
         {autosaveState === "saving" ? "جارٍ الحفظ…" : null}
         {autosaveState === "saved" ? "تم حفظ تقدمك." : null}
         {autosaveState === "offline" ? "تعذّر الحفظ على الخادم — تقدمك محفوظ في هذا المتصفح فقط." : null}
       </p>
 
+      {stepIndex === 0 ? <div className="mb-4"><SignInHint /></div> : null}
       {documentsNotice && !shows("documents") ? (
         <p role="alert" className="mb-4 rounded-lg border border-destructive/40 p-2 text-xs font-semibold text-destructive" data-testid="documents-notice-global">{documentsNotice}</p>
       ) : null}
@@ -1937,10 +1969,21 @@ export function ServiceIntakeWizard({
         <StepShell
           title={service === "package" ? serviceCatalog === "services" ? "الخدمة المختارة" : "اختر الباقة" : "اختر نوع التأشيرة"}
         >
+          {(service === "package" ? packageServices : visaTypes).length === 0 ? (
+            <p className="rounded-2xl border border-border p-5 text-sm text-muted-foreground" role="status">لا توجد خيارات منشورة لهذه الخدمة حاليًا.</p>
+          ) : null}
           <div className="grid gap-3">
             {(service === "package" ? packageServices : visaTypes).map((item) => {
               const isSelected =
                 service === "package" ? item.id === effectiveServiceId : item.id === effectiveVisaTypeId;
+              if ("applicationForm" in item && item.applicationForm) {
+                return (
+                  <Link key={item.id} href={resolveServiceHref(item as PublicVisaType)} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border p-4 transition hover:border-primary/40">
+                    <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
+                    <span className="text-xs font-bold text-primary">نموذج خاص</span>
+                  </Link>
+                );
+              }
               return (
                 <button
                   key={item.id}
@@ -1952,7 +1995,7 @@ export function ServiceIntakeWizard({
                     isSelected ? "border-accent bg-accent/5" : "border-border hover:border-primary/40"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
                     {service !== "package" ? (
                       <span className="text-xs text-muted-foreground">{(item as PublicVisaType).country}</span>
@@ -1962,12 +2005,12 @@ export function ServiceIntakeWizard({
                     <PackageOptionDetails item={item as PublicService} />
                   ) : (
                     <>
-                      {Number(item.basePrice) > 0 ? (
+                      {item.pricingMode === "FIXED" && Number(item.basePrice) > 0 ? (
                         <span className="mt-1 block text-xs text-muted-foreground" dir="ltr">
                           يبدأ من {Number(item.basePrice).toLocaleString("en-US")} {item.currency}
                         </span>
-                      ) : null}
-                      {Number(item.basePrice) > 0 && item.currency !== "SDG" && item.priceSdg != null ? (
+                      ) : <span className="mt-1 block text-xs text-muted-foreground">{item.pricingMode === "FIXED" ? "السعر غير متاح حاليًا" : "السعر بعد مراجعة الطلب"}</span>}
+                      {item.pricingMode === "FIXED" && Number(item.basePrice) > 0 && item.currency !== "SDG" && item.priceSdg != null ? (
                         <span className="mt-1 block text-xs font-bold text-primary">
                           يعادل {Math.round(item.priceSdg).toLocaleString("en-US")} جنيه سوداني
                         </span>
@@ -1995,11 +2038,12 @@ export function ServiceIntakeWizard({
           description={
             needsGuarantor
               ? "حدد عدد المعتمرين وتاريخ السفر المفضل. التاريخ مبدئي وليس حجزًا مؤكدًا؛ تؤكد الوكالة الموعد لاحقًا."
+              : generalTravelPackage ? "حدد عدد المسافرين. الوجهة والتواريخ المطلوبة تظهر ضمن متطلبات الباقة، ويؤكد الفريق تفاصيل الرحلة بعد المراجعة."
               : "حدد عدد المسافرين، ويمكنك إضافة تاريخ السفر المتوقع الآن أو تركه لوقت لاحق."
           }
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+            {!generalTravelPackage ? <div className="flex flex-col gap-1.5">
               <label className={labelClass} htmlFor="wizard-travel-date">
                 {needsGuarantor ? "تاريخ السفر المفضل" : "تاريخ السفر المتوقع"}
                 {travelDateRequired ? " *" : " (اختياري)"}
@@ -2019,10 +2063,11 @@ export function ServiceIntakeWizard({
                   تاريخ مبدئي وليس حجزًا مؤكدًا.
                 </p>
               ) : null}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label className={labelClass}>عدد المسافرين</label>
+            </div> : null}
+            {needsGuarantor ? <div className="order-first sm:col-span-2"><Counter label="عدد المعتمرين" value={travelerCount} max={20} onChange={updateTravelerCount} hint={`كل ضامن يكفل حتى ${MAX_PILGRIMS_PER_GUARANTOR} معتمرين.`} /></div> : <div className="flex flex-col gap-1.5">
+              <label className={labelClass} htmlFor="wizard-traveler-count">عدد المسافرين</label>
               <input
+                id="wizard-traveler-count"
                 type="number"
                 min={1}
                 max={20}
@@ -2030,7 +2075,8 @@ export function ServiceIntakeWizard({
                 onChange={(e) => updateTravelerCount(Number(e.target.value) || 1)}
                 className={inputClass}
               />
-            </div>
+            </div>}
+            <div className="sm:col-span-2"><StepTip>{needsGuarantor ? "جهّز جواز سفر لكل معتمر." : "جهّز جواز سفر لكل مسافر."}</StepTip></div>
           </div>
           {endsStep("trip") ? (
           <StepNav
@@ -2096,6 +2142,76 @@ export function ServiceIntakeWizard({
                   />
                   <span className="text-xs text-muted-foreground">رقم صاحب الإقامة المرفقة.</span>
                 </div>
+                <fieldset data-testid="umrah-guarantors" className="flex flex-col gap-3 rounded-xl border border-border/70 p-3 sm:col-span-2">
+                  <legend className="px-1 text-sm font-bold text-foreground">الضامنون</legend>
+                  <p className="text-xs text-muted-foreground">
+                    لكل ضامن حتى {MAX_PILGRIMS_PER_GUARANTOR} معتمرين. أدخل رقم هاتف كل ضامن، وسترفع صورة إقامة كل ضامن في خطوة المستندات.
+                  </p>
+                  {guarantors.map((guarantor, index) => (
+                    <div key={index} data-testid={`umrah-guarantor-${index}`} className="grid gap-2 rounded-lg border border-border/60 p-3 sm:grid-cols-2">
+                      <div className="flex items-center justify-between sm:col-span-2">
+                        <span className="text-sm font-semibold text-foreground">الضامن {index + 1}</span>
+                        {index > 0 ? (
+                          <button type="button" onClick={() => removeGuarantor(index)} className="text-xs font-semibold text-destructive hover:underline" data-testid={`umrah-guarantor-remove-${index}`}>
+                            حذف الضامن
+                          </button>
+                        ) : null}
+                      </div>
+                      {index > 0 ? (
+                        <label className="flex flex-col gap-1.5 text-sm font-semibold text-foreground">
+                          رقم هاتف الضامن (إلزامي)
+                          <input required value={guarantor.phone} onChange={(e) => updateGuarantor(index, { phone: e.target.value })} type="tel" dir="ltr" className={`${inputClass} text-end`} data-testid={`umrah-guarantor-phone-${index}`} />
+                        </label>
+                      ) : null}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // The first seven stay with the first guarantor; the rest are offered to the new one.
+                      if (guarantors.length === 1) setTravelers((list) => list.map((t, i) => ({ ...t, guarantorIndex: t.guarantorIndex ?? (i < MAX_PILGRIMS_PER_GUARANTOR ? 0 : 1) })));
+                      setGuarantors((prev) => [...prev, emptyGuarantor()]);
+                    }}
+                    disabled={guarantors.length >= 20}
+                    className="self-start rounded-lg border border-primary px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-50"
+                    data-testid="umrah-guarantor-add"
+                  >
+                    + إضافة ضامن
+                  </button>
+                </fieldset>
+                {guarantors.length > 1 ? (
+                  <fieldset className="grid gap-3 rounded-2xl border border-border p-4 sm:col-span-2 sm:grid-cols-2" data-testid="umrah-guarantor-assign">
+                    <legend className="px-1 font-bold text-navy">من يكفل كل معتمر؟</legend>
+                    {travelers.map((traveler, index) => (
+                      <label key={index} className="flex flex-col gap-1.5 text-sm font-semibold">
+                        {traveler.fullName.trim() || `المعتمر ${index + 1}`}
+                        <select
+                          value={traveler.guarantorIndex ?? ""}
+                          onChange={(e) => updateTraveler(index, { guarantorIndex: e.target.value === "" ? undefined : Number(e.target.value) })}
+                          className={inputClass}
+                          data-testid={`traveler-guarantor-${index}`}
+                        >
+                          <option value="">اختر الضامن</option>
+                          {guarantors.map((_, gi) => (
+                            <option key={gi} value={gi}>{guarantorLabel(gi)}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </fieldset>
+                ) : null}
+            {needsGuarantor ? (
+              <div className="flex flex-col gap-1 rounded-2xl border border-border p-4 text-sm sm:col-span-2" data-testid="umrah-guarantor-counts">
+                {guarantors.map((_, gi) => (
+                  <span key={gi} className={guarantorCounts[gi] > MAX_PILGRIMS_PER_GUARANTOR ? "font-bold text-destructive" : "text-muted-foreground"}>
+                    {guarantorLabel(gi)}: {guarantorCounts[gi] ?? 0} من {MAX_PILGRIMS_PER_GUARANTOR} معتمرين
+                  </span>
+                ))}
+                {guarantorAssignmentProblem && filledTravelers.length > 0 ? (
+                  <p role="alert" className="font-semibold text-destructive" data-testid="umrah-guarantor-assignment-error">{guarantorAssignmentProblem}</p>
+                ) : null}
+              </div>
+            ) : null}
                 <div className="flex flex-col gap-1.5">
                   <label className={labelClass} htmlFor="umrah-extra-name">جهة اتصال إضافية (اختياري)</label>
                   <input
@@ -2157,61 +2273,77 @@ export function ServiceIntakeWizard({
 
             <div className="flex flex-col gap-3">
               {travelers.map((traveler, index) => (
-                <div key={index} className="grid gap-2 rounded-xl border border-border/70 p-3 sm:grid-cols-3">
-                  <input
-                    value={traveler.fullName}
-                    onChange={(e) => updateTraveler(index, { fullName: e.target.value })}
-                    placeholder={`اسم المسافر ${index + 1}`}
-                    className={`${inputClass} h-10 text-xs`}
-                  />
-                  <input
-                    value={traveler.passportNo}
-                    onChange={(e) => updateTraveler(index, { passportNo: e.target.value })}
-                    placeholder="رقم الجواز (اختياري)"
-                    dir="ltr"
-                    className={`${inputClass} h-10 text-xs`}
-                  />
-                  <input
-                    value={traveler.nationality}
-                    onChange={(e) => updateTraveler(index, { nationality: e.target.value })}
-                    placeholder="الجنسية (اختياري)"
-                    className={`${inputClass} h-10 text-xs`}
-                  />
-                  <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                <fieldset key={index} className="grid gap-4 rounded-2xl border border-border p-4 sm:grid-cols-2">
+                  <legend className="px-1 font-bold text-navy">{needsGuarantor ? "المعتمر" : "المسافر"} {index + 1}</legend>
+                  <SavedTravelerPicker onPick={({ fullName, passportNo, birthDate, nationality, passportExpiry }) => updateTraveler(index, { fullName, ...(passportNo ? { passportNo } : {}), ...(birthDate ? { birthDate } : {}), ...(nationality ? { nationality } : {}), ...(passportExpiry ? { passportExpiry } : {}) })} />
+                  <label className="flex flex-col gap-1.5 font-semibold sm:col-span-2">
+                    الاسم كما في الجواز
+                    <input
+                      value={traveler.fullName}
+                      onChange={(e) => updateTraveler(index, { fullName: e.target.value })}
+                      placeholder={`اسم المسافر ${index + 1}`}
+                      className={inputClass}
+                    />
+                  </label>
+                  <details className="group sm:col-span-2" open={hasPassportDetails(traveler) || undefined}>
+                  <summary className="flex min-h-12 cursor-pointer items-center gap-2 font-semibold text-primary dark:text-secondary">بيانات أخرى من الجواز (اختياري)</summary>
+                  <div className="mt-2 grid gap-4 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1.5 text-sm font-semibold">
+                    رقم الجواز
+                    <input
+                      value={traveler.passportNo}
+                      onChange={(e) => updateTraveler(index, { passportNo: e.target.value })}
+                      placeholder="رقم الجواز (اختياري)"
+                      dir="ltr"
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1.5 text-sm font-semibold">
+                    الجنسية
+                    <input
+                      value={traveler.nationality}
+                      onChange={(e) => updateTraveler(index, { nationality: e.target.value })}
+                      placeholder="الجنسية (اختياري)"
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-semibold text-foreground">
                     تاريخ الميلاد (اختياري)
                     <input
                       type="date"
                       value={traveler.birthDate ?? ""}
                       onChange={(e) => updateTraveler(index, { birthDate: e.target.value })}
                       data-testid={`traveler-birth-date-${index}`}
-                      className={`${inputClass} h-10 text-xs`}
+                      className={inputClass}
                     />
                   </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                  <label className="flex flex-col gap-1 text-sm font-semibold text-foreground">
                     الجنس (اختياري)
                     <select
                       value={traveler.gender ?? ""}
                       onChange={(e) => updateTraveler(index, { gender: (e.target.value || undefined) as Traveler["gender"] })}
                       data-testid={`traveler-gender-${index}`}
-                      className={`${inputClass} h-10 text-xs`}
+                      className={inputClass}
                     >
                       <option value="">—</option>
                       <option value="MALE">ذكر</option>
                       <option value="FEMALE">أنثى</option>
                     </select>
                   </label>
-                  <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+                  <label className="flex flex-col gap-1 text-sm font-semibold text-foreground">
                     تاريخ انتهاء الجواز (اختياري)
                     <input
                       type="date"
                       value={traveler.passportExpiry ?? ""}
                       onChange={(e) => updateTraveler(index, { passportExpiry: e.target.value })}
                       data-testid={`traveler-passport-expiry-${index}`}
-                      className={`${inputClass} h-10 text-xs`}
+                      className={inputClass}
                     />
                   </label>
-                  <div className="sm:col-span-3">
-                      {passportScanRequirement ? <label data-testid={`passport-scan-${index}`} className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground transition hover:bg-muted">
+                  </div>
+                  </details>
+                  <div className="order-first sm:col-span-2">
+                      {passportScanRequirement ? <label data-testid={`passport-scan-${index}`} className="inline-flex cursor-pointer items-center gap-2 min-h-12 rounded-xl border-[1.5px] border-primary px-4 text-sm font-bold text-primary dark:text-secondary text-muted-foreground transition hover:bg-muted">
                         {scanningTraveler === index ? "جارٍ قراءة الجواز…" : "تعبئة البيانات من صورة الجواز"}
                         <input
                           type="file"
@@ -2251,7 +2383,7 @@ export function ServiceIntakeWizard({
                       </p>
                     ) : null}
                   </div>
-                </div>
+                </fieldset>
               ))}
             </div>
 
@@ -2451,6 +2583,13 @@ export function ServiceIntakeWizard({
                     هاتف الضامن: <span dir="ltr">{guarantorPhone}</span>
                   </span>
                 ) : null}
+                {needsGuarantor
+                  ? guarantors.map((guarantor, gi) => (
+                      <span key={gi} data-testid={`review-guarantor-${gi}`}>
+                        {guarantorLabel(gi)} — هاتف <span dir="ltr">{gi === 0 ? guarantorPhone : guarantor.phone}</span> — {guarantorCounts[gi] ?? 0} معتمرين
+                      </span>
+                    ))
+                  : null}
                 {needsGuarantor && extraContactPhone.trim() ? (
                   <span>
                     جهة اتصال إضافية: {extraContactName.trim() ? `${extraContactName.trim()} — ` : ""}
@@ -2501,7 +2640,7 @@ export function ServiceIntakeWizard({
                         <span dir="ltr">{fixedSdg}</span>
                       </div>
                     ) : fixedPrice.currency !== "SDG" ? (
-                      <p className="text-[11px] text-muted-foreground">المقابل بالجنيه السوداني غير متاح حاليًا؛ الدفع بالعملة الظاهرة.</p>
+                      <p className="text-sm font-semibold text-foreground">المقابل بالجنيه السوداني غير متاح حاليًا؛ الدفع بالعملة الظاهرة.</p>
                     ) : null}
                     <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
                       سعر ثابت معتمد من الإدارة، بلا عرض سعر لاحق.
@@ -2568,9 +2707,7 @@ export function ServiceIntakeWizard({
                 ) : (
                   documentSlots.map((slot) => (
                     <span key={slot.key}>
-                      {slot.travelerIndex !== null
-                        ? `${slot.requirement.name} — ${travelerOrdinalLabel(slot.travelerIndex)}`
-                        : slot.requirement.name}
+                      {slotLabel(slot)}
                       : {slotCount(slot) > 0 ? `تم إرفاق ${slotCount(slot)}` : "لم يُرفق بعد"}
                     </span>
                   ))
@@ -2597,6 +2734,8 @@ export function ServiceIntakeWizard({
           </div>
         </StepShell>
       ) : null}
+      </div>
+      </div>
 
       <div className="mt-6 border-t border-border pt-4 text-center">
         <a
@@ -2637,13 +2776,13 @@ function PackageOptionDetails({ item }: { item: PublicService }) {
           السعر: <span dir="ltr">{price.toLocaleString("en-US")} {item.currency}</span>
           {perTraveler ? umrah ? " للمعتمر" : " للمسافر" : " للطلب"}
         </span>
-      ) : price > 0 ? (
+      ) : umrah && price > 0 && item.pricingMode !== "FIXED" ? (
         <span className="text-muted-foreground">
           {/* The phrase stays right-to-left; only the amount is isolated as LTR. */}
           يبدأ من <span dir="ltr">{price.toLocaleString("en-US")} {item.currency}</span>
         </span>
-      ) : null}
-      {price > 0 && item.currency !== "SDG" ? (
+      ) : <span className="text-muted-foreground">{item.pricingMode === "FIXED" ? "السعر غير متاح حاليًا" : "السعر بعد مراجعة الطلب"}</span>}
+      {price > 0 && (fixed || umrah) && item.currency !== "SDG" ? (
         item.priceSdg != null ? (
           <span className="font-bold text-primary dark:text-secondary" data-testid="package-price-sdg">
             يعادل {Math.round(item.priceSdg).toLocaleString("en-US")} جنيه سوداني

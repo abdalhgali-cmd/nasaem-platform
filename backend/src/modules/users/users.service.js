@@ -16,6 +16,7 @@ const userListSelect = {
   role: true,
   status: true,
   branchId: true,
+  financeAccess: true,
   createdAt: true,
   updatedAt: true,
   branch: true,
@@ -30,6 +31,7 @@ const userDetailSelect = {
   role: true,
   status: true,
   branchId: true,
+  financeAccess: true,
   lastLogin: true,
   createdAt: true,
   updatedAt: true,
@@ -174,7 +176,21 @@ export async function changeUserRole({ id, role, actor }) {
       await assertAnotherActiveSuperAdmin(tx, actor.organizationId, existing.id);
     }
 
-    const user = await tx.user.update({ where: { id }, data: { role }, select: userListSelect });
+    const user = await tx.user.update({ where: { id }, data: { role, ...(role !== "EMPLOYEE" ? { financeAccess: false } : {}) }, select: userListSelect });
     return { user, before: { role: existing.role }, after: { role: user.role } };
+  });
+}
+
+// The independent financial authorization of an operational employee. A super
+// admin gives it, never to themselves (they are not an employee), and it ends
+// with a change of role.
+export async function changeFinanceAccess({ id, financeAccess, actor }) {
+  return prisma.$transaction(async (tx) => {
+    await lockOrganizationAdministration(tx, actor.organizationId);
+    const existing = await tx.user.findFirst({ where: { id, organizationId: actor.organizationId }, select: { role: true, financeAccess: true } });
+    if (!existing) return null;
+    if (existing.role !== "EMPLOYEE") throw httpError(400, "التفويض المالي للموظف التشغيلي فقط؛ المحاسب والمدير لهما صلاحيات دورهما.", "FINANCE_ACCESS_ROLE");
+    const user = await tx.user.update({ where: { id }, data: { financeAccess }, select: userListSelect });
+    return { user, before: { financeAccess: existing.financeAccess }, after: { financeAccess } };
   });
 }

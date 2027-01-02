@@ -2,6 +2,10 @@
 
 /* eslint-disable react-hooks/set-state-in-effect -- these effects synchronize remote customer data into local UI state. */
 import * as React from "react";
+import { NO_ACTION_NOW, REQUEST_GROUPS, groupRequests, requestTurn } from "@/lib/request-list-view";
+import { arabicNumber } from "@/lib/step-rail";
+import Link from "next/link";
+import { SavedTravelersTab } from "@/components/sections/saved-travelers";
 import { useRouter } from "next/navigation";
 import {
   BadgePercent,
@@ -14,17 +18,24 @@ import {
   Loader2,
   LogOut,
   Package,
+  Plane,
   Tag,
   User,
+  Users,
   MessageCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { customerApi, customerUpload, CustomerApiError } from "@/lib/customer-api";
+import { ExpediteRequest, type Expedite } from "@/components/sections/expedite-request";
+import { SupportChatButton, SupportConversations } from "@/components/sections/support-chat";
+import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
 import { API_URL } from "@/lib/api-url";
+import { clearOwnerDrafts } from "@/lib/typed-draft";
 import { clearCustomerToken } from "@/lib/customer-session";
 import { siteConfig } from "@/lib/site-config";
 import { LegalDisclosure } from "@/components/legal-disclosure";
+import { resolveServiceHref } from "@/lib/service-routes";
 
 type CustomerProfile = {
   id: string;
@@ -71,11 +82,14 @@ type CustomerRequest = {
   nextAction: string;
   notes: string | null;
   invoice: { id: string; amount: string; currency: string; description: string | null; status: string; createdAt: string; decidedAt: string | null } | null;
+  officialInvoice?: { number: string; ready: boolean } | null;
+  expedite?: Expedite | null;
+  statusLabel?: string;
   offers: RequestOffer[];
   selectedOfferId: string | null;
   documents: RequestDocument[];
   deliverables: { id: string; label: string; fileName: string; mimeType: string; sizeBytes: number; createdAt: string }[];
-  timeline?: { action: string; createdAt: string }[];
+  timeline?: { action: string; createdAt: string; label?: string }[];
   checklist?: ChecklistItem[];
   progress?: { umrah?: UmrahJourney | null } | null;
 };
@@ -86,6 +100,9 @@ type ChecklistItem = {
   requirementId: string;
   travelerId: string | null;
   travelerName: string | null;
+  // Umrah: a per-guarantor file (residence permit) names its guarantor.
+  guarantorId?: string | null;
+  guarantorName?: string | null;
   label: string;
   kind: "DOCUMENT" | "ANSWER";
   required: boolean;
@@ -102,7 +119,8 @@ type RequestFocus = { requestId: string; requirementId?: string | null; traveler
 const FIRST_TO_FIX = "__first-to-fix__";
 const CORRECTION_TYPES = new Set(["CONTACT_REQUEST_DOCUMENT_REJECTED", "CONTACT_REQUEST_DOCUMENT_REQUESTED"]);
 const CHECKLIST_STATE: Record<string, string> = { MISSING: "لم يُرفع بعد", UNDER_REVIEW: "قيد المراجعة", PENDING: "قيد المراجعة", ACCEPTED: "مقبول", REJECTED: "مرفوض — مطلوب بديل", ANSWERED: "تمت الإجابة" };
-const rowKey = (requirementId: string, travelerId: string | null | undefined) => `${requirementId}::${travelerId || ""}`;
+const rowKey = (requirementId: string, travelerId: string | null | undefined, guarantorId?: string | null) =>
+  guarantorId ? `${requirementId}::g:${guarantorId}` : `${requirementId}::${travelerId || ""}`;
 
 type Overview = {
   activeRequestsCount: number;
@@ -135,7 +153,16 @@ type CouponSummary = {
 
 type CouponLists = { available: CouponSummary[]; used: CouponSummary[]; expired: CouponSummary[] };
 
-type PublicService = { id: string; name: string; category: string; basePrice: string; currency: string };
+type PublicService = { id: string; code: string; name: string; category: string; basePrice: string; currency: string; pricingMode: "FIXED" | "QUOTE" };
+
+// Never a raw state name on the customer's screen.
+const PAYMENT_LABELS: Record<string, string> = {
+  NOT_REQUIRED: "لم يُفتح الدفع بعد", AWAITING_TRANSFER: "بانتظار التحويل", UNDER_REVIEW: "وصلنا إشعار التحويل، وهو قيد المراجعة", CONFIRMED: "تم اعتماد الدفع",
+  UNPAID: "غير مدفوع", PARTIAL: "مدفوع جزئيًا", PAID: "مدفوع", REFUNDED: "مسترد", PENDING: "بانتظار المراجعة", FAILED: "لم يُقبل",
+};
+const INVOICE_LABELS: Record<string, string> = { PENDING: "بانتظار موافقتك", APPROVED: "وافقت عليها", REJECTED: "رفضتها" };
+const DOCUMENT_LABELS: Record<string, string> = { PENDING: "قيد المراجعة", ACCEPTED: "معتمد", REJECTED: "يحتاج إعادة رفع" };
+const REQUEST_LABELS: Record<string, string> = { NEW: "جديد", CONTACTED: "قيد المتابعة", CLOSED: "مغلق" };
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
   NEW: "طلب جديد",
@@ -152,13 +179,15 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
 const TABS = [
   { key: "overview", label: "نظرة عامة", icon: ClipboardList },
   { key: "orders", label: "طلباتي", icon: Package },
-  { key: "requests", label: "طلباتي العامة", icon: FileText },
+  { key: "requests", label: "طلبات الخدمات", icon: FileText },
+  { key: "support", label: "المحادثات", icon: MessageCircle },
   { key: "notifications", label: "الإشعارات", icon: Bell },
   { key: "payments", label: "المدفوعات", icon: BadgePercent },
   { key: "offers", label: "العروض", icon: Tag },
   { key: "deliverables", label: "الملفات النهائية", icon: FileText },
   { key: "documents", label: "المستندات", icon: FileText },
   { key: "coupons", label: "الكوبونات", icon: Tag },
+  { key: "travelers", label: "المسافرون المحفوظون", icon: Users },
   { key: "profile", label: "الملف الشخصي", icon: User },
 ] as const;
 
@@ -183,6 +212,8 @@ export function AccountDashboard() {
   const [profile, setProfile] = React.useState<CustomerProfile | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [tab, setTab] = React.useState<TabKey>("overview");
+  // A new-reply notification opens its conversation (null: the general one).
+  const [supportRequest, setSupportRequest] = React.useState<string | null | undefined>(undefined);
   const [requestFocus, setRequestFocus] = React.useState<RequestFocus | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
@@ -216,13 +247,14 @@ export function AccountDashboard() {
       // best-effort — still leave the page
     }
     // Signed out on this browser even if the server call failed.
+    clearOwnerDrafts();
     clearCustomerToken();
     router.replace("/account/login");
   }
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-24">
+      <div className="flex items-center justify-center py-12">
         <Loader2 className="size-6 animate-spin text-primary" />
       </div>
     );
@@ -246,6 +278,7 @@ export function AccountDashboard() {
           <p className="text-sm text-muted-foreground">مرحبًا بك</p>
           <h2 className="text-lg font-bold text-foreground">{profile.fullName}</h2>
         </div>
+        <Button asChild size="lg" className="ms-auto rounded-xl"><Link href="/trips"><Plane className="size-5" aria-hidden="true" />رحلاتي ووثائقي</Link></Button>
         <Button variant="outline" size="sm" onClick={handleLogout} type="button">
           <LogOut className="size-4" />
           تسجيل الخروج
@@ -263,7 +296,7 @@ export function AccountDashboard() {
             type="button"
             role="tab"
             aria-selected={tab === t.key}
-            onClick={() => setTab(t.key)}
+            onClick={() => { setSupportRequest(undefined); setTab(t.key); }}
             className={`flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold transition-colors ${
               tab === t.key ? "bg-primary text-primary-foreground" : "text-foreground/70 hover:bg-foreground/5"
             }`}
@@ -274,15 +307,17 @@ export function AccountDashboard() {
         ))}
       </div>
 
-      {tab === "overview" ? <OverviewTab onGoToTab={setTab} /> : null}
+      {tab === "overview" ? <OverviewTab customerId={profile.id} onGoToTab={setTab} /> : null}
       {tab === "orders" ? <OrdersTab /> : null}
       {tab === "requests" ? <RequestsTab focus={requestFocus} /> : null}
-      {tab === "notifications" ? <NotificationsTab onOpenRequest={(focus) => { setRequestFocus({ ...focus, key: Date.now() }); setTab("requests"); }} /> : null}
+      {tab === "support" ? <SupportConversations key={String(supportRequest)} channel="account" openRequestId={supportRequest} /> : null}
+      {tab === "notifications" ? <NotificationsTab onOpenSupport={(requestId) => { setSupportRequest(requestId); setTab("support"); }} onOpenRequest={(focus) => { setRequestFocus({ ...focus, key: Date.now() }); setTab("requests"); }} /> : null}
       {tab === "payments" ? <CustomerDataSummaryTab mode="payments" /> : null}
       {tab === "offers" ? <CustomerDataSummaryTab mode="offers" /> : null}
       {tab === "deliverables" ? <CustomerDataSummaryTab mode="deliverables" /> : null}
       {tab === "documents" ? <DocumentsTab /> : null}
       {tab === "coupons" ? <CouponsTab /> : null}
+      {tab === "travelers" ? <SavedTravelersTab /> : null}
       {tab === "profile" ? <ProfileTab profile={profile} onUpdated={setProfile} /> : null}
     </div>
   );
@@ -297,7 +332,7 @@ function StatTile({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-function OverviewTab({ onGoToTab }: { onGoToTab: (tab: TabKey) => void }) {
+function OverviewTab({ customerId, onGoToTab }: { customerId: string; onGoToTab: (tab: TabKey) => void }) {
   const [overview, setOverview] = React.useState<Overview | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -329,7 +364,7 @@ function OverviewTab({ onGoToTab }: { onGoToTab: (tab: TabKey) => void }) {
         <p className="col-span-2 text-xs text-muted-foreground sm:col-span-4">آخر تحديث: {formatDate(overview.latestUpdateAt)}</p>
       </div>
 
-      <NewOrderPanel />
+      <NewOrderPanel key={customerId} customerId={customerId} />
 
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
         <h3 className="mb-3 text-sm font-bold text-foreground">أحدث الطلبات</h3>
@@ -437,13 +472,19 @@ function OrderCard({ order }: { order: OrderSummary }) {
   );
 }
 
-// The "هل لديك كوبون خصم؟" flow: pick a service, optionally apply a
+// Fixed-price services can optionally apply a
 // coupon code (validated + priced server-side via /coupons/validate before
 // the order is even created), then submit. The order itself is created via
 // POST /customer/orders, which re-validates and re-applies the coupon
 // server-side from scratch — this panel's preview is a convenience, never
-// the source of truth for the final price.
-function NewOrderPanel() {
+// the source of truth for the final price. Quote services start through their
+// own intake flow so customer details and documents reach the agency first.
+type SelfOrderAttempt = {
+  key: string;
+  body: { serviceId: string; quantity: number; couponCode?: string; acceptedTotal: number; acceptedCurrency: string };
+};
+
+function NewOrderPanel({ customerId }: { customerId: string }) {
   const [services, setServices] = React.useState<PublicService[]>([]);
   const [serviceId, setServiceId] = React.useState("");
   const [couponCode, setCouponCode] = React.useState("");
@@ -458,6 +499,42 @@ function NewOrderPanel() {
   const [submitting, setSubmitting] = React.useState(false);
   const [result, setResult] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const inFlight = React.useRef(false);
+  const [pendingAttempt, setPendingAttempt] = React.useState<SelfOrderAttempt | null>(null);
+  const [storageUnavailable, setStorageUnavailable] = React.useState(false);
+  const submissionStorage = `nasaem.self-order.${customerId}`;
+
+  function clearAttempt() {
+    try {
+      sessionStorage.removeItem(submissionStorage);
+      setPendingAttempt(null);
+    } catch {
+      // Keep recovery available rather than create a fresh financial intent.
+      setStorageUnavailable(true);
+    }
+  }
+
+  React.useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(submissionStorage);
+      if (raw) {
+        const saved = JSON.parse(raw) as SelfOrderAttempt;
+        if (typeof saved.key !== "string" || !/^[a-f0-9-]{36}$/i.test(saved.key) ||
+            typeof saved.body?.serviceId !== "string" || !saved.body.serviceId || saved.body.quantity !== 1 ||
+            !Number.isFinite(saved.body.acceptedTotal) || saved.body.acceptedTotal <= 0 ||
+            typeof saved.body.acceptedCurrency !== "string" || !/^[A-Z]{3}$/.test(saved.body.acceptedCurrency) ||
+            (saved.body.couponCode !== undefined && typeof saved.body.couponCode !== "string")) {
+          throw new Error("Invalid saved checkout");
+        }
+        setPendingAttempt(saved);
+        setServiceId(saved.body.serviceId);
+        setCouponCode(saved.body.couponCode || "");
+      }
+    } catch {
+      setStorageUnavailable(true);
+      setError("تعذر استعادة محاولة الطلب السابقة. راجع طلباتك قبل إرسال طلب جديد.");
+    }
+  }, [submissionStorage]);
 
   React.useEffect(() => {
     customerApi<{ services: PublicService[] }>("/services/public")
@@ -466,8 +543,12 @@ function NewOrderPanel() {
   }, []);
 
   const selectedService = services.find((s) => s.id === serviceId) || null;
+  const isFixed = (service: PublicService) => service.pricingMode === "FIXED" && Number.isFinite(Number(service.basePrice)) && Number(service.basePrice) > 0;
+  const needsIntake = selectedService !== null && !isFixed(selectedService);
+  const busy = validating || submitting;
 
   async function handleApplyCoupon() {
+    if (inFlight.current || busy || needsIntake || pendingAttempt || storageUnavailable) return;
     setCouponError(null);
     setPreview(null);
     if (!selectedService) {
@@ -475,6 +556,7 @@ function NewOrderPanel() {
       return;
     }
     if (!couponCode.trim()) return;
+    inFlight.current = true;
     setValidating(true);
     try {
       const data = await customerApi<{
@@ -490,40 +572,82 @@ function NewOrderPanel() {
     } catch (err) {
       setCouponError(err instanceof CustomerApiError ? err.message : "تعذر تطبيق الكوبون");
     } finally {
+      inFlight.current = false;
       setValidating(false);
     }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (inFlight.current || busy || storageUnavailable || (!pendingAttempt && needsIntake)) return;
     setError(null);
     setResult(null);
-    if (!selectedService) {
+    if (!pendingAttempt && !selectedService) {
       setError("اختر الخدمة أولاً");
       return;
     }
+    inFlight.current = true;
     setSubmitting(true);
+    let attemptedServiceId = pendingAttempt?.body.serviceId || selectedService!.id;
     try {
+      // An unresolved attempt is reconciled with its EXACT original payload,
+      // even after reload or a catalog change. Do not silently turn a lost
+      // response into a new order by rotating its key or accepted price.
+      const attempt = pendingAttempt || {
+        key: crypto.randomUUID(),
+        body: {
+          serviceId: selectedService!.id, quantity: 1, couponCode: couponCode.trim().toUpperCase() || undefined,
+          acceptedTotal: Number(selectedService!.basePrice), acceptedCurrency: selectedService!.currency,
+        },
+      };
+      attemptedServiceId = attempt.body.serviceId;
+      sessionStorage.setItem(submissionStorage, JSON.stringify(attempt));
+      setPendingAttempt(attempt);
       const order = await customerApi<OrderSummary>("/customer/orders", {
         method: "POST",
-        body: { serviceId: selectedService.id, couponCode: couponCode.trim() || undefined },
+        body: { ...attempt.body, submissionKey: attempt.key },
       });
+      clearAttempt();
       setResult(`تم إنشاء طلبك رقم ${order.orderNumber} بنجاح`);
       setCouponCode("");
       setPreview(null);
       setServiceId("");
     } catch (err) {
-      setError(err instanceof CustomerApiError ? err.message : "تعذر إنشاء الطلب");
+      const code = err instanceof CustomerApiError && typeof err.errors === "object" && err.errors !== null && "code" in err.errors ? err.errors.code : null;
+      if (err instanceof CustomerApiError && err.status === 409 &&
+          ["SERVICE_REQUIRES_INTAKE", "PRICE_CHANGED", "PRICE_CONFIRMATION_REQUIRED"].includes(String(code))) {
+        // These refusals happen only after the server has checked for a
+        // previously committed order under the same key. Nothing was created.
+        clearAttempt();
+        setPreview(null);
+        setCouponError(null);
+        try {
+          const data = await customerApi<{ services: PublicService[] }>("/services/public");
+          setServices(data.services.map((service) => code === "SERVICE_REQUIRES_INTAKE" && service.id === attemptedServiceId
+            ? { ...service, pricingMode: "QUOTE" }
+            : service));
+        } catch {
+          // Do not let a failed refresh resubmit the price that was refused.
+          setServiceId("");
+          setServices([]);
+        }
+        if (code === "SERVICE_REQUIRES_INTAKE") setCouponCode("");
+      } else if (err instanceof CustomerApiError && err.status === 400) {
+        // Validation/coupon refusal rolls back this whole checkout.
+        clearAttempt();
+      }
+      setError(err instanceof CustomerApiError ? err.message : "تعذر حفظ محاولة الطلب بأمان. حاول مرة أخرى.");
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm" data-testid="new-order-panel">
       <h3 className="mb-1 text-sm font-bold text-foreground">طلب خدمة جديدة</h3>
       <p className="mb-3 text-xs text-muted-foreground">
-        هذا المسار ينشئ طلبًا داخل حسابك لمتابعته من لوحة العميل. إذا بدأت من نموذج الخدمة العام، فستتابع طلبك من صفحة التتبع.
+        اختر الخدمة المناسبة لبدء طلبك. الخدمات التي تحتاج عرض سعر تبدأ من نموذجها لإكمال البيانات والمستندات المطلوبة.
       </p>
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
@@ -534,33 +658,46 @@ function NewOrderPanel() {
             id="new-order-service"
             required
             value={serviceId}
+            disabled={busy || Boolean(pendingAttempt) || storageUnavailable}
             onChange={(e) => {
               setServiceId(e.target.value);
               setPreview(null);
               setCouponError(null);
+              setError(null);
+              setResult(null);
             }}
             className="h-11 rounded-xl border border-border bg-background px-3 text-sm outline-none focus:border-primary"
           >
             <option value="">اختر الخدمة</option>
             {services.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.name} — {formatMoney(s.basePrice, s.currency)}
+                {s.name} — {isFixed(s) ? formatMoney(s.basePrice, s.currency) : "السعر بعد مراجعة الطلب"}
               </option>
             ))}
           </select>
         </div>
 
-        <div className="rounded-xl border border-dashed border-border bg-background p-4">
+        {pendingAttempt ? (
+          <p className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground" role="status">
+            لم نتأكد من نتيجة الطلب السابق. تحقّق من نتيجته قبل إرسال طلب جديد.
+            {" "}المبلغ الأصلي قبل الخصم: {formatMoney(pendingAttempt.body.acceptedTotal, pendingAttempt.body.acceptedCurrency)}.
+          </p>
+        ) : needsIntake ? (
+          <p className="rounded-xl border border-border bg-background p-4 text-sm text-muted-foreground">
+            أكمل بياناتك ومستنداتك في نموذج الخدمة. تراجع الوكالة الطلب وتحدد السعر قبل التأكيد.
+          </p>
+        ) : <div className="rounded-xl border border-dashed border-border bg-background p-4">
           <p className="mb-2 text-sm font-semibold text-foreground">هل لديك كوبون خصم؟</p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <input
               value={couponCode}
-              onChange={(e) => setCouponCode(e.target.value)}
+              onChange={(e) => { setCouponCode(e.target.value); setPreview(null); setCouponError(null); }}
+              disabled={busy || storageUnavailable}
               dir="ltr"
               placeholder="أدخل الكود"
               className="h-11 flex-1 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary"
             />
-            <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={validating || !couponCode.trim()}>
+            <Button type="button" variant="outline" onClick={handleApplyCoupon} disabled={busy || storageUnavailable || !couponCode.trim()}>
               {validating ? <Loader2 className="size-4 animate-spin" /> : <BadgePercent className="size-4" />}
               تطبيق
             </Button>
@@ -575,9 +712,9 @@ function NewOrderPanel() {
               </span>
             </div>
           ) : null}
-        </div>
+        </div>}
 
-        {error ? <p className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p> : null}
         {result ? (
           <p className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
             <CheckCircle2 className="size-4" />
@@ -585,10 +722,14 @@ function NewOrderPanel() {
           </p>
         ) : null}
 
-        <Button type="submit" variant="gold" disabled={submitting || !serviceId} className="self-start">
+        {!pendingAttempt && needsIntake && selectedService ? (
+          <Button asChild variant="gold" className="self-start">
+            <Link href={resolveServiceHref(selectedService)}>متابعة إلى نموذج الخدمة</Link>
+          </Button>
+        ) : <Button type="submit" formNoValidate={Boolean(pendingAttempt)} variant="gold" disabled={busy || storageUnavailable || (!pendingAttempt && !serviceId)} className="self-start">
           {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
-          {submitting ? "جارٍ الإرسال..." : "إرسال الطلب"}
-        </Button>
+          {submitting ? "جارٍ الإرسال..." : pendingAttempt ? "التحقق من الطلب السابق" : "إرسال الطلب"}
+        </Button>}
       </form>
     </div>
   );
@@ -648,19 +789,19 @@ function CustomerDataSummaryTab({ mode }: { mode: SummaryMode }) {
   const empty = mode === "payments" ? "لا توجد مدفوعات أو فواتير بعد." : mode === "offers" ? "لا توجد عروض مرتبطة بطلباتك بعد." : "لا توجد ملفات نهائية متاحة بعد.";
   const rows: SummaryRow[] = requests.flatMap<SummaryRow>((request) => {
     if (mode === "payments") {
-      return request.invoice ? [{ key: request.invoice.id, title: request.service?.name || "فاتورة طلب", detail: `${formatMoney(request.invoice.amount, request.invoice.currency)} — ${request.invoice.status}`, href: null }] : [];
+      return request.invoice ? [{ key: request.invoice.id, title: request.service?.name || "فاتورة طلب", detail: `${formatMoney(request.invoice.amount, request.invoice.currency)} — ${INVOICE_LABELS[request.invoice.status] || "قيد المراجعة"}`, href: null }] : [];
     }
     if (mode === "offers") {
       return request.offers.map((offer) => ({ key: offer.id, title: `${offer.carrier} — ${request.service?.name || "طلب"}`, detail: `${formatMoney(offer.amount, offer.currency)}${offer.description ? ` — ${offer.description}` : ""}`, href: null }));
     }
     return request.deliverables.map((file) => ({ key: file.id, title: file.label || file.fileName, detail: request.service?.name || "طلب خدمة", href: `${API_URL}/customer/requests/${encodeURIComponent(request.id)}/deliverables/${encodeURIComponent(file.id)}/file` }));
   });
-  const orderRows: SummaryRow[] = mode === "payments" ? orders.map((order) => ({ key: order.id, title: order.orderNumber, detail: `${formatMoney(order.totalAmount, order.currency)} — ${order.paymentStatus}`, href: null })) : [];
+  const orderRows: SummaryRow[] = mode === "payments" ? orders.map((order) => ({ key: order.id, title: order.orderNumber, detail: `${formatMoney(order.totalAmount, order.currency)} — ${PAYMENT_LABELS[order.paymentStatus] || "قيد المراجعة"}`, href: null })) : [];
   const allRows = [...rows, ...orderRows];
   return <div className="rounded-2xl border border-border bg-card p-5 shadow-sm"><h3 className="text-sm font-bold text-foreground">{title}</h3>{allRows.length === 0 ? <p className="mt-4 text-sm text-muted-foreground">{empty}</p> : <div className="mt-4 grid gap-3">{allRows.map((row) => row.href ? <a key={row.key} href={row.href} className="rounded-xl border border-border bg-background p-4 text-sm text-primary hover:underline">{row.title}<span className="mt-1 block text-xs text-muted-foreground">{row.detail}</span></a> : <div key={row.key} className="rounded-xl border border-border bg-background p-4 text-sm"><span className="font-semibold text-foreground">{row.title}</span><span className="mt-1 block text-xs text-muted-foreground">{row.detail}</span></div>)}</div>}</div>;
 }
 
-function NotificationsTab({ onOpenRequest }: { onOpenRequest: (focus: Omit<RequestFocus, "key">) => void }) {
+function NotificationsTab({ onOpenRequest, onOpenSupport }: { onOpenRequest: (focus: Omit<RequestFocus, "key">) => void; onOpenSupport: (requestId: string | null) => void }) {
   const [notifications, setNotifications] = React.useState<CustomerNotification[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -678,7 +819,8 @@ function NotificationsTab({ onOpenRequest }: { onOpenRequest: (focus: Omit<Reque
   if (!notifications.length) return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">لا توجد إشعارات جديدة.</div>;
   return <div className="rounded-2xl border border-border bg-card p-5 shadow-sm"><div className="flex flex-col gap-3">{notifications.map((notification) => <button key={notification.id} type="button" data-notification-type={notification.type} onClick={() => {
     if (!notification.readAt) void markRead(notification.id);
-    if (notification.contactRequestId) {
+    if (notification.type === "SUPPORT_MESSAGE") onOpenSupport(notification.contactRequestId || null);
+    else if (notification.contactRequestId) {
       const correction = CORRECTION_TYPES.has(notification.type);
       onOpenRequest({ requestId: notification.contactRequestId, correction, requirementId: correction ? notification.requirementId : null, travelerId: correction ? notification.travelerId : null });
     }
@@ -709,6 +851,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
 
   // Opened from a notification: that request, scrolled to the file it asks for.
   const [focusRow, setFocusRow] = React.useState<string | null>(null);
+  const listed = Boolean(requests);
   React.useEffect(() => {
     if (!focus) return;
     setFocusRow(focus.requirementId ? rowKey(focus.requirementId, focus.travelerId) : focus.correction ? FIRST_TO_FIX : null);
@@ -716,18 +859,20 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one open per notification tap (focus.key)
   }, [focus?.key]);
   React.useEffect(() => {
-    if (!focusRow || !detail) return;
+    // The rows are on the page only once the list has loaded too, and it may
+    // answer after the request itself.
+    if (!focusRow || !detail || !listed) return;
     if (focusRow === FIRST_TO_FIX) {
       const items = (detail.checklist ?? []).filter((item) => item.kind === "DOCUMENT");
       const first = items.find((item) => item.state === "REJECTED") || items.find((item) => item.required && item.state === "MISSING");
-      setFocusRow(first ? rowKey(first.requirementId, first.travelerId) : null);
+      setFocusRow(first ? rowKey(first.requirementId, first.travelerId, first.guarantorId) : null);
       return;
     }
     const row = document.querySelector<HTMLElement>(`[data-checklist-row="${CSS.escape(focusRow)}"]`);
     if (!row) return;
     row.scrollIntoView({ behavior: "smooth", block: "center" });
     (row.querySelector<HTMLInputElement>('input[type="file"]') || row).focus({ preventScroll: true });
-  }, [focusRow, detail]);
+  }, [focusRow, detail, listed]);
 
   // A checklist row is replaced on its own requirement and pilgrim: the
   // server supersedes only that rejected file; siblings, the receipt and the
@@ -740,6 +885,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
       if (item) {
         form.append("requirementId", item.requirementId);
         if (item.travelerId) form.append("travelerId", item.travelerId);
+        if (item.guarantorId) form.append("guarantorId", item.guarantorId);
       }
       form.append("file", file);
       await customerUpload(`/customer/requests/${encodeURIComponent(requestId)}/documents`, form);
@@ -751,27 +897,44 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
 
   if (error) return <p className="text-sm text-red-600 dark:text-red-400">{error}</p>;
   if (!requests) return <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div>;
-  if (requests.length === 0) return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">لا توجد طلبات عامة مرتبطة بحسابك بعد. الطلبات التي بدأت من نموذج الخدمة العام ستظهر هنا بعد تسجيل الدخول.</div>;
+  if (requests.length === 0) return <div className="rounded-2xl border border-border bg-card p-6 text-sm text-muted-foreground">لا توجد طلبات خدمات في حسابك بعد. كل طلب ترسله يظهر هنا.</div>;
+
+  const grouped = groupRequests(requests);
+  // One line that says whose turn it is, from the server's own action list.
+  const turnLine = (request: CustomerRequest) => {
+    const turn = requestTurn(request);
+    if (turn.kind === "action") return <><strong>مطلوب منك:</strong> {turn.title}</>;
+    if (turn.kind === "waiting") return <><strong>{NO_ACTION_NOW}.</strong> {request.nextAction}</>;
+    return <strong>{turn.title}</strong>;
+  };
 
   return (
     <div className="flex flex-col gap-4">
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <h3 className="text-sm font-bold text-foreground">طلباتي العامة</h3>
-        <p className="mt-1 text-xs text-muted-foreground">هذه الطلبات منفصلة عن طلبات الحساب، ويمكنك متابعة تفاصيلها من هنا أو عبر التتبع العام.</p>
+        <h3 className="text-sm font-bold text-foreground">طلبات الخدمات</h3>
+        <p className="mt-1 text-xs text-muted-foreground">العمرة والتأشيرات والعبّارات والطيران. ما ينتظر إجراءً منك يظهر أولًا.</p>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {requests.map((request) => (
+      {REQUEST_GROUPS.map(({ key, title }) => {
+        const rows = (grouped as Record<string, CustomerRequest[]>)[key];
+        return rows.length ? (
+          <section key={key} data-group={key} aria-label={title}>
+            <h3 className="mb-3 text-lg font-extrabold text-navy">{title} <span className="font-semibold text-muted-foreground">({arabicNumber(rows.length)})</span></h3>
+            <div className="grid gap-3 lg:grid-cols-2">
+        {rows.map((request) => (
           <button key={request.id} type="button" onClick={() => openRequest(request.id)} className="rounded-2xl border border-border bg-card p-5 text-start shadow-sm outline-none transition hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary">
             <div className="flex items-center justify-between gap-3">
               <span className="text-xs font-bold text-primary" dir="ltr">{request.requestNumber}</span>
-              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{request.status}</span>
+              <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{request.statusLabel || REQUEST_LABELS[request.status]}</span>
             </div>
             <p className="mt-3 text-sm font-bold text-foreground">{request.service?.name || "طلب خدمة"}</p>
             <p className="mt-1 text-xs text-muted-foreground">آخر تحديث: {formatDate(request.latestUpdateAt)}</p>
-            <div className="mt-3 rounded-xl border border-accent/30 bg-accent/5 p-3 text-xs text-foreground"><strong>الخطوة التالية:</strong> {request.nextAction}</div>
+            <div className={`mt-3 rounded-xl border p-3 text-sm text-foreground ${key === "action" ? "border-accent bg-accent/10" : "border-border bg-background"}`}>{turnLine(request)}</div>
           </button>
         ))}
-      </div>
+            </div>
+          </section>
+        ) : null;
+      })}
       {selectedId && detail ? (
         <div className="rounded-2xl border border-primary/30 bg-card p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -786,30 +949,34 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
           ) : (
             <div className="mt-4 rounded-xl border border-accent/30 bg-accent/5 p-4 text-sm"><strong>الخطوة التالية:</strong><p className="mt-1 text-muted-foreground">{detail.nextAction}</p></div>
           )}
+          <ExpediteRequest requestId={detail.id} expedite={detail.expedite} channel="account" onActionComplete={() => openRequest(detail.id)} />
+          <SupportChatButton key={`support-${detail.id}`} channel="account" requestId={detail.id} label="محادثة بخصوص هذا الطلب" />
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">الحالة</p><p className="mt-1 font-semibold">{detail.status}</p><p className="mt-2 text-xs text-muted-foreground">الدفع: {detail.paymentStatus}</p></div>
+            <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">الحالة</p><p className="mt-1 font-semibold">{detail.statusLabel || REQUEST_LABELS[detail.status]}</p><p className="mt-2 text-xs text-muted-foreground">الدفع: {PAYMENT_LABELS[detail.paymentStatus] || "قيد المراجعة"}</p></div>
             <div className="rounded-xl border border-border p-4"><p className="text-xs text-muted-foreground">تاريخ الإنشاء</p><p className="mt-1 font-semibold">{formatDate(detail.createdAt)}</p><p className="mt-2 text-xs text-muted-foreground">آخر تحديث: {formatDate(detail.updatedAt)}</p></div>
           </div>
           {detail.notes ? <p className="mt-4 rounded-xl bg-background p-4 text-sm text-muted-foreground">{detail.notes}</p> : null}
-          {detail.invoice ? <div className="mt-4 rounded-xl border border-border p-4 text-sm"><p className="font-bold">الفاتورة</p><p className="mt-2">{formatMoney(detail.invoice.amount, detail.invoice.currency)} — {detail.invoice.status}</p></div> : null}
+          {detail.invoice ? <div className="mt-4 rounded-xl border border-border p-4 text-sm"><p className="font-bold">الفاتورة</p><p className="mt-2">{formatMoney(detail.invoice.amount, detail.invoice.currency)} — {INVOICE_LABELS[detail.invoice.status] || "قيد المراجعة"}</p></div> : null}
+          <OfficialInvoiceButton requestId={detail.id} invoice={detail.officialInvoice} channel="account" />
           {detail.offers.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">العروض</p><div className="mt-3 grid gap-2">{detail.offers.map((offer) => <div key={offer.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{offer.carrier}</span><strong dir="ltr">{formatMoney(offer.amount, offer.currency)}</strong></div>{offer.description ? <p className="mt-1 text-xs text-muted-foreground">{offer.description}</p> : null}</div>)}</div></div> : null}
-          <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">المستندات</p><div className="mt-2"><LegalDisclosure sensitive /></div>{detail.documents.length ? <div className="mt-3 grid gap-2">{detail.documents.map((doc) => <div key={doc.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{doc.label || doc.fileName}</span><span className="text-xs text-muted-foreground">{doc.status}</span></div>{doc.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{doc.reviewNote}</p> : null}</div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">لم تُرفع مستندات بعد.</p>}{detail.checklist?.some((item) => item.kind === "DOCUMENT") ? (
+          <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">المستندات</p><div className="mt-2"><LegalDisclosure sensitive /></div>{detail.documents.length ? <div className="mt-3 grid gap-2">{detail.documents.map((doc) => <div key={doc.id} className="rounded-lg bg-background p-3 text-sm"><div className="flex justify-between gap-2"><span>{doc.label || doc.fileName}</span><span className="text-xs text-muted-foreground">{DOCUMENT_LABELS[doc.status] || "قيد المراجعة"}</span></div>{doc.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">{doc.reviewNote}</p> : null}</div>)}</div> : <p className="mt-2 text-xs text-muted-foreground">لم تُرفع مستندات بعد.</p>}{detail.checklist?.some((item) => item.kind === "DOCUMENT") ? (
             <ul className="mt-4 grid gap-2" data-testid="account-checklist" id={`documents-${detail.id}`}>
               {detail.checklist.filter((item) => item.kind === "DOCUMENT").map((item) => {
-                const key = rowKey(item.requirementId, item.travelerId);
+                const key = rowKey(item.requirementId, item.travelerId, item.guarantorId);
+                const owner = item.travelerName || item.guarantorName;
                 const canReplace = item.state === "MISSING" || item.state === "REJECTED";
                 return (
                   <li key={key} data-checklist-row={key} data-state={item.state} tabIndex={-1}
                     className={`rounded-lg border p-3 text-sm outline-none ${focusRow === key ? "border-red-500 ring-2 ring-red-500/40" : "border-border"}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">{item.label}{item.travelerName ? ` — ${item.travelerName}` : ""}</span>
+                      <span className="font-semibold">{item.label}{owner ? ` — ${owner}` : ""}</span>
                       <span className="text-xs text-muted-foreground">{CHECKLIST_STATE[item.state] || item.state}</span>
                     </div>
                     {item.state === "REJECTED" && item.reviewNote ? <p className="mt-1 text-xs text-red-600 dark:text-red-400">السبب: {item.reviewNote}</p> : null}
                     {canReplace ? (
                       <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-primary/30 px-3 text-xs font-semibold text-primary focus-within:ring-2 focus-within:ring-primary hover:bg-primary/5">
                         {uploading ? "جارٍ الرفع..." : item.state === "REJECTED" ? "رفع بديل" : "رفع"}
-                        <input type="file" className="sr-only" accept="image/*,application/pdf" disabled={uploading} aria-label={`${item.state === "REJECTED" ? "رفع بديل" : "رفع"} ${item.label}${item.travelerName ? ` — ${item.travelerName}` : ""}`}
+                        <input type="file" className="sr-only" accept="image/*,application/pdf" disabled={uploading} aria-label={`${item.state === "REJECTED" ? "رفع بديل" : "رفع"} ${item.label}${owner ? ` — ${owner}` : ""}`}
                           onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadDocument(detail.id, file, item); event.currentTarget.value = ""; }} />
                       </label>
                     ) : null}
@@ -821,7 +988,7 @@ function RequestsTab({ focus = null }: { focus?: RequestFocus | null }) {
             <label className="mt-4 inline-flex cursor-pointer items-center justify-center rounded-lg border border-primary/30 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/5">{uploading ? "جارٍ الرفع..." : "رفع أو إعادة رفع مستند"}<input type="file" className="sr-only" disabled={uploading} onChange={(event) => { const file = event.target.files?.[0]; if (file) uploadDocument(detail.id, file); event.currentTarget.value = ""; }} /></label>
           )}</div>
           {detail.deliverables.length && !detail.progress?.umrah ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">الملفات النهائية</p><div className="mt-3 grid gap-2">{detail.deliverables.map((file) => <a key={file.id} href={`${API_URL}/customer/requests/${encodeURIComponent(detail.id)}/deliverables/${encodeURIComponent(file.id)}/file`} className="rounded-lg bg-background p-3 text-sm text-primary hover:underline">{file.label || file.fileName}</a>)}</div></div> : null}
-          {detail.timeline?.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">الخط الزمني</p><ol className="mt-3 flex flex-col gap-2">{detail.timeline.map((entry, index) => <li key={`${entry.createdAt}-${index}`} className="flex justify-between gap-3 text-xs"><span>{entry.action}</span><span className="text-muted-foreground" dir="ltr">{formatDate(entry.createdAt)}</span></li>)}</ol></div> : null}
+          {detail.timeline?.length ? <div className="mt-4 rounded-xl border border-border p-4"><p className="font-bold">الخط الزمني</p><ol className="mt-3 flex flex-col gap-2">{detail.timeline.map((entry, index) => <li key={`${entry.createdAt}-${index}`} className="flex justify-between gap-3 text-xs"><span>{entry.label || "تحديث على الطلب"}</span><span className="text-muted-foreground" dir="ltr">{formatDate(entry.createdAt)}</span></li>)}</ol></div> : null}
         </div>
       ) : null}
     </div>

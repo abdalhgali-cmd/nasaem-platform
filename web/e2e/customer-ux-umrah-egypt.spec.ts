@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin } from "./helpers";
 
 // Phase 5 UX fixes on the customer website (Umrah and Egypt only), real backend.
@@ -22,11 +23,26 @@ test.describe.serial("customer UX — Umrah and Egypt", () => {
       await page.evaluate(() => window.localStorage.clear());
       await page.reload();
       await page.locator(`[data-code="${AIR}"]`).click();
-      const hint = page.getByTestId("egypt-submit-hint");
-      await expect(hint).toHaveText("قبل الإرسال: الاسم الكامل مطلوب");
-      await expect(page.getByRole("button", { name: "إرسال طلب الموافقة" })).toBeDisabled();
+      const hint = page.getByTestId("step-problems");
+      const next = page.getByRole("button", { name: /^التالي/ });
+      await webNextUntil(page, "travelers");
+      await next.click();
+      await expect(hint).toHaveText("الاسم الكامل مطلوب");
+      await expect(page.locator("[data-flow-step]")).toHaveAttribute("data-flow-step", "travelers");
+      await expect(page.getByRole("button", { name: "إرسال طلب الموافقة" })).toHaveCount(0);
       await page.getByPlaceholder("الاسم كما في الجواز").fill("مسافر تجربة الواجهة");
-      await expect(hint).toHaveText("قبل الإرسال: رقم الهاتف مطلوب");
+      await next.click();
+      await expect(hint).toHaveText("رقم الجواز مطلوب");
+      // The last page repeats what is still missing beside the disabled button.
+      await page.getByPlaceholder("رقم الجواز").fill("SYNTHUX1");
+      await page.locator('input[type="date"]').first().fill("1990-01-01");
+      await page.locator('input[type="file"]').setInputFiles("e2e/fixtures/sample-document.png");
+      await expect(page.getByText("تم رفع الجواز بنجاح", { exact: true })).toBeVisible({ timeout: 60_000 });
+      await webNextUntil(page, "contact");
+      await page.getByPlaceholder("+249...").fill("+249912345678");
+      await webNext(page);
+      await expect(page.getByTestId("egypt-submit-hint")).toHaveText("قبل الإرسال: أكّد الإجمالي النهائي وعملته قبل الإرسال");
+      await expect(page.getByRole("button", { name: "إرسال طلب الموافقة" })).toBeDisabled();
     } finally {
       await office.request.patch(`${BACKEND}/api/visa-types/${air.id}`, { headers: { Origin: WEB }, data: { pricingMode: "QUOTE", active: false } });
       await office.context().close();
@@ -71,7 +87,7 @@ test.describe.serial("customer UX — Umrah and Egypt", () => {
     await error.getByRole("button", { name: "إعادة المحاولة" }).click();
     await expect(error).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByRole("heading", { name: "اختر الباقة", exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("wizard-step-label")).toHaveText(/الخطوة 1 من \d+: اختيار الباقة/);
+    await expect(page.getByTestId("wizard-step-label")).toHaveText(/الخطوة ١ من [٠-٩]+: اختيار الباقة/);
   });
 
   test("Umrah: the page does not jump while the packages load (CLS ≤ 0.1, slow catalog)", async ({ page }) => {

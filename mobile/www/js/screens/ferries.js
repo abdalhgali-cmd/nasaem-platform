@@ -1,9 +1,13 @@
 import { api } from "../api.js";
 import { esc, toast, setLoading } from "../ui.js";
 import { icon } from "../icons.js";
+import { back, setBackInterceptor, setFlowMode } from "../router.js";
+import { renderApplicationForm } from "./application-form.js";
 import { renderIntakeScreen } from "./intake.js";
 
-// Ferries: the customer describes the sea trip (route, direction, dates,
+// Ferries. Published sailings are chosen, priced and paid directly through the
+// server-described form. Any other route, or a time without a timetable, is
+// the plain request below: the customer describes the sea trip (route, direction, dates,
 // preferred operator); the traveler details and documents follow in the shared
 // request form. Routes and operators come from the agency's schedules; when
 // none are published the customer types the ports, nothing is made up.
@@ -15,24 +19,35 @@ export async function renderFerriesScreen({ bodyEl, params }) {
   let tripType = "ONE_WAY";
   let routes = [];
   let carriers = [];
+  let sailings = [];
 
   try {
     const res = await api("/ferries/public");
     const operators = res.data?.operators || [];
     const schedules = res.data?.schedules || [];
+    sailings = res.data?.sailings || [];
     routes = [...new Set(schedules.map((s) => `${s.origin} → ${s.destination}`))];
     carriers = operators.map((operator) => operator.name).filter(Boolean);
   } catch {
     // Without published schedules the form asks for the ports directly.
   }
 
+  if (sailings.length && !params.special) {
+    const mount = document.createElement("div");
+    const special = document.createElement("button");
+    special.type = "button";
+    special.id = "ferrySpecialBtn";
+    special.className = "nx-quiet";
+    special.innerHTML = `<span>لا تجد رحلتك، أو تريد ذهابًا وعودة؟ أرسل طلبًا خاصًا</span>${icon("chevron-start", { size: 18 })}`;
+    // A fresh element: the plain form must not inherit this form's listeners.
+    special.addEventListener("click", () => { setFlowMode(false); setBackInterceptor(null); renderFerriesScreen({ bodyEl, params: { ...params, special: true } }); });
+    bodyEl.replaceChildren(mount, special);
+    return renderApplicationForm({ bodyEl: mount, item, service: true, onExit: () => back() });
+  }
+
   const today = new Date().toISOString().slice(0, 10);
   bodyEl.innerHTML = `
-    <div class="service-hero">
-      <div class="service-hero-icon">${icon("ferry", { size: 36 })}</div>
-      <h2>حجوزات البواخر</h2>
-      <p>أرسل تفاصيل رحلتك البحرية، وسيتحقق فريق نسائم الحرمين من التوفر والسعر قبل أي دفع.</p>
-    </div>
+    <p class="nx-step-hint">أرسل تفاصيل رحلتك. نتحقق من التوفر والسعر قبل أي دفع.</p>
     <form id="ferryForm" class="form" novalidate>
       <div class="segmented" id="ferryTripSwitch" role="group" aria-label="اتجاه الرحلة">
         ${Object.entries(TRIP_TYPES).map(([key, label]) => `<button type="button" class="segmented-btn ${key === tripType ? "active" : ""}" data-trip="${key}">${label}</button>`).join("")}

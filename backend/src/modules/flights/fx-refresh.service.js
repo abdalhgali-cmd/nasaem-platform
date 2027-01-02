@@ -1,6 +1,7 @@
 import prisma from "../../config/database.js";
-
-const FX_KEYS = { USD: "FX_USD_SDG", SAR: "FX_SAR_SDG", AED: "FX_AED_SDG", EGP: "FX_EGP_SDG" };
+// One list of rate keys (QAR and OMR were missing from a local copy here, so
+// their inventory prices never followed a rate change).
+import { FX_KEYS } from "./flights.service.js";
 
 export async function refreshStoredFlightPrices(rates) {
   const entries = Object.entries(FX_KEYS);

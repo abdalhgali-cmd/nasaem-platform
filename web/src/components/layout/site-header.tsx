@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, Phone } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { AccountEntry } from "@/components/sections/account-entry";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,10 +43,10 @@ export function SiteHeader({
         "sticky top-0 z-40 w-full transition-all duration-300",
         scrolled
           ? "bg-glass border-b border-border/70 shadow-sm"
-          : "border-b border-transparent bg-background/0"
+          : "border-b border-transparent bg-background"
       )}
     >
-      <div className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-5 sm:px-8 lg:px-10">
+      <div className="mx-auto flex min-h-20 w-full max-w-[100rem] items-center justify-between gap-2 px-[16px] sm:px-8 lg:px-10">
         <Logo urls={logoUrls} />
 
         <nav
@@ -60,7 +61,7 @@ export function SiteHeader({
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative rounded-full px-4 py-2 text-sm font-semibold transition-colors",
+                  "relative inline-flex min-h-12 items-center whitespace-nowrap rounded-xl px-2.5 text-[0.9375rem] font-semibold transition-colors",
                   active
                     ? "text-primary dark:text-secondary"
                     : "text-foreground/80 hover:text-primary dark:hover:text-secondary"
@@ -78,23 +79,25 @@ export function SiteHeader({
         <div className="hidden items-center gap-2 xl:flex">
           <a
             href={`tel:${(contactPhone ?? siteConfig.phone).replace(/\s/g, "")}`}
-            className="flex items-center gap-2 rounded-full px-3 py-2 text-sm font-semibold text-foreground/80 transition hover:text-primary"
+            className="hidden items-center gap-2 whitespace-nowrap rounded-full px-3 py-2 text-[0.9375rem] font-semibold text-foreground/80 transition hover:text-primary min-[1700px]:flex"
           >
             <Phone className="size-4" />
             <span dir="ltr">{contactPhone ?? siteConfig.phone}</span>
           </a>
           <ThemeToggle />
+          <AccountEntry />
           <Button asChild variant="gold" size="default">
             <Link href="/#start-request">ابدأ طلبك</Link>
           </Button>
         </div>
 
-        <div className="flex items-center gap-1 xl:hidden">
-          <ThemeToggle />
+        <div className="flex min-w-0 items-center gap-1 xl:hidden">
+          <span className="hidden min-[400px]:block"><ThemeToggle /></span>
+          <AccountEntry />
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="فتح القائمة">
-                <Menu className="size-6" />
+              <Button variant="ghost" size="icon" className="size-[48px] shrink-0" aria-label="فتح القائمة">
+                <Menu className="size-[24px]" />
               </Button>
             </SheetTrigger>
             <SheetContent>
@@ -105,7 +108,7 @@ export function SiteHeader({
               </SheetHeader>
               <nav
                 aria-label="التصفح الرئيسي للجوال"
-                className="mt-4 flex flex-1 flex-col gap-1"
+                className="mt-4 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
               >
                 {mainNav.map((item) => {
                   const active =

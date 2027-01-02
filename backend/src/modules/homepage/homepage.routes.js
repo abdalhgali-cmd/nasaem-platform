@@ -12,6 +12,7 @@ import {
   storeSection,
   uploadSectionImage,
 } from "./homepage.controller.js";
+import { mountBanners } from "./homepage-banners.js";
 
 const router = Router();
 
@@ -37,5 +38,7 @@ router.post("/sections", requireRole("SUPER_ADMIN", "ADMIN", "CONTENT_MANAGER"),
 router.patch("/sections/:id", requireRole("SUPER_ADMIN", "ADMIN", "CONTENT_MANAGER"), patchSection);
 router.delete("/sections/:id", requireRole("SUPER_ADMIN", "ADMIN", "CONTENT_MANAGER"), destroySection);
 router.post("/sections/:id/image", requireRole("SUPER_ADMIN", "ADMIN", "CONTENT_MANAGER"), handleUpload, uploadSectionImage);
+
+mountBanners(router, { upload: handleUpload });
 
 export default router;

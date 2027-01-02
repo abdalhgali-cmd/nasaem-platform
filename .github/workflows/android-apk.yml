@@ -35,6 +35,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # A PR's APK is built from the PR head commit itself (not GitHub's
+          # temporary merge commit), so the artifact matches the reviewed SHA.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -134,24 +138,103 @@ jobs:
             exit 1
           fi
 
+      - name: Verify the APK talks to QA only
+        working-directory: mobile/android
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          CONFIG="$(unzip -p "$APK" assets/public/js/config.js)"
+          echo "$CONFIG" | grep -E "apiBaseUrl|environment"
+          echo "$CONFIG" | grep -qF 'apiBaseUrl: "https://qa-backend-qa-ae86.up.railway.app/api"' || { echo "::error::the APK's API is not the QA backend"; exit 1; }
+          # No other backend host anywhere in the shipped bundle.
+          if unzip -p "$APK" 'assets/public/js/*.js' 2>/dev/null | grep -oE 'https://[a-z0-9.-]+\.(up\.railway\.app|vercel\.app)' | grep -v '^https://qa-backend-qa-ae86\.up\.railway\.app$' | grep -q .; then
+            echo "::error::the APK references another backend host"; exit 1
+          fi
+
       - name: Collect APK
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk dist/Nasaem-AlHaramain-release.apk
+          # What this APK was built from, for whoever installs it.
+          {
+            echo "source_sha=$(git rev-parse HEAD)"
+            echo "pr_head_sha=${{ github.event.pull_request.head.sha || '' }}"
+            echo "run=${{ github.run_id }} version=0.3.${{ github.run_number }}"
+            echo "api=$(node -e 'import("./www/js/config.js").then(m => console.log(m.CONFIG.apiBaseUrl))')"
+            echo "sha256=$(sha256sum dist/Nasaem-AlHaramain-release.apk | cut -d' ' -f1)"
+            echo "distribution=NOT DISTRIBUTED — QA testing only, needs the owner's approval"
+          } > dist/BUILD-INFO.txt
+          cat dist/BUILD-INFO.txt
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Nasaem-AlHaramain-release-apk
-          path: mobile/dist/Nasaem-AlHaramain-release.apk
+          path: |
+            mobile/dist/Nasaem-AlHaramain-release.apk
+            mobile/dist/BUILD-INFO.txt
           if-no-files-found: error
+          retention-days: 30
+
+  # The built APK on a real Android system (emulator): the file viewer hands a
+  # PDF over through the provider, and the installed release app starts and
+  # shows content that only the QA backend can give. Cameras, fingerprints and
+  # a physical phone remain untested here. On request only: it needs the QA
+  # backend to be running the same version.
+  emulator-check:
+    needs: build-apk
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install and sync
+        working-directory: mobile
+        run: npm install --no-audit --no-fund && npx cap sync android && base64 -d android-debug.keystore.b64 > android/debug.keystore
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nasaem-AlHaramain-release-apk
+          path: apk
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Instrumented test, then the release APK against QA
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 3
+          # Drawn inside Android itself: the emulator's own renderer stops as a
+          # whole under a page of photographs on this machine without a GPU.
+          emulator-options: -no-window -gpu guest -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: timeout 900 bash mobile/scripts/emulator-check.sh "$(find "$GITHUB_WORKSPACE/apk" -name '*.apk' | head -1)"
+      - name: Keep the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-screens
+          path: emulator-screens
+          if-no-files-found: ignore
           retention-days: 30
 
   # Testers on phones cannot install a GitHub artifact (login, ZIP, 30-day
   # expiry). On request only, the same verified APK is published as a QA
   # pre-release: a direct .apk link, clearly marked QA, never "latest".
   publish-qa-link:
-    needs: build-apk
+    needs: [build-apk, emulator-check]
     if: github.event_name == 'workflow_dispatch' && inputs.publish_qa_link
     runs-on: ubuntu-latest
     permissions:
@@ -160,6 +243,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Nasaem-AlHaramain-release-apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: emulator-screens
+          path: emulator-screens
       - name: QA pre-release with a direct APK link
         env:
           GH_TOKEN: ${{ github.token }}
@@ -175,7 +262,7 @@ jobs:
             "- التثبيت: نزّل الملف من الهاتف واسمح بالتثبيت من هذا المصدر." \
             "- لا تُرقّى هذه النسخة إلى النسخة الرسمية: مفتاحا التوقيع مختلفان، فاحذفها قبل تثبيت الرسمية." > notes.md
           gh release create "$TAG" --prerelease --latest=false --target "$GITHUB_SHA" \
-            --title "QA Android $VERSION (اختبار فقط)" --notes-file notes.md "$FILE" SHA256SUMS.txt
+            --title "QA Android $VERSION (اختبار فقط)" --notes-file notes.md "$FILE" SHA256SUMS.txt emulator-screens/*.png
           URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$FILE"
           echo "Direct QA APK link: $URL"
           echo "### QA APK (direct link)" >> "$GITHUB_STEP_SUMMARY"

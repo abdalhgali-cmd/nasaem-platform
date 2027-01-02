@@ -56,7 +56,7 @@ export function AdminLoginForm() {
     <div className="w-full max-w-sm">
       <div className="mb-6 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, fixed size */}
-        <img src="/brand/admin-logo-on-navy.png" alt="نسائم الحرمين للسفر والسياحة" width={216} height={79} className="mx-auto h-auto w-[216px] max-w-full" />
+        <img src="/brand/logo.png" alt="نسائم الحرمين للسفر والسياحة" width={1200} height={439} className="mx-auto h-auto w-[230px] max-w-full rounded-xl bg-white p-2" />
         <p className="mt-3 text-sm font-bold text-[var(--nh-gold-300)]">لوحة الإدارة</p>
       </div>
       <form onSubmit={submit} className="space-y-4 rounded-2xl border border-border bg-card p-6 shadow-xl" aria-labelledby="admin-login-title" noValidate={false}>

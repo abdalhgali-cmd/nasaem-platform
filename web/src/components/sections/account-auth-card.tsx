@@ -3,14 +3,17 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, LogIn, UserPlus } from "lucide-react";
+import { Eye, EyeOff, Loader2, Lock, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { customerApi, CustomerApiError } from "@/lib/customer-api";
 import { saveCustomerToken } from "@/lib/customer-session";
+import { adoptGuestDrafts } from "@/lib/typed-draft";
+import { safeNext } from "@/lib/next-path";
 import { GoogleLoginButton } from "./google-login-button";
 
 const inputClass =
-  "h-12 rounded-xl border border-border bg-background px-4 text-end text-sm outline-none transition focus:border-primary";
+  "h-13 rounded-xl border-[1.5px] border-[#9aa0b4] bg-background px-4 text-base outline-none transition focus:border-primary focus:ring-3 focus:ring-primary/20 dark:border-border";
+const fieldIcon = "pointer-events-none absolute start-4 top-4.5 size-6.5 text-primary dark:text-secondary";
 
 type AuthResult = { token?: string; customer?: unknown };
 
@@ -21,12 +24,19 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
   const [email, setEmail] = React.useState("");
   const [identifier, setIdentifier] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [shown, setShown] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [existingAccount, setExistingAccount] = React.useState(false);
   const [notice, setNotice] = React.useState<string | null>(null);
   // One request at a time: a second tap never sends a second registration.
   const inFlight = React.useRef(false);
+
+  // The page to return to (a request being filled in), kept between sign-in and registration.
+  const [next, setNext] = React.useState("/account");
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time read of the query string on mount.
+  React.useEffect(() => { setNext(safeNext()); }, []);
+  const keepNext = next === "/account" ? "" : `?next=${encodeURIComponent(next)}`;
 
   // Coming from «الحساب موجود» or an ended session (?identifier= / ?expired=1).
   React.useEffect(() => {
@@ -60,8 +70,9 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
       // The account exists and the server opened its session: keep the token
       // (the cross-site cookie may be blocked) and go straight to the account.
       saveCustomerToken(result?.token);
+      adoptGuestDrafts();
       signedIn = true;
-      router.replace("/account");
+      router.replace(safeNext());
       router.refresh();
     } catch (err) {
       if (err instanceof CustomerApiError && err.status === 409 && mode === "register") {
@@ -78,7 +89,7 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
   }
 
   return (
-    <div className="mx-auto max-w-md rounded-3xl border border-border bg-card p-7 shadow-sm sm:p-8">
+    <div className="mx-auto w-full max-w-md">
       {notice ? (
         <div className="mb-5 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-foreground" role="status">
           {notice}
@@ -99,21 +110,8 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
         </div>
       ) : null}
 
-      <GoogleLoginButton />
       <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary dark:text-secondary">
-            {mode === "register" ? <UserPlus className="size-6" /> : <LogIn className="size-6" />}
-          </span>
-          <h2 className="text-lg font-bold text-foreground">
-            {mode === "register" ? "إنشاء حساب جديد" : "تسجيل الدخول"}
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            {mode === "register"
-              ? "أنشئ حسابك لمتابعة طلباتك ومستنداتك والاستفادة من الكوبونات."
-              : "سجّل الدخول لمتابعة طلباتك ومستنداتك وكوبوناتك."}
-          </p>
-        </div>
+        <h1 className="mb-1 text-center text-3xl font-extrabold text-primary dark:text-navy">{mode === "register" ? "إنشاء حساب" : "تسجيل الدخول"}</h1>
 
         {mode === "register" ? (
           <div className="flex flex-col gap-1.5">
@@ -149,18 +147,20 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="identifier" className="text-sm font-semibold text-foreground">
-              رقم الهاتف أو البريد الإلكتروني
-            </label>
+            <label htmlFor="identifier" className="sr-only">رقم الهاتف أو البريد الإلكتروني</label>
+            <div className="relative">
+            <Phone className={fieldIcon} aria-hidden="true" />
             <input
               id="identifier"
-              dir="ltr"
+              dir="auto"
+              autoComplete="username"
               required
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              className={inputClass}
-              placeholder="+249 9XX XXX XXX"
+              className={`${inputClass} h-15.5 w-full pr-14 pl-4 text-right`}
+              placeholder="رقم الهاتف أو البريد الإلكتروني"
             />
+            </div>
           </div>
         )}
 
@@ -182,48 +182,53 @@ export function AccountAuthCard({ mode }: { mode: "login" | "register" }) {
         ) : null}
 
         <div className="flex flex-col gap-1.5">
-          <label htmlFor="password" className="text-sm font-semibold text-foreground">
-            كلمة المرور
-          </label>
-          <input
-            id="password"
-            type="password"
-            required
-            minLength={mode === "register" ? 8 : undefined}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
-            placeholder="••••••••"
-          />
+          <label htmlFor="password" className={mode === "login" ? "sr-only" : "text-sm font-semibold text-foreground"}>كلمة المرور</label>
+          <div className="relative">
+            <Lock className={fieldIcon} aria-hidden="true" />
+            <input
+              id="password"
+              type={shown ? "text" : "password"}
+              autoComplete={mode === "register" ? "new-password" : "current-password"}
+              required
+              minLength={mode === "register" ? 8 : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={`${inputClass} h-15.5 w-full px-14`}
+              placeholder={mode === "register" ? "8 أحرف على الأقل" : "كلمة المرور"}
+            />
+            <button type="button" aria-pressed={shown} aria-label="إظهار الأحرف المكتوبة" onClick={() => setShown((value) => !value)} className="absolute end-1.5 top-1.5 grid size-12 place-items-center rounded-xl text-muted-foreground hover:text-primary">{shown ? <EyeOff className="size-6" aria-hidden="true" /> : <Eye className="size-6" aria-hidden="true" />}</button>
+          </div>
           {mode === "login" ? (
-            <Link href="/account/forgot-password" className="mt-1 self-start text-xs font-semibold text-primary hover:underline">
+            <Link href="/account/forgot-password" className="inline-flex min-h-12 items-center self-start text-sm font-semibold text-primary hover:underline dark:text-secondary">
               نسيت كلمة المرور؟
             </Link>
           ) : null}
         </div>
 
-        <Button type="submit" variant="gold" size="lg" className="w-full" disabled={submitting}>
+        <Button type="submit" size="lg" className="min-h-15 w-full rounded-xl text-xl font-bold" disabled={submitting}>
           {submitting ? <Loader2 className="size-4 animate-spin" /> : null}
           {submitting ? "جارٍ المعالجة..." : mode === "register" ? "إنشاء الحساب" : "تسجيل الدخول"}
         </Button>
 
+        <GoogleLoginButton />
         <p className="text-center text-sm text-muted-foreground">
           {mode === "register" ? (
             <>
               لديك حساب بالفعل؟{" "}
-              <Link href="/account/login" className="font-semibold text-primary hover:underline">
+              <Link href={`/account/login${keepNext}`} className="font-semibold text-primary hover:underline">
                 تسجيل الدخول
               </Link>
             </>
           ) : (
             <>
               ليس لديك حساب؟{" "}
-              <Link href="/account/register" className="font-semibold text-primary hover:underline">
+              <Link href={`/account/register${keepNext}`} className="font-semibold text-primary hover:underline">
                 إنشاء حساب جديد
               </Link>
             </>
           )}
         </p>
+        <p className="text-center text-sm"><Link href={next === "/account" ? "/" : next} className="inline-flex min-h-12 items-center font-semibold text-primary underline-offset-4 hover:underline dark:text-secondary">{next === "/account" ? "المتابعة كزائر" : "العودة إلى الطلب كزائر"}</Link></p>
       </form>
     </div>
   );

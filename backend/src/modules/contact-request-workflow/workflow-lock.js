@@ -22,8 +22,16 @@ export const WORKFLOW_INCLUDE = {
   offers: { orderBy: { createdAt: "desc" } },
   documents: { orderBy: { createdAt: "desc" } },
   travelers: { orderBy: { sortOrder: "asc" } },
+  guarantors: { orderBy: { sortOrder: "asc" } },
+  refunds: { orderBy: { createdAt: "asc" } },
+  supportingDocuments: { orderBy: { createdAt: "asc" } },
+  biometricAppointments: { orderBy: { createdAt: "desc" } },
+  umrahTravelPlan: true,
+  paymentReceipt: { select: { amount: true, currency: true, paidAt: true } },
   deliverables: { orderBy: { createdAt: "desc" } },
-  serviceRef: { select: { id: true, name: true, category: true, features: true } },
+  serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  flightReservation: true,
+  ferrySchedule: { include: { vessel: true, operator: { select: { id: true, name: true } }, messages: { select: { id: true, event: true, body: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 10 } } },
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   // Open system tasks: the Egypt travel-plan tasks gate completion.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
@@ -67,7 +75,7 @@ export async function withLockedRequest(id, scope, work) {
       // Middleware's earlier read is not authorization for a later write:
       // a manager may have reassigned the case while this transaction waited.
       if (staff && request.organizationId !== staff.organizationId) return { error: "NOT_FOUND" };
-      if (staff?.role === "EMPLOYEE" && isUmrahRequest(request) && request.assignedUserId !== staff.userId) {
+      if (staff?.role === "EMPLOYEE" && request.assignedUserId !== staff.userId && (request.assignedUserId || isUmrahRequest(request))) {
         refuseWith(request.assignedUserId
           ? { status: 403, code: "ASSIGNED_TO_OTHER", message: "هذا الطلب مُسند إلى موظف آخر. يعيد المدير إسناده إذا لزم." }
           : { status: 409, code: "CLAIM_REQUIRED", message: "هذا الطلب غير مُسند لأحد. استلمه أولًا ثم تابع العمل عليه." });
@@ -109,5 +117,6 @@ export function sendRefusal(res, refusal) {
     code: refusal.code,
     message: refusal.message,
     ...(refusal.reasons ? { reasons: refusal.reasons } : {}),
+    ...(refusal.details ? { details: refusal.details } : {}),
   });
 }

@@ -26,6 +26,39 @@ function formatDate(value) {
   return date.toLocaleString("ar", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
 }
 
+// Flight/sea packages: the trip the agency arranged (backend
+// umrah-travel-plan.js). Absent for visa-only; null until staff add it.
+const TRIP_ROWS = [
+  ["carrier", "الناقل"], ["tripNumber", "رقم الرحلة", "ltr"], ["departureCity", "مدينة المغادرة"], ["departurePlace", "مكان المغادرة"],
+  ["departureAt", "موعد المغادرة", "when"], ["returnAt", "موعد العودة", "when"], ["makkahHotel", "فندق مكة"], ["madinahHotel", "فندق المدينة"],
+  ["transport", "النقل"], ["meetingPoint", "نقطة التجمع"], ["contactNumbers", "أرقام التواصل", "ltr"],
+];
+
+export function travelPlanHtml(plan, esc) {
+  if (plan === undefined) return "";
+  const body = !plan
+    ? `<p>ستضيف الوكالة تفاصيل الرحلة (الناقل والفنادق ونقطة التجمع) هنا عند اعتمادها.</p>`
+    : `<dl class="umrah-facts">${TRIP_ROWS.filter(([key]) => plan[key]).map(([key, label, kind]) => `<div><dt>${esc(label)}</dt><dd>${kind === "when" ? esc(formatDate(plan[key])) : kind === "ltr" ? `<bdi>${esc(plan[key])}</bdi>` : esc(plan[key])}</dd></div>`).join("")}</dl>${plan.instructions ? `<p class="umrah-trip-instructions">${esc(plan.instructions)}</p>` : ""}`;
+  return `<div class="detail-block" id="umrahTravelPlan"><h4>تفاصيل الرحلة</h4>${body}</div>`;
+}
+
+const groupTime = (value) => {
+  const date = value ? new Date(value) : null;
+  return !date || Number.isNaN(date.getTime()) ? "تُحدد لاحقًا" : date.toLocaleString("ar-EG-u-nu-latn", { timeZone: "Africa/Khartoum", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
+};
+
+// The published program of the group (backend umrah-group-schedule.js), in
+// order, with the last change of its dates.
+export function groupProgramHtml(group, esc) {
+  if (!group) return "";
+  const change = group.lastChange;
+  return `<div class="detail-block" id="umrahGroup"><h4>برنامج الفوج: ${esc(group.name)}</h4>
+    ${change ? `<p class="status-note" id="umrahGroupChange" role="status"><b>${change.postponed ? "أُجّل موعد الفوج" : "تغيّرت مواعيد الفوج"}.</b> ${esc(change.reason)}. ${change.previousDepartureAt ? `الموعد السابق: ${esc(groupTime(change.previousDepartureAt))}. ` : ""}طلبك وباقتك كما هما.</p>` : ""}
+    <dl class="umrah-facts"><div><dt>المغادرة</dt><dd>${esc(groupTime(group.departureAt))}</dd></div><div><dt>العودة</dt><dd>${esc(groupTime(group.returnAt))}</dd></div></dl>
+    <ol class="umrah-program">${group.events.map((event) => `<li><time>${esc(groupTime(event.startsAt))}</time><b>${esc(event.title)}</b>${event.place ? `<span>${esc(event.place)}${/^https:\/\//.test(event.mapUrl || "") ? ` — <a href="${esc(event.mapUrl)}" target="_blank" rel="noopener">الموقع على الخريطة</a>` : ""}</span>` : ""}${event.notes ? `<span>${esc(event.notes)}</span>` : ""}</li>`).join("")}</ol>
+    <p class="field-hint">المواعيد بتوقيت السودان.</p></div>`;
+}
+
 function fileButtons(files, esc, icon) {
   return files.map((file) => `<button type="button" class="secondary deliverable-btn umrah-file-btn" data-id="${esc(file.id)}">${icon("download", { size: 16 })} ${esc(file.label || "تحميل")}</button>`).join("");
 }
@@ -45,28 +78,7 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
         </div>
       </header>
 
-      <dl class="umrah-facts">
-        <div><dt>رقم الطلب</dt><dd><bdi class="umrah-ref" id="umrahReference">${esc(journey.reference)}</bdi></dd></div>
-        <div><dt>الباقة</dt><dd>${esc(journey.packageLabel)}</dd></div>
-        <div><dt>عدد المعتمرين</dt><dd>${esc(String(journey.pilgrimCount))}</dd></div>
-        ${journey.updatedAt ? `<div><dt>آخر تحديث</dt><dd>${esc(formatDate(journey.updatedAt))}</dd></div>` : ""}
-      </dl>
-
-      ${journey.ticketBooking?.available || journey.ticketBooking?.inquiryId ? `
-        <div class="detail-block" id="umrahTicketBooking">
-          <h4>حجز التذاكر بعد صدور التأشيرات</h4>
-          <p>خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز.</p>
-          ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : `<button type="button" class="secondary" id="umrahTicketsBtn">طلب حجز تذاكر ${journey.ticketBooking.mode === "SEA" ? "البحر" : "الطيران"} من الوكالة</button>`}
-        </div>` : ""}
-
-      <ol class="umrah-stages" aria-label="مراحل رحلتك">
-        ${journey.stages.map((stage) => `
-          <li class="umrah-stage umrah-stage-${esc(stage.state)}"${stage.state === "current" ? ' aria-current="step"' : ""}>
-            <span class="umrah-dot" aria-hidden="true">${stage.state === "done" ? icon("check", { size: 14 }) : ""}</span>
-            <span class="umrah-stage-text"><b>${esc(stage.label)}</b>${stage.state === "current" && stage.status ? `<small>${esc(stage.status)}</small>` : stage.state === "not_included" ? `<small>غير مشمولة في باقتك</small>` : ""}<span class="sr-only"> — ${esc(STAGE_STATE[stage.state] || "")}</span></span>
-          </li>`).join("")}
-      </ol>
-
+      ${/* What to do now, then the files; the offer of tickets never comes before them. */ ""}
       <div class="umrah-now${now.actionRequired ? " needs-action" : ""}" id="umrahNow">
         <h4>ماذا يحدث الآن؟</h4>
         ${now.stepLabel ? `<p class="umrah-now-step"><small>المرحلة الحالية</small><b>${esc(now.stepLabel)}</b></p>` : ""}
@@ -90,11 +102,38 @@ export function umrahJourneyHtml(journey, esc, icon, { detailsHtml = "" } = {}) 
                 <span class="umrah-badge umrah-badge-${esc(pilgrim.visa.toLowerCase())}">${icon("visa", { size: 14 })} ${esc(VISA_STATE[pilgrim.visa] || pilgrim.visa)}</span>
                 ${pilgrim.services ? `<span class="umrah-badge umrah-badge-${esc(pilgrim.services.toLowerCase())}">${icon("package", { size: 14 })} ${esc(SERVICE_STATE[pilgrim.services] || pilgrim.services)}</span>` : ""}
               </div>
+              ${pilgrim.visaNote ? `<p class="field-hint">${esc(pilgrim.visaNote)}</p>` : ""}
               ${pilgrim.visa === "DELAYED" || pilgrim.visa === "REJECTED" ? `<p class="umrah-visa-reason" role="status">${pilgrim.visaReason ? `${esc(pilgrim.visaReason)}. ` : ""}${pilgrim.visa === "DELAYED" && pilgrim.visaFollowUpAt ? `المتابعة القادمة: <bdi>${esc(String(pilgrim.visaFollowUpAt).slice(0, 10))}</bdi>. ` : ""}ستتواصل معك الوكالة بالقرار؛ لا يُغلق الطلب قبل ذلك.</p>` : ""}${pilgrim.visaFiles?.length || pilgrim.serviceFiles?.length ? `<div class="umrah-files">${fileButtons(pilgrim.visaFiles || [], esc, icon)}${fileButtons(pilgrim.serviceFiles || [], esc, icon)}</div>` : ""}
             </li>`).join("")}
         </ul>
         ${files ? "" : `<p class="umrah-files-empty">تظهر هنا التأشيرات ومستندات الخدمات فور نشرها.</p>`}
       </div>
+
+      ${travelPlanHtml(journey.travelPlan, esc)}
+      ${groupProgramHtml(journey.group, esc)}
+
+      <ol class="umrah-stages" aria-label="مراحل رحلتك">
+        ${journey.stages.map((stage) => `
+          <li class="umrah-stage umrah-stage-${esc(stage.state)}"${stage.state === "current" ? ' aria-current="step"' : ""}>
+            <span class="umrah-dot" aria-hidden="true">${stage.state === "done" ? icon("check", { size: 14 }) : ""}</span>
+            <span class="umrah-stage-text"><b>${esc(stage.label)}</b>${stage.state === "current" && stage.status ? `<small>${esc(stage.status)}</small>` : stage.state === "not_included" ? `<small>غير مشمولة في باقتك</small>` : ""}<span class="sr-only"> — ${esc(STAGE_STATE[stage.state] || "")}</span></span>
+          </li>`).join("")}
+      </ol>
+
+      <dl class="umrah-facts">
+        <div><dt>رقم الطلب</dt><dd><bdi class="umrah-ref" id="umrahReference">${esc(journey.reference)}</bdi></dd></div>
+        <div><dt>الباقة</dt><dd>${esc(journey.packageLabel)}</dd></div>
+        <div><dt>عدد المعتمرين</dt><dd>${esc(String(journey.pilgrimCount))}</dd></div>
+        ${journey.updatedAt ? `<div><dt>آخر تحديث</dt><dd>${esc(formatDate(journey.updatedAt))}</dd></div>` : ""}
+      </dl>
+
+      ${journey.ticketBooking?.available || journey.ticketBooking?.inquiryId ? `
+        <div class="detail-block" id="umrahTicketBooking">
+          <h4>حجز التذاكر بعد صدور التأشيرات</h4>
+          <p>خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز. تأشيراتك متاحة للتنزيل في كل الأحوال.</p>
+          ${journey.ticketBooking.inquiryId ? `<p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>${esc(journey.ticketBooking.inquiryId)}</bdi></p>` : (journey.ticketBooking.modes || [journey.ticketBooking.mode]).map((mode) => `<button type="button" class="secondary umrah-tickets-btn" data-ticket-mode="${esc(mode)}">طلب حجز تذاكر ${mode === "SEA" ? "البحر" : "الطيران"} من الوكالة</button>`).join("")}
+        </div>` : ""}
+
       ${detailsHtml ? `<details class="journey-details"><summary>تفاصيل كل المراحل</summary>${detailsHtml}</details>` : ""}
     </section>`;
 }

@@ -33,7 +33,7 @@ import {
   ShoppingBag,
   PlaneTakeoff,
   FilePlus2,
-  Receipt,
+  Receipt, ReceiptText, Coins,
   Wallet,
   Landmark,
   BadgePercent,
@@ -43,6 +43,7 @@ import {
   Ship,
   Building2,
   Truck,
+  MessageCircle,
 } from "lucide-react";
 import { API_URL } from "@/lib/api-url";
 import { TestDataNotice } from "@/components/layout/test-data-notice";
@@ -53,6 +54,9 @@ export type AdminUser = {
   fullName: string;
   email?: string | null;
   role: "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE" | "ACCOUNTANT" | "CONTENT_MANAGER";
+  // An employee given the independent financial authorization also has the
+  // accountant's pages (the API decides the same way: requireRole).
+  financeAccess?: boolean;
 };
 
 type Role = AdminUser["role"];
@@ -72,14 +76,22 @@ const toolItem = (key: string, icon: NavItem["icon"]): NavItem => {
 export const navigationGroups: readonly { id: string; label: string; items: readonly NavItem[] }[] = [
   { id: "daily", label: "العمل اليومي", items: [
     { href: "/admin", label: "مركز العمليات", icon: Gauge },
+    { href: "/admin/manager", label: "نظرة المدير", icon: BarChart3, roles: MANAGERS },
     // Same roles as the backend Egypt endpoints (EGYPT_WORK in contact-requests.routes.js).
     { href: "/admin/egypt", label: "الموافقة الأمنية لمصر", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/flight-sources", label: "مصادر الطيران", icon: Plane, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    // Same roles that may read the ferry desk; the API limits changes to managers and the ferry department.
+    { href: "/admin/ferries", label: "العبّارات", icon: Ship, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     // ACCOUNTANT reads requests (GET /contact-requests) for the payment
     // context, read-only; the other roles work them.
     { href: "/admin/umrah", label: "طلبات العمرة", icon: Moon, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     // The per-case workspace, for the roles that actually work cases.
     { href: "/admin/cases", label: "مساحة عمل الحالات", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/workboard", label: "متابعة الطلبات", icon: Gauge, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
+    { href: "/admin/support", label: "محادثات العملاء", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
     { href: "/admin/notifications", label: "الإشعارات", icon: Bell },
+    // «نسيم» WhatsApp assistant; same roles as /api/whatsapp-bot/admin (costs, margins and the simulator are managers only).
+    { href: "/admin/whatsapp", label: "واتساب — نسيم", icon: MessageCircle, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/assignments", label: "الإسناد", icon: UserRoundCog, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE"] },
     { href: "/admin/documents", label: "المستندات", icon: FileCheck2, roles: ["SUPER_ADMIN", "ADMIN", "EMPLOYEE", "ACCOUNTANT"] },
   ] },
@@ -90,7 +102,14 @@ export const navigationGroups: readonly { id: string; label: string; items: read
     toolItem("new-order", FilePlus2),
   ] },
   { id: "finance", label: "المال والتقارير", items: [
+    { href: "/admin/finance-center", label: "مركز الإدارة المالية", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/oversight", label: "الرقابة والتخطيط", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/ledger", label: "الدفتر المالي", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/treasury", label: "البنوك وشجرة الحسابات", icon: Landmark, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/accounts", label: "الأستاذ العام والرواتب", icon: Wallet, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     { href: "/admin/payment-review", label: "مراجعة الدفعات", icon: CreditCard, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/invoices", label: "الفواتير والتسويات", icon: ReceiptText, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
+    { href: "/admin/service-prices", label: "أسعار الخدمات والصرف", icon: Coins, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
     toolItem("payments", Receipt),
     toolItem("payment-accounts", Wallet),
     { href: "/admin/reports", label: "التقارير", icon: BarChart3, roles: ["SUPER_ADMIN", "ADMIN", "ACCOUNTANT"] },
@@ -168,6 +187,7 @@ export function AdminShell({ children, title, description }: { children: React.R
   const [open, setOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [unreadCount, setUnreadCount] = React.useState(0);
+  const [menuSearch, setMenuSearch] = React.useState("");
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>({ daily: true, finance: true });
 
   React.useEffect(() => {
@@ -211,7 +231,7 @@ export function AdminShell({ children, title, description }: { children: React.R
 
   const visibleGroups = navigationGroups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !item.roles || !user || item.roles.includes(user.role)),
+    items: group.items.filter((item) => !item.roles || !user || item.roles.includes(user.role) || (user.role === "EMPLOYEE" && user.financeAccess && item.href !== "/admin/accounts" && item.href !== "/admin/finance-center" && item.href !== "/admin/oversight" && item.roles.includes("ACCOUNTANT"))),
   })).filter((group) => group.items.length > 0);
 
   // The most specific matching item is the active one (/admin/umrah/groups
@@ -225,12 +245,22 @@ export function AdminShell({ children, title, description }: { children: React.R
   const activeItem = activeGroup?.items.find((item) => isActive(item.href));
 
   function navigationContent(onNavigate?: () => void) {
-    return visibleGroups.map((group) => {
+    const normalize = (value: string) => value.trim().replace(/[أإآ]/g, "ا").replace(/[ً-ْـ]/g, "");
+    const term = normalize(menuSearch);
+    const groups = visibleGroups.map(group => ({
+      ...group, items: group.items.filter(item => normalize(group.label + " " + item.label).includes(term)),
+    })).filter(group => group.items.length);
+    return <>
+      <input type="search" aria-label="بحث في أقسام الإدارة" placeholder="ابحث عن قسم أو أداة" value={menuSearch}
+        onChange={e => setMenuSearch(e.target.value)}
+        className="my-2 h-11 w-full rounded-xl border border-[var(--nh-sidebar-line)] bg-[var(--nh-sidebar-hover)] px-3 text-sm text-[var(--nh-sidebar-ink)] placeholder:text-[var(--nh-sidebar-ink-muted)]" />
+      {!groups.length && <p role="status" className="p-3 text-sm text-[var(--nh-sidebar-ink)]">لا يوجد قسم بهذا الاسم</p>}
+      {groups.map((group) => {
       const hasActiveItem = group.items.some((item) => isActive(item.href));
-      const expanded = expandedGroups[group.id] || hasActiveItem;
+      const expanded = Boolean(term) || expandedGroups[group.id] || hasActiveItem;
       return (
         <div key={group.id} className="border-b border-[var(--nh-sidebar-line)] py-2 last:border-0">
-          <button type="button" className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11.5px] font-bold text-[var(--nh-sidebar-ink-muted)] transition hover:text-[var(--nh-sidebar-ink)]" aria-expanded={expanded} onClick={() => setExpandedGroups((current) => ({ ...current, [group.id]: !expanded }))}>
+          <button type="button" className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11.5px] font-bold text-[var(--nh-sidebar-ink-muted)] transition hover:text-[var(--nh-sidebar-ink)]" disabled={Boolean(term)} aria-expanded={expanded} onClick={() => setExpandedGroups((current) => ({ ...current, [group.id]: !expanded }))}>
             {group.label}<ChevronDown className={`size-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} />
           </button>
           {expanded ? <div className="space-y-0.5 pt-1">{group.items.map((item) => {
@@ -240,7 +270,7 @@ export function AdminShell({ children, title, description }: { children: React.R
               <Link
                 key={item.href}
                 href={item.href}
-                onClick={onNavigate}
+                onClick={() => { setMenuSearch(""); onNavigate?.(); }}
                 aria-current={active ? "page" : undefined}
                 className={`relative flex h-10 items-center gap-3 rounded-[10px] px-3 text-[13.5px] font-semibold transition ${active ? "bg-[var(--nh-sidebar-active)] text-[var(--nh-sidebar-ink)] before:absolute before:inset-y-2.5 before:-start-3 before:w-[3px] before:rounded-e-full before:bg-[var(--nh-gold-500)]" : "text-[var(--nh-sidebar-ink-muted)] hover:bg-[var(--nh-sidebar-hover)] hover:text-[var(--nh-sidebar-ink)]"}`}
               >
@@ -251,13 +281,13 @@ export function AdminShell({ children, title, description }: { children: React.R
           })}</div> : null}
         </div>
       );
-    });
+    })}</>;
   }
 
   const brand = (
     <Link href="/admin" className="block rounded-lg px-2 pb-4 pt-1">
       {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, fixed size */}
-      <img src="/brand/admin-logo-on-navy.png" alt="نسائم الحرمين للسفر والسياحة" width={216} height={79} className="h-auto w-[216px] max-w-full" />
+      <img src="/brand/logo.png" alt="نسائم الحرمين للسفر والسياحة" width={1200} height={439} className="h-auto w-[216px] max-w-full rounded-xl bg-white p-2" />
       <span className="mt-2 block text-[11.5px] font-bold text-[var(--nh-gold-300)]">مركز التحكم</span>
     </Link>
   );
@@ -297,7 +327,7 @@ export function AdminShell({ children, title, description }: { children: React.R
               </button>
               <Link href="/admin" className="flex shrink-0 items-center gap-2 lg:hidden" aria-label="نسائم الحرمين — مركز التحكم">
                 {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset, fixed size */}
-                <img src="/brand/admin-emblem.png" alt="" width={36} height={33} className="h-8 w-auto" />
+                <img src="/brand/emblem.png" alt="" width={35} height={32} className="h-8 w-auto" />
               </Link>
               <nav aria-label="المسار" className="hidden min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground sm:flex">
                 <span className="shrink-0">مركز التحكم</span>
@@ -355,4 +385,3 @@ export function AdminShell({ children, title, description }: { children: React.R
 }
 
 export function roleLabel(role: AdminUser["role"]) { return roleLabels[role]; }
-

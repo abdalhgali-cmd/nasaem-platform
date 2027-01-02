@@ -1,14 +1,17 @@
 import { esc, skeletonGrid, skeletonList, errorState, emptyState } from "../ui.js";
-import { startingPrice, priceText, sdgText, durationOf, shortDescription, serviceDirectoryItems, groupServiceDirectory, hubVisaTypes, VISAS_HUB_ITEM } from "../service-view.js";
+import { startingPrice, priceText, sdgText, durationOf, shortDescription, serviceDirectoryItems, groupServiceDirectory, hubVisaTypes, travelPackageItems, VISAS_HUB_ITEM, PACKAGES_HUB_ITEM } from "../service-view.js";
 import { stagger } from "../motion.js";
 import { icon, iconForService } from "../icons.js";
 import { loadCatalog, cachedCatalog } from "../catalog.js";
 import { isUmrahPackage } from "../umrah-view.js";
 import { isEgyptClearanceItem } from "../egypt-view.js";
-import { go } from "../router.js";
+import { back, go } from "../router.js";
+import { startRequest } from "./service-info.js";
+import { renderApplicationForm } from "./application-form.js";
 import { renderIntakeScreen } from "./intake.js";
 
 export const VISAS_HUB_CODE = VISAS_HUB_ITEM.id;
+export const PACKAGES_HUB_CODE = PACKAGES_HUB_ITEM.id;
 
 function findItemById(catalog, id) {
   return catalog.services.find((s) => s.id === id) || catalog.visaTypes.find((v) => v.id === id);
@@ -24,6 +27,10 @@ export async function openServiceById(id, catalogHint) {
     go("visasHub", {}, { title: "التأشيرات", tab: "home" });
     return;
   }
+  if (id === PACKAGES_HUB_CODE) {
+    go("packagesHub", {}, { title: "باقات السفر", tab: "home" });
+    return;
+  }
   let catalog = catalogHint;
   let item = catalog && findItemById(catalog, id);
   if (!item) {
@@ -34,14 +41,10 @@ export async function openServiceById(id, catalogHint) {
   openServiceItem(item);
 }
 
-// Opening a service shows its details first (price, duration, what is
-// needed, steps) with a fixed "start the request" button; the request form
-// itself is the dedicated screen resolveServiceScreen() picks. Umrah and the
-// Egypt approval skip the details page: their own screen already shows each
-// option's fixed price and what it includes, so it would only add a tap.
-// `extra` (e.g. { packageId }) preselects an option there.
-// An Umrah package found in any list opens the same chooser, with that
-// package selected, so it is never booked outside its fixed price.
+// Opening a service shows first what it is: the outcome, what is needed, the
+// fees, how long and how it is delivered. `extra` (e.g. { packageId }) opens
+// the chooser with that option selected. An Umrah package found in any list
+// opens the same chooser, so it is never booked outside its fixed price.
 const isUmrahEntry = (item) => ["SVC-UMRAH", "VISA-UMRAH"].includes(String(item?.code || "").toUpperCase()) || String(item?.category || "").toLowerCase() === "umrah";
 
 function umrahService() {
@@ -51,20 +54,24 @@ function umrahService() {
 }
 
 export function openServiceItem(item, extra = {}) {
+  // Already decided (a package, an entry method) or an unfinished request:
+  // straight to its form. Everything else opens on what it is and needs.
+  const decided = Boolean(extra.resume || extra.packageId || extra.variantCode);
   if (isUmrahPackage(item)) {
     // The Umrah screen resolves the Umrah service itself when it is not cached.
-    go("umrah", { item: umrahService(), packageId: item.id, ...extra }, { title: "العمرة", tab: "services" });
+    go("umrah", { item: umrahService(), packageId: item.id, ...extra }, { title: "طلب العمرة", tab: "home" });
     return;
   }
-  if (isUmrahEntry(item)) {
-    go("umrah", { item, ...extra }, { title: "العمرة", tab: "services" });
+  if (isUmrahEntry(item) && decided) {
+    go("umrah", { item, ...extra }, { title: "طلب العمرة", tab: "home" });
     return;
   }
-  if (isEgyptClearanceItem(item)) {
-    go("egyptClearance", { item, ...extra }, { title: "الموافقة الأمنية لمصر", tab: "services" });
+  if (isEgyptClearanceItem(item) && decided) {
+    go("egyptClearance", { item, ...extra }, { title: "الموافقة الأمنية لمصر", tab: "home" });
     return;
   }
-  go("serviceInfo", { item }, { title: item.name, tab: "services" });
+  if (extra.resume) { startRequest(item); return; }
+  go("serviceInfo", { item }, { title: item.name, tab: "home" });
 }
 
 export async function renderServicesScreen({ bodyEl }) {
@@ -107,7 +114,7 @@ function serviceRow(item) {
         <span class="svc-head"><strong>${esc(item.name)}</strong>${item.country ? `<small>${esc(item.country)}</small>` : ""}</span>
         ${description ? `<span class="svc-desc">${esc(description)}</span>` : ""}
         <span class="svc-meta">
-          ${price ? `<span class="chip chip-price">من <bdi>${esc(priceText(price))}</bdi>${sdgText(price) ? ` <i><bdi>${esc(sdgText(price))}</bdi></i>` : ""}</span>` : ""}
+          ${price ? `<span class="chip chip-price">${item.pricingMode === "FIXED" ? "" : "من "}<bdi>${esc(priceText(price))}</bdi>${sdgText(price) ? ` <i><bdi>${esc(sdgText(price))}</bdi></i>` : ""}</span>` : `<span class="chip">${item.pricingMode === "FIXED" ? "السعر غير متاح حالياً" : "السعر بعد مراجعة الطلب"}</span>`}
           ${duration ? `<span class="chip">${icon("clock", { size: 13 })} ${esc(duration)}</span>` : ""}
         </span>
         <span class="svc-cta">عرض التفاصيل ${icon("chevron-start", { size: 15 })}</span>
@@ -148,20 +155,36 @@ export async function renderVisasHubScreen({ bodyEl }) {
   }
 }
 
-// Generic dedicated-service screen: a short hero + what's included + the
-// real requirement-driven intake form. Used for every service/visa type
+export async function renderPackagesHubScreen({ bodyEl }) {
+  bodyEl.innerHTML = `<div class="svc-flow">${skeletonList(3)}</div>`;
+  try {
+    const catalog = await loadCatalog({ fresh: true });
+    if (!bodyEl.isConnected) return;
+    const packages = travelPackageItems(catalog);
+    if (!packages.length) {
+      bodyEl.innerHTML = emptyState({ icon: "package", title: "لا توجد باقات سفر منشورة حالياً" });
+      return;
+    }
+    bodyEl.innerHTML = `
+      <p class="field-hint section-intro">اختر باقة السفر، ثم حدد الوجهة والتواريخ والمسافرين ليتابع فريق الوكالة طلبك.</p>
+      <ul class="svc-flow" id="travelPackagesList">${packages.map(serviceRow).join("")}</ul>`;
+    bodyEl.querySelectorAll("[data-id]").forEach((card) => {
+      card.addEventListener("click", () => openServiceById(card.dataset.id, catalog));
+    });
+    stagger(bodyEl.querySelector("#travelPackagesList"));
+  } catch (error) {
+    if (bodyEl.isConnected) bodyEl.innerHTML = errorState(error.message, { onRetry: () => renderPackagesHubScreen({ bodyEl }) });
+  }
+}
+
+// The request form of every service without a screen of its own: the
+// server-described steps, or the requirement-driven form. Used for every service/visa type
 // that doesn't have a hand-built experience of its own (International
 // Visa, Work Visa, Tasheel, a future catalog addition, ...).
 export async function renderServiceDetailScreen({ bodyEl, setTitle, params }) {
   const { item } = params;
   setTitle(item.name);
-  bodyEl.innerHTML = `
-    <div class="service-hero">
-      <div class="service-hero-icon">${icon(iconForService(item), { size: 36 })}</div>
-      <h2>${esc(item.name)}</h2>
-      <p>${esc(item.description || "خدمة متاحة عبر نسائم الحرمين، يتابعها فريقنا من الطلب حتى التسليم.")}</p>
-    </div>
-    <div id="intakeMount"></div>
-  `;
+  if (item.applicationForm) { await renderApplicationForm({ bodyEl, item, onExit: () => back() }); return; }
+  bodyEl.innerHTML = '<div id="intakeMount"></div>';
   await renderIntakeScreen({ bodyEl: bodyEl.querySelector("#intakeMount"), setTitle: () => {}, item });
 }

@@ -1,6 +1,6 @@
 import "./env.js";
 import "./helpers/journeyLimits.js";
-import { before, describe, test } from "node:test";
+import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { normalizePhone } from "../src/utils/phone.js";
@@ -21,6 +21,7 @@ let admin;
 let employee;
 let accountant;
 const variants = {};
+const seeded = [];
 
 before(async () => {
   admin = staffClient(await createStaffUser({ role: "ADMIN" }));
@@ -33,6 +34,7 @@ before(async () => {
   for (const [code, data] of Object.entries(config)) {
     const visaType = await prisma.visaType.findUnique({ where: { code } });
     assert.ok(visaType, `${code} must be created by the seed`);
+    seeded.push({ id: visaType.id, pricingMode: visaType.pricingMode, basePrice: visaType.basePrice, currency: visaType.currency, priceUnit: visaType.priceUnit, active: visaType.active });
     assert.equal(visaType.active, false, "created inactive");
     assert.equal(visaType.pricingMode, "QUOTE", "created without a price");
     const res = await admin.patch(`/api/visa-types/${visaType.id}`).send(data);
@@ -40,6 +42,12 @@ before(async () => {
     const requirements = await request(app).get(`/api/visa-types/${visaType.id}/requirements/public`);
     variants[code] = { visaType: res.body.data, requirements: requirements.body.data };
   }
+});
+
+// Put the seeded variants back as the seed left them, so a second run on the
+// same database (or a later file) starts from the same state.
+after(async () => {
+  for (const { id, ...data } of seeded) await prisma.visaType.update({ where: { id }, data });
 });
 
 function submit(variant, { phone, acceptedTotal, acceptedCurrency, answers, route }) {

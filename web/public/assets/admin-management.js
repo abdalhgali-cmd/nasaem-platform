@@ -1496,12 +1496,19 @@ function openVisaRequirements(visaTypeId, visaName) {
   el("visa-requirements-title").textContent = visaName || "";
   el("visa-requirements-card").classList.remove("hidden");
   const canWrite = mgmtCanWrite("visas");
-  ["vt-edit-pricingMode", "vt-edit-priceUnit", "vt-edit-paymentAfterDocumentReview", "visa-pricing-save-btn"].forEach((id) => {
-    el(id).disabled = !canWrite;
+  // Locked until this visa's stored pricing is in: an answer arriving late must
+  // never replace what the employee just chose, nor save another visa's values.
+  const lockPricing = (locked) => ["vt-edit-pricingMode", "vt-edit-priceUnit", "vt-edit-paymentAfterDocumentReview", "visa-pricing-save-btn"].forEach((id) => {
+    el(id).disabled = locked;
   });
+  lockPricing(true);
   api
     .get(`/visa-types/${visaTypeId}`)
-    .then(({ data }) => fillPricingFields("vt-edit", data))
+    .then(({ data }) => {
+      if (currentVisaRequirementsTypeId !== visaTypeId) return;
+      fillPricingFields("vt-edit", data);
+      lockPricing(!canWrite);
+    })
     .catch((error) => showAlert(mgmtAlert(), error.message));
   el("visa-requirement-create-card").classList.toggle("hidden", !canWrite);
   el("visa-requirement-create-btn").classList.toggle("hidden", !canWrite);

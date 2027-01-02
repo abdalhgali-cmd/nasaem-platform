@@ -1,4 +1,5 @@
 import "./env.js";
+import { createStaffUser, staffClient } from "./helpers/staff.js";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
@@ -37,7 +38,8 @@ describe("dashboard summary and operations", () => {
     assert.equal(withPending, before, "a pending-review payment must not count as paid yet");
 
     const paymentsRes = await agent.get(`/api/payments?orderId=${orderRes.body.data.id}`);
-    await agent.post(`/api/payments/${paymentsRes.body.data[0].id}/confirm`);
+    const reviewer = staffClient(await createStaffUser({ role:"ACCOUNTANT" }));
+    await reviewer.post(`/api/payments/${paymentsRes.body.data[0].id}/confirm`);
     const afterConfirm = paidSar(await getDashboardSummary());
     assert.equal(afterConfirm, before + 100 * 100, "a confirmed payment must count as paid");
   });

@@ -41,7 +41,7 @@ export async function renderNotificationsScreen({ bodyEl }) {
               .catch(() => { /* unread state resyncs on next visit */ });
           }
           if (target) {
-            go(target.screen, target.params, { title: "تفاصيل الطلب", tab: "requests" });
+            go(target.screen, target.params, target.screen === "support" ? { title: "المحادثة", tab: "account" } : { title: "تفاصيل الطلب", tab: "requests" });
           } else {
             load();
           }

@@ -19,7 +19,7 @@ function UmrahBookingContent() {
 
 export function UmrahBookingSection() {
   return (
-    <Suspense fallback={<WizardSkeleton />}>
+    <Suspense fallback={<WizardSkeleton photo="step-umrah" />}>
       <UmrahBookingContent />
     </Suspense>
   );

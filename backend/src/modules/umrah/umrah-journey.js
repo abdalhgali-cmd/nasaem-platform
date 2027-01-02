@@ -1,7 +1,10 @@
 import { evaluateReadiness } from "../contact-request-workflow/workflow-policy.js";
+import { refundState, umrahLifecycleStage } from "./umrah-lifecycle.js";
 import { evaluateUmrahDelivery, isUmrahRequest, umrahTicketBooking } from "./umrah-delivery.js";
 import { umrahObligations } from "./umrah-packages.js";
+import { customerGroupView } from "../umrah-groups/umrah-group-schedule.js";
 import { visaCountText } from "./umrah-visa-count.js";
+import { travelPlanApplies, travelPlanView } from "./umrah-travel-plan.js";
 
 // «رحلتي إلى الحرمين»: everything the customer's Umrah screen shows, derived
 // on the server from the same facts as the progress steps (request-progress.js),
@@ -56,6 +59,11 @@ function journeyStages(steps) {
   });
 }
 
+// The two staff-side states read as "in progress" for the customer: with the
+// external authority (said in words) and the agency's own second look.
+const STAFF_ONLY_STATES = new Set(["EXTERNAL_AUTHORITY", "NEEDS_REVIEW"]);
+const customerVisaState = (traveler) => (!traveler.visaState || traveler.visaState === "PENDING" ? null : STAFF_ONLY_STATES.has(traveler.visaState) ? "IN_PROGRESS" : traveler.visaState);
+
 export function umrahJourney(request, progress) {
   if (!isUmrahRequest(request) || !progress) return null;
   const delivery = evaluateUmrahDelivery(request);
@@ -72,11 +80,14 @@ export function umrahJourney(request, progress) {
     name: traveler.fullName || `المعتمر ${index + 1}`,
     // ISSUED only from a published file covering this pilgrim; otherwise the
     // staff-set state (rejected / delayed carry a reason and follow-up date).
-    visa: visaCovered.has(traveler.id) ? "ISSUED" : traveler.visaState && traveler.visaState !== "PENDING" ? traveler.visaState : started ? "IN_PROGRESS" : "PENDING",
+    visa: visaCovered.has(traveler.id) ? "ISSUED" : customerVisaState(traveler) ? customerVisaState(traveler) : started ? "IN_PROGRESS" : "PENDING",
     ...(!visaCovered.has(traveler.id) && (traveler.visaState === "REJECTED" || traveler.visaState === "DELAYED")
       ? { visaReason: traveler.visaStateReason || null, visaFollowUpAt: traveler.visaFollowUpAt || null }
       : {}),
+    ...(!visaCovered.has(traveler.id) && traveler.visaState === "EXTERNAL_AUTHORITY" ? { visaNote: "التأشيرة لدى الجهة المختصة" } : {}),
     visaFiles: filesFor(delivery.visas.files, traveler.id),
+    // The visa number and date staff recorded, shown once the visa is issued.
+    ...(visaCovered.has(traveler.id) && traveler.visaNumber ? { visaNumber: traveler.visaNumber, visaIssuedAt: traveler.visaIssuedAt || null } : {}),
     ...(delivery.services
       ? { services: servicesCovered.has(traveler.id) ? "DELIVERED" : started ? "PREPARING" : "PENDING", serviceFiles: filesFor(delivery.services.files, traveler.id) }
       : {}),
@@ -121,5 +132,12 @@ export function umrahJourney(request, progress) {
         },
     primaryAction,
     ticketBooking: umrahTicketBooking(request),
+    // The 13-stage lifecycle (umrah-lifecycle.js), derived from the same facts.
+    lifecycle: umrahLifecycleStage(request),
+    ...(request.refunds?.length ? { refund: refundState(request) } : {}),
+    // Flight/sea only: the trip the agency arranged (null until staff add it).
+    // The published program of the group this package travels with.
+    ...(customerGroupView(request.umrahGroup) ? { group: customerGroupView(request.umrahGroup) } : {}),
+    ...(travelPlanApplies(request) ? { travelPlan: travelPlanView(request.umrahTravelPlan) } : {}),
   };
 }

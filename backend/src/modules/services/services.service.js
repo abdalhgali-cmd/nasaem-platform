@@ -1,3 +1,4 @@
+import { applicationForm } from "../application-forms/application-forms.js";
 import prisma from "../../config/database.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { pricingConfigError } from "../contact-request-pricing/fixed-price.js";
@@ -65,6 +66,13 @@ const PUBLIC_SERVICE_SELECT = {
   pricingMode: true,
   priceUnit: true,
   paymentAfterDocumentReview: true,
+  // Umrah package details (dates, duration, terms). No seat counter: the
+  // owner decided (2026-12-14) that requests are never held or refused on an
+  // unapproved seat count; the Service seats columns are left unused.
+  durationDays: true,
+  departureDate: true,
+  returnDate: true,
+  terms: true,
 };
 
 const PUBLIC_VISA_TYPE_SELECT = {
@@ -124,7 +132,8 @@ export async function listPublicCatalog({ visaCategory } = {}) {
     withSdgEquivalent(services),
     withSdgEquivalent(visaTypes),
   ]);
-  return { services: pricedServices, visaTypes: pricedVisaTypes };
+  // applicationForm: applied for through its own server-described form.
+  return { services: pricedServices, visaTypes: pricedVisaTypes.map((visa) => ({ ...visa, applicationForm: Boolean(applicationForm(visa.code)) })) };
 }
 
 export async function createService(data) {
@@ -157,7 +166,24 @@ function serviceCreateData(data) {
     pricingMode: data.pricingMode || "QUOTE",
     priceUnit: data.priceUnit || "PER_REQUEST",
     paymentAfterDocumentReview: Boolean(data.paymentAfterDocumentReview),
+    ...packageDetails(data),
   };
+}
+
+// Package details as stored: days → dates, "" → null; only fields sent.
+function packageDetails(data) {
+  const day = (value) => (value === undefined ? undefined : value ? new Date(`${value}T00:00:00.000Z`) : null);
+  const out = {};
+  if (data.durationDays !== undefined) out.durationDays = data.durationDays ?? null;
+  if (data.departureDate !== undefined) out.departureDate = day(data.departureDate);
+  if (data.returnDate !== undefined) out.returnDate = day(data.returnDate);
+  if (data.terms !== undefined) out.terms = data.terms || null;
+  return out;
+}
+
+function packageDetailsError(merged) {
+  if (merged.departureDate && merged.returnDate && new Date(merged.returnDate) < new Date(merged.departureDate)) return "تاريخ العودة قبل تاريخ المغادرة.";
+  return null;
 }
 
 // A service is "in use" once a customer request or an order references it
@@ -190,7 +216,11 @@ export async function updateService(id, data) {
     // edits (one to FIXED, one to price 0) cannot together leave FIXED at 0.
     const pricingError = pricingConfigError({ ...existing, ...data });
     if (pricingError) return { error: "INVALID_PRICING", message: pricingError };
-    const updated = await tx.service.update({ where: { id }, data });
+    const { durationDays, departureDate, returnDate, terms, ...rest } = data;
+    const details = packageDetails({ durationDays, departureDate, returnDate, terms });
+    const detailsError = packageDetailsError({ ...existing, ...details });
+    if (detailsError) return { error: "INVALID_PACKAGE_DETAILS", message: detailsError };
+    const updated = await tx.service.update({ where: { id }, data: { ...rest, ...details } });
     // Moved into an Umrah category: inherit the guarantor residence too.
     if (isUmrahServiceCategory(updated.category) && !isUmrahServiceCategory(existing.category)) {
       await ensureUmrahGuarantorRequirement(tx, id);

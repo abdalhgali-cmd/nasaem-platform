@@ -35,7 +35,7 @@ export function VisaServices() {
 
   React.useEffect(() => { void load(); }, []);
 
-  return <section className="py-24"><Container>
+  return <section className="py-12"><Container>
     <SectionHeading eyebrow="خدمات التأشيرات" title="نُجهّز أوراقك، وأنت تجهّز حقيبتك" description="فريق متخصص يتابع طلبك خطوة بخطوة حتى استلام التأشيرة." />
     {loading ? <div className="mt-14 flex min-h-32 items-center justify-center rounded-3xl border border-border bg-card p-6 text-muted-foreground"><Loader2 className="me-2 size-5 animate-spin" />جاري تحميل الخدمات...</div> : null}
     {error ? <div className="mt-14 rounded-3xl border border-destructive/20 bg-destructive/5 p-6 text-center"><p className="font-bold text-destructive">{error}</p><Button type="button" variant="outline" className="mt-3" onClick={() => void load()}><RefreshCw className="size-4" />إعادة المحاولة</Button></div> : null}

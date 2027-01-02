@@ -1,6 +1,7 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import { fillApplication, type StepFile } from "./app-steps";
 
 const BACKEND_URL = process.env.E2E_BACKEND_URL || "http://localhost:5000";
 const BACKEND_DIR = path.resolve(__dirname, "../../backend");
@@ -15,10 +16,15 @@ const BACKEND_DIR = path.resolve(__dirname, "../../backend");
 export function readTrackingLoginCode(phoneNormalized: string): string {
   const script = `
     import("./src/config/database.js").then(async ({ default: prisma }) => {
-      const row = await prisma.contactRequestLoginCode.findFirst({
-        where: { phone: ${JSON.stringify(phoneNormalized)}, consumedAt: null },
-        orderBy: { createdAt: "desc" },
-      });
+      // The page may still be sending the request that creates the code.
+      let row = null;
+      for (let i = 0; !row && i < 40; i += 1) {
+        if (i) await new Promise((done) => setTimeout(done, 250));
+        row = await prisma.contactRequestLoginCode.findFirst({
+          where: { phone: ${JSON.stringify(phoneNormalized)}, consumedAt: null },
+          orderBy: { createdAt: "desc" },
+        });
+      }
       if (!row) { console.error("no unconsumed login code found"); process.exit(1); }
       process.stdout.write(row.code);
       await prisma.$disconnect();
@@ -99,18 +105,16 @@ export async function loginAsSeededAdmin(page: Page) {
 // Fails a mobile-viewport test the moment the page has to be scrolled
 // sideways to see content — the single most common mobile regression
 // (a wide table or fixed-width element breaking out of the viewport).
+// A phone zooms out to fit content that is too wide, so its innerWidth grows
+// with the overflow; compare with the screen as well.
 export async function assertNoHorizontalOverflow(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  return overflow;
+  const { scroll, inner } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+  return Math.max(scroll - inner, inner - (page.viewportSize()?.width ?? inner));
 }
 
-// Approved product scope (owner decision, PR #151): the customer app offers
-// only Umrah and Egypt security approval, so other services (flights,
-// ferries, family visit, generic visas) have no home tile or catalog entry.
-// Their screens, intake and backend are kept, not deleted. Tests of those
-// kept flows open the service through the app's own dispatcher
+// Some journey tests open a published service through the app's dispatcher
 // (mobile/www/js/screens/services.js openServiceItem — what a service card
-// calls), so the flow stays covered and a genuine regression still fails.
+// calls). Navigation from the home tiles and directory is covered separately.
 // `match` is a service/visa code or its exact name; the catalog is read fresh.
 export async function openKeptAppService(app: Page, match: { code?: string; name?: string }) {
   // Module URLs of the app itself (same URLs app.js imports, so the same
@@ -125,4 +129,29 @@ export async function openKeptAppService(app: Page, match: { code?: string; name
     if (!item) throw new Error(`service not in the published catalog: ${code || name}`);
     openServiceItem(item);
   }, { ...match, modules });
+}
+
+/** Walks the app's family-visit application (served by the backend). Without a file it stops at the documents. */
+export async function fillFamilyVisit(app: Page, { name, phone, travelers, file }: { name: string; phone: string; travelers: string[]; file?: StepFile }) {
+  return fillApplication(app, {
+    name, phone, travelers, file, until: file ? "review" : "documents",
+    choice: async () => {
+      await app.fill('[name="c.inviterName"]', "TEST صاحب الدعوة");
+      // Up to four centers are radios, more become a list.
+      const centers = app.locator('[name="c.center"]');
+      if ((await centers.first().getAttribute("type")) === "radio") await centers.first().check();
+      else await centers.selectOption({ index: 1 });
+    },
+    traveler: async (index) => {
+      await app.locator(`[name="t${index}.v.relation"]`).selectOption("WIFE");
+      await app.locator(`[data-traveler="${index}"]`).getByRole("radio", { name: "لا" }).check();
+    },
+  });
+}
+
+/** Walks a ticket application (flight) after the trip was chosen in the search, up to the review. */
+export async function fillPassengers(app: Page, options: { name: string; phone: string; travelers: string[]; file?: StepFile }) {
+  const attached = await fillApplication(app, options);
+  await expect(app.locator("#applicationSummary")).toContainText("الرحلة", { timeout: 15_000 });
+  return attached;
 }

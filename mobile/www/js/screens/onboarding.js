@@ -48,12 +48,12 @@ function welcomeArt() {
     <div class="ob-art ob-art-welcome" aria-hidden="true">
       <svg class="ob-path" viewBox="0 0 320 220" fill="none">
         <path d="M14 178 C 90 60, 230 40, 306 120" stroke="rgba(214,170,75,.55)" stroke-width="2" stroke-dasharray="6 8" stroke-linecap="round" pathLength="600"/>
-        <circle cx="40" cy="40" r="2" fill="#d6aa4b"/><circle cx="282" cy="34" r="1.6" fill="#fff" opacity=".7"/>
-        <circle cx="262" cy="190" r="2.2" fill="#d6aa4b" opacity=".8"/><circle cx="70" cy="196" r="1.4" fill="#fff" opacity=".6"/>
+        <circle cx="40" cy="40" r="2" fill="#fab60d"/><circle cx="282" cy="34" r="1.6" fill="#fff" opacity=".7"/>
+        <circle cx="262" cy="190" r="2.2" fill="#fab60d" opacity=".8"/><circle cx="70" cy="196" r="1.4" fill="#fff" opacity=".6"/>
       </svg>
       <div class="ob-logo-wrap float-y">
         <div class="ob-orbit"><span class="orbit-plane">${icon("plane", { size: 22 })}</span></div>
-        <img src="assets/brand/logo-mark.png" alt="" width="112" height="112" class="ob-logo">
+        <img src="assets/brand/logo-mark.webp" alt="" width="112" height="112" class="ob-logo">
       </div>
     </div>`;
 }

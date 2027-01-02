@@ -8,7 +8,17 @@ const TTL_MS = 6 * 60 * 60 * 1000;
 type Stored = { key: string; fingerprint: string; at: number };
 
 export function submissionFingerprint(parts: Array<string | number | null | undefined>): string {
-  return parts.map((part) => String(part ?? "").trim().toLowerCase()).join("|");
+  const text = parts.map((part) => String(part ?? "").trim().toLowerCase()).join("|");
+  // Only its digest is stored: the parts name the travelers and their passports.
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    a = Math.imul(a ^ text.charCodeAt(i), 2654435761);
+    b = Math.imul(b ^ text.charCodeAt(i), 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return `${(b >>> 0).toString(36)}${(a >>> 0).toString(36)}-${text.length}`;
 }
 
 export function loadSubmissionKey(storageKey: string, fingerprint: string, make: () => string, inMemory = ""): string {

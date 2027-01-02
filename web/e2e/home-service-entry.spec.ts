@@ -1,20 +1,17 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Homepage — primary service entry", () => {
-  test("shows only the two first-release services and a direct tracking action", async ({ page }) => {
+  test("shows every published service category and a direct tracking action", async ({ page }) => {
     await page.goto("/");
 
     const entry = page.locator("#start-request");
     await expect(entry).toBeVisible();
 
-    for (const label of ["العمرة", "الموافقة الأمنية"]) {
+    for (const label of ["العمرة", "الموافقة الأمنية", "التأشيرات", "الطيران", "العبارات", "الفنادق", "باقات السفر", "تساهيل"]) {
       await expect(entry.getByRole("tab", { name: label })).toBeVisible();
     }
-    for (const label of ["التأشيرات", "الطيران", "البواخر", "الفنادق", "العروض"]) {
-      await expect(entry.getByRole("tab", { name: label })).toHaveCount(0);
-    }
 
-    await expect(page.getByRole("link", { name: "تتبع طلبك" }).first()).toHaveAttribute("href", "/track");
+    await expect(page.getByRole("link", { name: "تتبّع طلبك" }).first()).toHaveAttribute("href", "/track");
   });
 
   test("shows concise first-view trust signals without marketing claims", async ({ page }) => {
@@ -39,7 +36,35 @@ test.describe("Homepage — primary service entry", () => {
 
   test("keeps existing-request tracking prominent", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("link", { name: "تتبع طلبك" }).first()).toHaveAttribute("href", "/track");
+    await expect(page.getByRole("link", { name: "تتبّع طلبك" }).first()).toHaveAttribute("href", "/track");
+  });
+
+  test("hotel, travel package and Tasheel choices open their own request journeys", async ({ page }) => {
+    await page.goto("/");
+    const entry = page.locator("#start-request");
+    await entry.getByRole("tab", { name: "الفنادق", exact: true }).click();
+    await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/hotels");
+    await entry.getByRole("tab", { name: "باقات السفر", exact: true }).click();
+    await entry.getByRole("combobox", { name: "النوع", exact: true }).selectOption("SVC-PKG-HONEYMOON");
+    await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/packages?package=SVC-PKG-HONEYMOON#book");
+    await entry.getByRole("tab", { name: "تساهيل", exact: true }).click();
+    await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/services/tasheel");
+  });
+
+  test("the home entry does not offer an unpublished service after the catalog refresh", async ({ page }) => {
+    const base = { category: "hotel", name: "TEST فندق", basePrice: null, currency: null, pricingMode: "QUOTE", priceUnit: "PER_REQUEST" };
+    await page.route("**/api/services/public", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: { services: [
+      { ...base, id: "hidden-hotel", code: "SVC-HOTEL", active: false },
+      { ...base, id: "published-flight", code: "SVC-FLIGHT", category: "flight", name: "TEST الطيران", active: true },
+    ], visaTypes: [] } }) }));
+    await page.route("**/api/services/public/packages", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: [] }) }));
+    await page.route("**/api/services/published-flight/requirements/public", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: [] }) }));
+    await page.goto("/");
+    const entry = page.locator("#start-request");
+    await expect(entry.getByRole("tab")).toHaveCount(1);
+    await expect(entry.getByRole("tab", { name: "الطيران", exact: true })).toBeVisible();
+    await expect(entry.getByRole("tab", { name: "الفنادق", exact: true })).toHaveCount(0);
+    await expect(entry.getByRole("link", { name: /ابدأ الطلب/ })).toHaveAttribute("href", "/flights");
   });
 
   test("shows API prices and requirements, and never guesses a missing fixed price", async ({ page }) => {
@@ -80,27 +105,44 @@ test.describe("Homepage — primary service entry", () => {
     expect(overflow).toBeLessThanOrEqual(1);
   });
 
-  test("redesigned hero: the agency logo, a services shortcut, and only first-release service cards", async ({ page }) => {
+  test("the approved banner, four doors to the eight services, the others one press away, and no prices on the cards", async ({ page }) => {
     await page.goto("/");
-    const emblem = page.getByTestId("hero-emblem");
-    await expect(emblem.getByRole("img", { name: "نسائم الحرمين للسفر والسياحة" })).toBeVisible();
-    await expect(emblem.locator("img")).toHaveAttribute("src", /logo-dark\.png|site-assets\/logo-dark/);
+    const banner = page.getByTestId("home-banner");
+    await expect(banner.getByRole("heading", { level: 1 })).toContainText("رحلتك تبدأ هنا");
+    await expect(page.locator("header").getByRole("img", { name: "نسائم الحرمين للسفر والسياحة" }).first()).toBeVisible();
 
-    await page.getByRole("link", { name: "استعرض الخدمات" }).click();
-    await expect(page).toHaveURL(/#services$/);
+    // Every published service opens its existing customer journey.
     const cards = page.getByTestId("home-service-card");
     await expect(cards.first()).toBeVisible();
-
-    // Every published card goes to one of the two first-release services.
     const hrefs = await cards.evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute("data-service"), el.getAttribute("href")])));
-    for (const [key, href] of Object.entries({ umrah: "/umrah", egypt: "/visas/egypt-security-approval", visas: "/visas", flights: "/flights", ferries: "/ferries" })) {
-      if (hrefs[key] !== undefined) expect(hrefs[key]).toBe(href);
+    for (const [key, href] of Object.entries({ umrah: "/umrah", flight: "/flights", visas: "/visas", ferry: "/ferries", hotels: "/hotels", packages: "/packages", tasheel: "/services/tasheel" })) {
+      expect(hrefs[key], key).toBe(href);
     }
-    // Hotels are postponed: no homepage card.
-    expect(hrefs.hotels).toBeUndefined();
-    expect(hrefs.packages).toBeUndefined();
-    // No prices on the homepage cards (each page shows the agency's own).
+    // «التأشيرات» opens the five, each with its own page.
+    await page.locator('[data-service="visas"]').click();
+    const visas = page.getByTestId("visa-services").locator("[data-service]");
+    await expect(visas).toHaveCount(5);
+    expect(await visas.evaluateAll((els) => Object.fromEntries(els.map((el) => [el.getAttribute("data-service"), el.getAttribute("href")])))).toEqual({ egypt: "/visas/egypt-security-approval", ethiopia: "/services/ethiopia", uganda: "/services/uganda", "south-sudan": "/services/south-sudan", family: "/visas/saudi-family-visit" });
+    await page.goBack();
+    // No prices on the homepage tiles (each page shows the agency's own).
     await expect(page.getByTestId("home-services")).not.toContainText(/SAR|USD|SDG/);
+  });
+
+  test("search by everyday words and the short finder name the right service", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/", { waitUntil: "networkidle" });
+    const search = page.getByRole("searchbox", { name: "ابحث عن خدمة" });
+    for (const [word, href] of [["باخرة", "/ferries"], ["يوغندا", "/services/uganda"], ["تعميم", "/visas/egypt-security-approval"]]) {
+      await search.fill(word);
+      await expect(page.getByTestId("home-search-results").getByRole("link").first()).toHaveAttribute("href", href);
+    }
+    await search.fill("");
+    await page.getByRole("button", { name: "محتاج مساعدة في الاختيار؟" }).click();
+    const finder = page.getByTestId("home-finder");
+    await finder.getByRole("button", { name: "السعودية" }).click();
+    await finder.getByRole("button", { name: "زيارة قريب مقيم هناك" }).click();
+    await expect(finder.getByRole("status")).toContainText("لأن قريبًا مقيمًا في السعودية");
+    await expect(finder.getByRole("status").getByRole("link").first()).toHaveAttribute("href", "/visas/saudi-family-visit");
   });
 
   test("redesigned homepage fits an Android width and stops decorative motion for reduced motion", async ({ page }) => {
@@ -110,21 +152,20 @@ test.describe("Homepage — primary service entry", () => {
     await page.locator("#services").scrollIntoViewIfNeeded();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
-    const ringAnimation = await page.getByTestId("hero-emblem").locator("div").first().evaluate((el) => getComputedStyle(el).animationName);
-    expect(ringAnimation).toBe("none");
+    const animated = await page.locator("#main-content *:not(.animate-spin)").evaluateAll((els) => els.filter((el) => { const style = getComputedStyle(el); return style.animationName !== "none" && parseFloat(style.animationDuration) > 0 && style.animationIterationCount === "infinite"; }).length);
+    expect(animated).toBe(0);
   });
 
-  test("phone hero is short: no repeated logo, no «الإصدار الأول», the service entry starts within two screens", async ({ page }) => {
+  test("phone banner is short: no «الإصدار الأول», the service entry starts within two screens", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 780 });
     await page.goto("/");
-    await expect(page.getByTestId("hero-emblem")).toBeHidden();
     await expect(page.getByText("الإصدار الأول")).toHaveCount(0);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("العمرة");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("رحلتك تبدأ هنا");
     const top = await page.locator("#start-request").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
     expect(top).toBeLessThan(780 * 1.1);
-    // Larger screens keep the emblem.
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByTestId("hero-emblem")).toBeVisible();
+    // The first screen already shows the services and the way to an existing request.
+    await expect(page.getByRole("link", { name: "تتبّع طلبك" }).first()).toBeInViewport();
+    await expect(page.getByTestId("home-service-card").first()).toBeInViewport();
   });
 
   test("a failed requirements load is not shown as «no documents»", async ({ page }) => {

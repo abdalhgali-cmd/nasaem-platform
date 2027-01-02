@@ -34,12 +34,24 @@ export function travelerLabel(travelers, index) {
   return name ? `المسافر ${index + 1} (${name})` : `المسافر ${index + 1}`;
 }
 
-// One slot per (document requirement x traveler) for traveler-scoped ones.
-export function buildDocumentSlots(requirements = [], answers = {}, travelers = []) {
+// One slot per (document requirement x traveler) for traveler-scoped ones,
+// and — Umrah, given the number of guarantors — one per guarantor for a
+// guarantor-scoped one (the residence permit), keyed "<id>::g<index>".
+export function buildDocumentSlots(requirements = [], answers = {}, travelers = [], guarantorCount = 0) {
   const slots = [];
   for (const requirement of requirements) {
     if (requirement.type !== "DOCUMENT" || !requirementApplies(requirement, answers)) continue;
-    if (requirement.scope === "TRAVELER" && travelers.length > 0) {
+    if (requirement.scope === "GUARANTOR" && guarantorCount > 0) {
+      for (let index = 0; index < guarantorCount; index += 1) {
+        slots.push({
+          key: `${requirement.id}::g${index}`,
+          requirement,
+          travelerIndex: null,
+          guarantorIndex: index,
+          label: guarantorCount > 1 ? `${requirement.name} — الضامن ${index + 1}` : requirement.name,
+        });
+      }
+    } else if (requirement.scope === "TRAVELER" && travelers.length > 0) {
       travelers.forEach((_, index) => {
         slots.push({
           key: `${requirement.id}::${index}`,
@@ -129,7 +141,7 @@ export function validateSlots(slots, files) {
 
 // The three parallel arrays + the file list the backend expects, in one order.
 export function buildUploadParts(slots, files) {
-  const parts = { files: [], labels: [], travelerIndexes: [], requirementIds: [], keys: [] };
+  const parts = { files: [], labels: [], travelerIndexes: [], guarantorIndexes: [], requirementIds: [], keys: [] };
   for (const slot of slots) {
     const file = files.get(slot.key);
     if (!file) continue;
@@ -137,6 +149,7 @@ export function buildUploadParts(slots, files) {
     parts.keys.push(slot.key);
     parts.labels.push(slot.label.slice(0, 120));
     parts.travelerIndexes.push(slot.travelerIndex === null ? "" : String(slot.travelerIndex));
+    parts.guarantorIndexes.push(Number.isInteger(slot.guarantorIndex) ? String(slot.guarantorIndex) : "");
     parts.requirementIds.push(slot.requirement.id);
   }
   return parts;
@@ -164,8 +177,10 @@ export function missingAnswers(requirements, answers) {
 // ---- Draft: what is typed is kept on the device so a dropped connection or a
 // closed app does not lose it. Files are never stored. A request only counts as
 // sent once the server confirmed it (submission.js); the draft is removed then.
+// Identity numbers and birth dates: only the phone's protected storage keeps them.
+export const isSensitiveKey = (key) => /^(passportNo|birthDate|iqamaNumber|iqamaExpiry)$/.test(key);
 const DRAFT_PREFIX = "nasaem.intake.draft.v1:";
-const DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+export const DRAFT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function draftKey(item) {
   return `${DRAFT_PREFIX}${item?.isVisaType ? "v" : "s"}:${item?.id || item?.code || "x"}`;

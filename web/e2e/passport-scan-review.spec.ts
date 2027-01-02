@@ -72,6 +72,8 @@ test("passport scan fills the traveler, needs review, and flags duplicates and s
 
     // The same passport twice in one request blocks the step.
     await page.getByPlaceholder("اسم المسافر 2").fill("SARA MOHAMED");
+    // Not read: the optional fields stay folded until the customer opens them.
+    await page.getByText("بيانات أخرى من الجواز (اختياري)").nth(1).click();
     await page.getByPlaceholder("رقم الجواز (اختياري)").nth(1).fill("sd 1234567");
     await expect(page.getByTestId("passport-duplicate-1")).toBeVisible();
     await expect(next).toBeDisabled();

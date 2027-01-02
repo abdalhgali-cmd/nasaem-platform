@@ -17,7 +17,7 @@ import {
 } from "./customer-portal.service.js";
 import { parsePagination } from "../../utils/pagination.js";
 import { logActivity } from "../../utils/activityLog.js";
-import { newApplicationRefusal, SERVICE_NOT_OFFERED_MESSAGE } from "../service-scope/intake-scope.js";
+import { SERVICE_NOT_OFFERED_MESSAGE } from "../service-scope/intake-scope.js";
 
 export async function getOverview(req, res, next) {
   try {
@@ -68,6 +68,8 @@ const UPLOAD_ERROR_MESSAGES_AR = {
   FILE_TOO_LARGE: "حجم الملف أكبر من الحد المسموح لهذا المستند",
   MAX_FILES_REACHED: "تم رفع الحد الأقصى من الملفات لهذا المستند",
   TRAVELER_NOT_FOUND: "هذا المسافر لا يتبع هذا الطلب",
+  GUARANTOR_NOT_FOUND: "هذا الضامن لا يتبع هذا الطلب",
+  GUARANTOR_REQUIRED: "حدّد الضامن صاحب هذه الإقامة قبل الرفع",
   TRAVELER_REQUIRED: "حدّد المسافر صاحب هذا المستند قبل الرفع",
 };
 
@@ -76,7 +78,7 @@ export async function uploadRequestDocument(req, res, next) {
     const parsed = uploadContactRequestDocumentSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات المستند غير صحيحة", errors: parsed.error.flatten() });
     if (!req.file) return res.status(400).json({ success: false, message: "الملف مطلوب" });
-    const result = await uploadMyRequestDocument(req.customer.id, req.params.id, { label: parsed.data.label, file: req.file, requirementId: parsed.data.requirementId, travelerId: parsed.data.travelerId, quality: parsed.data.quality });
+    const result = await uploadMyRequestDocument(req.customer.id, req.params.id, { label: parsed.data.label, file: req.file, requirementId: parsed.data.requirementId, travelerId: parsed.data.travelerId, guarantorId: parsed.data.guarantorId, quality: parsed.data.quality });
     if (result.refusal) return sendRefusal(res, result.refusal);
     if (result.error === "NOT_FOUND") return res.status(404).json({ success: false, message: "الطلب غير موجود" });
     if (result.error) return res.status(400).json({ success: false, code: result.error, message: UPLOAD_ERROR_MESSAGES_AR[result.error] || "تعذر رفع المستند", details: result.details });
@@ -130,17 +132,28 @@ export async function storeSelfOrder(req, res, next) {
     const parsed = createSelfOrderSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, message: "بيانات غير صحيحة", errors: parsed.error.flatten() });
 
-    // Only the approved services accept new applications (service-scope/intake-scope.js).
-    if (await newApplicationRefusal(parsed.data)) {
+    const result = await createSelfOrder(req.customer.id, parsed.data);
+    if (result.error === "SERVICE_NOT_OFFERED") {
       return res.status(403).json({ success: false, code: "SERVICE_NOT_OFFERED", message: SERVICE_NOT_OFFERED_MESSAGE });
     }
-    const result = await createSelfOrder(req.customer.id, parsed.data);
+    if (result.error === "FEATURE_DISABLED") return res.status(403).json({ success: false, code: "FEATURE_DISABLED", message: "هذه الخدمة غير متاحة للطلب حاليًا." });
+    const conflictMessages = {
+      SERVICE_REQUIRES_INTAKE: "هذه الخدمة تتطلب التقديم عبر نموذجها ومراجعة السعر من الوكالة قبل تأكيد الطلب.",
+      SUBMISSION_KEY_REQUIRED: "حدّث صفحة الطلب قبل المحاولة مجددًا لحماية طلبك من التكرار.",
+      PRICE_CONFIRMATION_REQUIRED: "راجع المبلغ والعملة وأكّد السعر قبل إنشاء الطلب.",
+      PRICE_CHANGED: "تغير السعر أو العملة؛ راجع السعر الحالي قبل تأكيد الطلب مجددًا.",
+      IDEMPOTENCY_CONFLICT: "مفتاح الإرسال مرتبط بطلب مختلف؛ راجع طلباتك قبل بدء طلب جديد.",
+    };
+    if (conflictMessages[result.error]) return res.status(409).json({
+      success: false, code: result.error, errors: { code: result.error }, details: result.details,
+      message: conflictMessages[result.error],
+    });
     if (result.error === "SERVICE_NOT_FOUND") return res.status(404).json({ success: false, message: "الخدمة غير متاحة" });
     if (result.error === "VISA_TYPE_NOT_FOUND") return res.status(404).json({ success: false, message: "نوع التأشيرة غير متاح لهذه الخدمة" });
     if (result.error === "COUPON_ERROR") return res.status(400).json({ success: false, message: result.message });
 
-    logActivity({ action: "CUSTOMER_ORDER_CREATED", entity: "Order", entityId: result.order.id, req });
-    return res.status(201).json({ success: true, message: "تم إنشاء الطلب بنجاح", data: result.order });
+    if (!result.replayed) logActivity({ action: "CUSTOMER_ORDER_CREATED", entity: "Order", entityId: result.order.id, req });
+    return res.status(result.replayed ? 200 : 201).json({ success: true, message: "تم إنشاء الطلب بنجاح", data: result.order, replayed: result.replayed });
   } catch (error) {
     next(error);
   }

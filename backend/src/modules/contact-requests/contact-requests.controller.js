@@ -1,4 +1,9 @@
+import { staffRoles } from "../../middleware/auth.middleware.js";
+import { receivedSchema } from "../payment-settlement/payment-settlement.controller.js";
+import { RECONCILIATION_KINDS } from "../payment-settlement/payment-reconciliation.js";
+import { PRICE_UNAVAILABLE_MESSAGE } from "../contact-request-pricing/fixed-price.js";
 import { CONFIRMATION_CHANNELS, confirmationOutlook, listCustomerMessages, sendRequestConfirmation } from "../customer-messages/customer-messages.service.js";
+import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import prisma from "../../config/database.js";
 import {
   assignContactRequestSchema,
@@ -57,12 +62,16 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   SERVICE_INTAKE_INCOMPLETE: "أكمل معلومات الخدمة المطلوبة وبيانات المتقدمين قبل إرسال الطلب.",
   EGYPT_VARIANT_REQUIRED: "اختر نوع الموافقة وطريقة الدخول قبل إرسال الطلب.",
   EGYPT_CLEARANCE_INCOMPLETE: "أكمل بيانات كل مسافر وارفع جوازه قبل إرسال طلب الموافقة.",
+  EGYPT_TRIP_REQUIRED: "أكمل بيانات الرحلة (مدينة المغادرة والوجهة وتاريخ السفر) لاختيار الموافقة مع التذكرة، أو اختر «موافقة فقط».",
+  APPLICATION_DETAILS_REQUIRED: "هذه الخدمة تحتاج بيانات سفر إضافية. حدّث التطبيق أو قدّم الطلب من موقع نسائم الحرمين.",
+  APPLICATION_INCOMPLETE: "أكمل البيانات والمستندات المطلوبة قبل إرسال الطلب.",
   EGYPT_VARIANT_UNAVAILABLE: "هذا النوع من الموافقة غير متاح للحجز حاليًا.",
   FIXED_TOTAL_REQUIRED: "أكّد الإجمالي النهائي قبل إرسال الطلب.",
   ENTRY_MODE_MISMATCH: "طريقة الدخول المرسلة لا تطابق نوع الموافقة المختار. اختر النوع الصحيح ثم أعد الإرسال.",
   ENTRY_MODE_INVALID: "طريقة الدخول غير صحيحة. اختر الطيران أو المعبر.",
   GUARANTOR_PHONE_INVALID: "رقم هاتف الضامن غير صحيح.",
   GUARANTOR_PHONE_REQUIRED: "رقم هاتف الضامن إلزامي لإرسال طلب العمرة.",
+  ...GUARANTOR_ERROR_MESSAGES,
   UMRAH_PASSPORT_REQUIRED: "ارفع جواز سفر لكل معتمر قبل إرسال الطلب.",
   UMRAH_TRAVELERS_REQUIRED: "أكمل اسم كل معتمر وفق العدد المحدد للطلب.",
   UMRAH_PACKAGE_SELECTION_INVALID: "طلب باقة العمرة لا يقبل نوع تأشيرة منفصلًا. اختر باقة العمرة وأعد المحاولة.",
@@ -78,6 +87,8 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   FEATURE_DISABLED: "This service is currently unavailable",
   // Smart Case Operations — Release A.
   TRAVELER_NOT_FOUND: "One of the uploaded documents references a traveler that wasn't submitted",
+  PRICE_UNAVAILABLE: PRICE_UNAVAILABLE_MESSAGE,
+  DUPLICATE_TRAVELER: "رقم جواز مكرر داخل الطلب نفسه. لكل مسافر جواز واحد؛ احذف التكرار أو صحّح الرقم.",
   SUBMISSION_KEY_CONFLICT: "تعذر إكمال الإرسال، يرجى المحاولة مرة أخرى",
 };
 
@@ -123,7 +134,7 @@ export async function storeContactRequest(req, res, next) {
       });
     }
     if (contactRequest?.error) {
-      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : contactRequest.error === "SUBMISSION_KEY_CONFLICT" || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" ? 409 : 400;
+      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : ["SUBMISSION_KEY_CONFLICT", "PRICE_UNAVAILABLE"].includes(contactRequest.error) || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" || contactRequest.error === "GUARANTOR_PILGRIM_LIMIT_ACROSS" ? 409 : 400;
       return res.status(status).json({
         success: false,
         message: UPLOAD_REQUIREMENT_ERROR_MESSAGES[contactRequest.error] || "Validation failed",
@@ -160,7 +171,7 @@ export async function storeContactRequest(req, res, next) {
 
 export async function getContactRequest(req, res, next) {
   try {
-    const contactRequest = await getContactRequestById(req.params.id, req.user.organizationId, { role: req.user.role });
+    const contactRequest = await getContactRequestById(req.params.id, req.user.organizationId, { role: staffRoles(req.user) });
     if (!contactRequest) {
       return res.status(404).json({ success: false, message: "Contact request not found" });
     }
@@ -283,7 +294,10 @@ export async function patchContactRequestAssignment(req, res, next) {
       });
     }
 
-    const result = await assignContactRequest(id, parsed.data.assignedUserId, req.user.id, req.user.organizationId);
+    const result = await assignContactRequest(id, parsed.data.assignedUserId, req.user.id, req.user.organizationId, parsed.data.reason);
+    if (result.error === "REASON_REQUIRED") {
+      return res.status(400).json({ success: false, code: "REASON_REQUIRED", message: "اكتب سبب نقل الطلب من موظف إلى آخر." });
+    }
 
     if (result.error === "NOT_FOUND") {
       return res.status(404).json({ success: false, message: "Contact request not found" });
@@ -383,7 +397,10 @@ export async function storeInvoiceFromPricing(req, res, next) {
       {
         amount: pricing.customerPrice,
         currency: parsed.data.currency,
-        description: buildPricingDescription(parsed.data),
+        // The customer reads only the description; how the price was worked
+        // out (cost, rate, margin) stays with the staff.
+        description: parsed.data.description || null,
+        internalNote: buildPricingDescription(parsed.data),
       },
       req.user.id
     );
@@ -465,7 +482,10 @@ export async function storeOfferFromPricing(req, res, next) {
         carrier: parsed.data.carrier,
         amount: pricing.customerPrice,
         currency: parsed.data.currency,
-        description: buildPricingDescription(parsed.data),
+        // The customer reads only the description; how the price was worked
+        // out (cost, rate, margin) stays with the staff.
+        description: parsed.data.description || null,
+        internalNote: buildPricingDescription(parsed.data),
       },
       req.user.id
     );
@@ -484,8 +504,25 @@ export async function storeOfferFromPricing(req, res, next) {
 export async function confirmPayment(req, res, next) {
   try {
     const { id } = req.params;
-    const result = await confirmContactRequestPayment(id, req.user.id, { reason: typeof req.body?.reason === "string" ? req.body.reason : undefined });
+    // What finance read on the bank statement. Sent by the review screen; a
+    // difference from the amount owed opens a reconciliation instead.
+    const received = req.body?.received === undefined ? null : receivedSchema.safeParse(req.body.received);
+    if (received && !received.success) return res.status(400).json({ success: false, code: "VALIDATION_ERROR", message: "أدخل المبلغ المستلم والعملة كما في كشف البنك." });
+    const result = await confirmContactRequestPayment(id, req.user.id, {
+      received: received?.data ?? null,
+      reason: typeof req.body?.reason === "string" ? req.body.reason : undefined,
+      // A duplicate bank reference can be confirmed only by an administrator,
+      // with a written reason (the accountant role cannot override it).
+      duplicateOverrideReason: typeof req.body?.duplicateOverrideReason === "string" ? req.body.duplicateOverrideReason : undefined,
+      // The same reference on another account / in another service: the
+      // confirmer's written check of the bank statement (any confirmer role).
+      referenceReviewNote: typeof req.body?.referenceReviewNote === "string" ? req.body.referenceReviewNote : undefined,
+      canOverrideDuplicate: ["ADMIN", "SUPER_ADMIN"].includes(req.user.role),
+    });
     if (result.refusal) return sendRefusal(res, result.refusal);
+    if (result.mismatch) {
+      return res.status(409).json({ success: false, code: "PAYMENT_AMOUNT_MISMATCH", message: `${RECONCILIATION_KINDS[result.mismatch.kind]}. لم يُؤكَّد الدفع، وحُفظت الحالة في قائمة التسويات المالية.`, details: { reconciliation: result.mismatch } });
+    }
 
     if (result.error === "NOT_FOUND") {
       return res.status(404).json({ success: false, message: "Contact request not found" });
@@ -508,7 +545,7 @@ export async function rejectPayment(req, res, next) {
       return res.status(400).json({ success: false, message: parsed.error.issues[0]?.message || "سبب الرفض مطلوب", errors: parsed.error.flatten() });
     }
 
-    const result = await rejectContactRequestPayment(req.params.id, req.user.id, parsed.data.reason);
+    const result = await rejectContactRequestPayment(req.params.id, req.user.id, parsed.data.reason, { notReceived: req.body?.notReceived === true });
     if (result.refusal) return sendRefusal(res, result.refusal);
 
     if (result.error === "NOT_FOUND") {

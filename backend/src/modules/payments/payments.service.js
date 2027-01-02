@@ -4,6 +4,7 @@ import { withMaskedCustomer } from "../../utils/passportMask.js";
 const { Prisma } = prismaPackage;
 import crypto from "node:crypto";
 import prisma from "../../config/database.js";
+import { createReceiptForPayment } from "../payment-receipts/payment-receipts.service.js";
 import { computeSettlement, refundableAmount, toMoney } from "./settlement.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { safeUserSelect, safeCustomerSelect } from "../../utils/safeSelects.js";
@@ -173,6 +174,7 @@ export async function createPayment(data, organizationId, actorId = null) {
     });
 
     await recalculateOrderPaymentStatus(tx, order.id);
+    if (!pendingReview) await createReceiptForPayment(tx, payment.id, { userId: actorId });
     return { payment: await tx.payment.findUnique({ where: { id: payment.id }, include: paymentInclude }), replayed: false };
   });
 
@@ -255,6 +257,9 @@ export async function confirmPayment(id, reviewedByUserId, organizationId) {
     if (payment.reviewStatus !== "PENDING") {
       throw httpError(409, "NOT_PENDING", "يمكن تأكيد دفعة بانتظار المراجعة فقط.");
     }
+    if (!reviewedByUserId || reviewedByUserId === payment.createdByUserId) {
+      throw httpError(403, "SELF_REVIEW_FORBIDDEN", "مراجعة الدفعة تتطلب مستخدماً آخر مخوّلاً.");
+    }
     if (payment.currency !== order.currency) {
       throw httpError(409, "CURRENCY_MISMATCH", `عملة الدفعة (${payment.currency}) تختلف عن عملة الطلب (${order.currency}). ارفضها واطلب دفعة بعملة الطلب.`);
     }
@@ -268,6 +273,7 @@ export async function confirmPayment(id, reviewedByUserId, organizationId) {
       data: { status: "PAID", reviewStatus: "CONFIRMED", reviewedByUserId, reviewedAt: new Date() },
     });
     await recalculateOrderPaymentStatus(tx, payment.orderId);
+    await createReceiptForPayment(tx, id, { userId: reviewedByUserId });
 
     return tx.payment.findUnique({ where: { id }, include: paymentInclude });
   });
@@ -281,6 +287,9 @@ export async function rejectPayment(id, reviewedByUserId, reason, organizationId
     const payment = await tx.payment.findUnique({ where: { id } });
     if (payment.reviewStatus !== "PENDING") {
       throw httpError(409, "NOT_PENDING", "يمكن رفض دفعة بانتظار المراجعة فقط.");
+    }
+    if (!reviewedByUserId || reviewedByUserId === payment.createdByUserId) {
+      throw httpError(403, "SELF_REVIEW_FORBIDDEN", "مراجعة الدفعة تتطلب مستخدماً آخر مخوّلاً.");
     }
 
     await tx.payment.update({

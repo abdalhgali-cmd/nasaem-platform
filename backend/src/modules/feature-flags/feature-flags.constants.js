@@ -14,6 +14,7 @@ export const FEATURE_FLAG_KEYS = [
   "SECURITY_APPROVAL",
   "CUSTOMER_UPLOAD",
   "STAFF_REVIEW",
+  "WHATSAPP_BOT",
 ];
 
 export const FEATURE_FLAG_DESCRIPTIONS = {
@@ -28,6 +29,7 @@ export const FEATURE_FLAG_DESCRIPTIONS = {
   SECURITY_APPROVAL: "Security approval service request intake (e.g. Egypt security clearance).",
   CUSTOMER_UPLOAD: "A customer can upload a document or payment receipt from the tracking portal.",
   STAFF_REVIEW: "Staff can accept/reject a customer-uploaded document.",
+  WHATSAPP_BOT: "«نسيم» answers WhatsApp messages automatically (also needs WHATSAPP_BOT_ENABLED=true on the server). Off: messages are still stored for staff.",
 };
 
 // Platform 3.0 Phase 13's HOTEL_SEARCH/SECURITY_APPROVAL flags gate

@@ -55,18 +55,18 @@ const fixedSteps = (states) => ({
     step("DOCUMENTS", "مراجعة المستندات والبيانات", states.DOCUMENTS),
     step("PAYMENT", "تحويل المبلغ ورفع الإيصال", states.PAYMENT, "بانتظار تحويل المبلغ ورفع إيصال الدفع."),
     step("PAYMENT_REVIEW", "مراجعة الإيصال وقبول الدفع", states.PAYMENT_REVIEW),
-    step("EXECUTION", "إصدار التأشيرة", states.EXECUTION, "جارٍ إصدار التأشيرة — بدأ التنفيذ ولم يكتمل بعد."),
+    step("EXECUTION", "إصدار التأشيرة", states.EXECUTION, "في انتظار صدور التأشيرة — بدأ التنفيذ ولم يكتمل بعد."),
     step("DELIVERY", "تسليم التأشيرة", states.DELIVERY),
   ],
 });
 
 test("customer journey: four moments, agency review folded into them", async () => {
   const { customerJourney } = await import("../www/js/progress-view.js");
-  const journey = customerJourney(fixedSteps({ label: "جارٍ إصدار التأشيرة", RECEIVED: "done", DOCUMENTS: "done", PAYMENT: "done", PAYMENT_REVIEW: "done", EXECUTION: "current", DELIVERY: "upcoming" }), { status: "NEW", allowedActions: [] });
+  const journey = customerJourney(fixedSteps({ label: "في انتظار صدور التأشيرة", RECEIVED: "done", DOCUMENTS: "done", PAYMENT: "done", PAYMENT_REVIEW: "done", EXECUTION: "current", DELIVERY: "upcoming" }), { status: "NEW", allowedActions: [] });
   assert.deepEqual(journey.stages.map((s) => [s.label, s.state]), [
     ["تم استلام الطلب", "done"], ["الدفع", "done"], ["إصدار التأشيرة", "current"], ["تسليم التأشيرة", "upcoming"],
   ]);
-  assert.equal(journey.headline, "جارٍ إصدار التأشيرة", "the server's own line");
+  assert.equal(journey.headline, "في انتظار صدور التأشيرة", "the server's own line");
   assert.equal(journey.action, null);
   assert.deepEqual(journey.completion, { done: 2, total: 4, percent: 50 });
   assert.ok(!journey.stages.some((s) => /مراجعة/.test(s.label)), "no internal review step");

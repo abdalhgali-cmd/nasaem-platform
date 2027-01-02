@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { Container } from "@/components/container";
-import { PageHero } from "@/components/sections/page-hero";
-import { AccountAuthCard } from "@/components/sections/account-auth-card";
+import { AuthPage } from "@/components/sections/auth-page";
 
 export const metadata: Metadata = {
   title: "إنشاء حساب",
@@ -9,19 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function AccountRegisterPage() {
-  return (
-    <>
-      <PageHero
-        eyebrow="حسابي"
-        breadcrumb="إنشاء حساب"
-        title="أنشئ حسابك الآن"
-        description="تابع طلباتك ومستنداتك، واستفد من كوبونات الخصم الخاصة بك."
-      />
-      <section className="py-24">
-        <Container>
-          <AccountAuthCard mode="register" />
-        </Container>
-      </section>
-    </>
-  );
+  return <AuthPage mode="register" />;
 }

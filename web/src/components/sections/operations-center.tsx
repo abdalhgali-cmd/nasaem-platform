@@ -13,6 +13,7 @@ import {
   AlarmClock, BarChart3, ChevronLeft, ChevronRight, ClipboardList, CreditCard, ExternalLink, FileSearch, Plane,
   Receipt, RefreshCw, Search, ShieldCheck, SlidersHorizontal, Sparkles, UserRound, UsersRound,
 } from "lucide-react";
+import { ShiftHandoff } from "@/components/admin/shift-handoff";
 import { API_URL } from "@/lib/api-url";
 import {
   type CurrentUser, type EgyptQueue, type EgyptRow, type Level, type OperationItem, type OperationPayload, type QueueSummary,
@@ -24,6 +25,34 @@ import {
 import { Avatar, Card, Notice, ServiceTag, SignalBadge, ViewAll, btn, cx } from "@/components/admin/operations/ops-ui";
 
 const PAGE_SIZE = 15;
+
+function urgentEgyptTravel(rows: EgyptRow[], manager: boolean) {
+  return rows
+    .filter(row => row.approvalIssued === false && row.travelDate && (row.daysUntil === 0 || row.daysUntil === 1))
+    .sort((a, b) => Number(a.daysUntil) - Number(b.daysUntil) ||
+      Number(a.assignedUser !== null) - Number(b.assignedUser !== null) ||
+      Number(b.pastDue) - Number(a.pastDue))
+    .map(row => ({
+      row, day: row.daysUntil === 0 ? "اليوم" : "غداً",
+      review: manager && row.followupReview === true && row.pastDue && Boolean(row.assignedUser),
+      needsAssignment: manager && row.assignedUser === null,
+    }));
+}
+
+function searchText(value: string) {
+  return value.toLowerCase().replace(/[أإآ]/g, "ا").replace(/[ً-ْـ]/g, "")
+    .replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/\s+/g, " ").trim();
+}
+
+// Undefined means the API did not supply the owner. Only null means unassigned.
+function deskOwner(item: OperationItem, index: ServiceIndex) {
+  if (item.source === "order") {
+    if (item.assignedUserId) return { id: item.assignedUserId, fullName: item.assignedUser || "" };
+    return !item.assignedUser && (item.assignedUserId === null || item.assignedUser === null) ? null : undefined;
+  }
+  return (index.egypt.get(item.id) ?? index.umrah.get(item.id))?.assignedUser;
+}
 
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { credentials: "include" });
@@ -139,9 +168,12 @@ export function OperationsCenter() {
 
   const employeeOptions = React.useMemo(() => {
     const seen = new Map<string, string>();
-    for (const item of items) if (item.assignedUserId && item.assignedUser && !seen.has(item.assignedUserId)) seen.set(item.assignedUserId, item.assignedUser);
+    for (const item of items) {
+      const owner = deskOwner(item, index);
+      if (owner?.fullName) seen.set(owner.id, owner.fullName);
+    }
     return [...seen.entries()];
-  }, [items]);
+  }, [items, index]);
 
   // Only the payment statuses actually present in the current data, so the
   // filter never offers a value that would just show an empty table.
@@ -154,26 +186,50 @@ export function OperationsCenter() {
   const signals = React.useMemo(() => new Map(items.map((item) => [`${item.source}-${item.id}`, itemSignal(item, index)])), [items, index]);
   const signalOf = React.useCallback((item: OperationItem): Signal => signals.get(`${item.source}-${item.id}`) || itemSignal(item, index), [signals, index]);
 
-  const visibleItems = React.useMemo(() => {
-    const normalized = query.trim().toLowerCase();
+  const matchesQueue = React.useCallback((item: OperationItem, key: string) => {
+    if (key === "NEW") return item.status === "NEW";
+    if (key === "DELIVER") return item.nextAction.key === "DELIVER";
+    const p = priority(item);
+    return key === "ALL" || (key === "URGENT" && p === "urgent") || (key === "STALLED" && p === "stalled") || (key === "CUSTOMER" && p === "customer") || (key === "PAYMENT" && (item.hasPaymentUnderReview || item.paymentStatus === "UNDER_REVIEW")) || (key === "UNASSIGNED" && deskOwner(item, index) === null) || (key === "LATE" && signalOf(item).level === "late");
+  }, [signalOf, index]);
+
+  const scopedItems = React.useMemo(() => {
+    const normalized = searchText(query);
+    const phoneQuery = /^[+0-9 ()-]+$/.test(normalized) ? normalized.replace(/[^0-9]/g, "") : "";
     const from = dateFrom ? new Date(dateFrom) : null;
     // End-of-day, so a "to" date includes everything that happened on it.
     const to = dateTo ? new Date(`${dateTo}T23:59:59.999`) : null;
     const rows = items.filter((item) => {
-      const matchesQuery = !normalized || [item.reference, item.customerName, item.phone, item.service, item.assignedUser || ""].some((value) => value.toLowerCase().includes(normalized));
-      const p = priority(item);
-      const matchesFilter = filter === "ALL" || (filter === "URGENT" && p === "urgent") || (filter === "STALLED" && p === "stalled") || (filter === "CUSTOMER" && p === "customer") || (filter === "PAYMENT" && (item.hasPaymentUnderReview || item.paymentStatus === "UNDER_REVIEW")) || (filter === "UNASSIGNED" && !item.assignedUser) || (filter === "LATE" && signalOf(item).level === "late");
+      const owner = deskOwner(item, index);
+      const matchesQuery = !normalized || [item.reference, item.customerName, item.service, owner?.fullName]
+        .some(value => value && searchText(value).includes(normalized))
+        || Boolean(phoneQuery && searchText(item.phone || "").replace(/[^0-9]/g, "").includes(phoneQuery));
       const matchesService = serviceFilter === "ALL" || item.serviceId === serviceFilter || (serviceFilter === "EGYPT" && index.egypt.has(item.id)) || (serviceFilter === "UMRAH" && index.umrah.has(item.id));
-      const matchesEmployee = employeeFilter === "ALL" || (employeeFilter === "UNASSIGNED" && !item.assignedUserId) || item.assignedUserId === employeeFilter;
+      const matchesEmployee = employeeFilter === "ALL" || (employeeFilter === "UNASSIGNED" && owner === null) || owner?.id === employeeFilter;
       const matchesPaymentStatus = paymentStatusFilter === "ALL" || item.paymentStatus === paymentStatusFilter;
       const updatedAt = new Date(item.updatedAt);
       const matchesDate = (!from || updatedAt >= from) && (!to || updatedAt <= to);
-      return matchesQuery && matchesFilter && matchesService && matchesEmployee && matchesPaymentStatus && matchesDate;
+      return matchesQuery && matchesService && matchesEmployee && matchesPaymentStatus && matchesDate;
     });
     return rows.sort((a, b) => sortBy === "recent"
       ? new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
       : LEVEL_RANK[signalOf(a).level] - LEVEL_RANK[signalOf(b).level] || new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime());
-  }, [items, query, filter, serviceFilter, employeeFilter, paymentStatusFilter, dateFrom, dateTo, sortBy, index, signalOf]);
+  }, [items, query, serviceFilter, employeeFilter, paymentStatusFilter, dateFrom, dateTo, sortBy, index, signalOf]);
+
+  const visibleItems = React.useMemo(() => scopedItems.filter(item => matchesQueue(item, filter)), [scopedItems, matchesQueue, filter]);
+  const filtered = Boolean(query || filter !== "ALL" || serviceFilter !== "ALL" || employeeFilter !== "ALL" || paymentStatusFilter !== "ALL" || dateFrom || dateTo);
+  function clearFilters() {
+    setQuery(""); setFilter("ALL"); setServiceFilter("ALL"); setEmployeeFilter("ALL");
+    setPaymentStatusFilter("ALL"); setDateFrom(""); setDateTo("");
+  }
+  const hasDeadlines = Boolean(service.egypt && service.umrah);
+  const shortcuts = [
+    { key: "NEW", label: "طلبات جديدة", icon: ClipboardList, tone: "info" },
+    { key: "PAYMENT", label: "إيصالات للمراجعة", icon: Receipt, tone: "gold" },
+    hasDeadlines
+      ? { key: "LATE", label: "فات موعدها", icon: AlarmClock, tone: "danger" }
+      : { key: "STALLED", label: "بلا نشاط 24 ساعة+", icon: AlarmClock, tone: "warn" },
+  ];
 
   React.useEffect(() => { setPageIndex(0); }, [query, filter, serviceFilter, employeeFilter, paymentStatusFilter, dateFrom, dateTo, sortBy]);
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / PAGE_SIZE));
@@ -189,6 +245,32 @@ export function OperationsCenter() {
 
   // «ابدأ من هنا»: missed deadlines first, then the amber signals, from the
   // Egypt and Umrah queues and the payment receipts waiting for review.
+  const reissues = egyptRows.filter(r => r.reissue);
+  const deliveryRows = egyptRows.filter(r => r.delivery && r.delivery.result !== "CONFIRMED")
+    .sort((a,b) => Number(b.daysUntil === 0 || b.daysUntil === 1) - Number(a.daysUntil === 0 || a.daysUntil === 1));
+  const results: Record<string, string> = { WHATSAPP: "أُرسلت بالواتساب", NO_ANSWER: "لم يرد", NOT_RECEIVED: "لم تصله · أعد الإرسال", CONFIRMED: "أكّد الاستلام" };
+  async function saveDelivery(row: EgyptRow, result: string) {
+    if (!row.delivery || !window.confirm("تسجيل نتيجة المتابعة — " + results[result] + " · " + row.name + "؟")) return;
+    setWorkingId(row.id);
+    try {
+      const response = await fetch(API_URL + "/contact-requests/" + encodeURIComponent(row.id) + "/approval-delivery", {
+        credentials: "include", method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ result, revision: row.delivery.revision, lastId: row.delivery.lastId }),
+      });
+      if (!response.ok) throw Error();
+      await load();
+    } catch { setError("تعذّر تسجيل النتيجة. حدّث الصفحة وراجع المسؤول والموافقة الحالية."); }
+    finally { setWorkingId(null); }
+  }
+  const urgentTravel = canServiceQueues && !error ? urgentEgyptTravel(egyptRows, isManager) : [];
+  const awaitingCircular = canServiceQueues && !error ? egyptRows.filter(row =>
+    row.approvalIssued === true && row.travelDate && (row.daysUntil === 0 || row.daysUntil === 1) &&
+    (row.circularStatus === "NOT_STARTED" || row.circularStatus === "PROCESSING") &&
+    !["CLOSED", "REJECTED", "CANCELLED"].includes(row.status) &&
+    row.stage !== "CLOSED" && row.stage !== "CIRCULAR_ISSUED"
+  ).sort((a, b) => Number(a.daysUntil) - Number(b.daysUntil) || Number(!!a.assignedUser) - Number(!!b.assignedUser)) : [];
+  const followupCount = urgentTravel.filter(item => item.review).length;
+  const needsOwner = urgentTravel.filter(item => item.needsAssignment).length;
   const focus = React.useMemo(() => {
     type FocusCard = { key: string; level: Level; kind: "egypt" | "umrah" | null; title: string; signal: Signal; why: string; owner: string | null; ownerKnown: boolean; href: string; action: string };
     const cards: FocusCard[] = [];
@@ -209,24 +291,24 @@ export function OperationsCenter() {
   }, [egyptRows, umrahRows, paymentItems, index]);
 
   const team = React.useMemo(() => workload(egyptRows, service.umrah || []), [egyptRows, service.umrah]);
+  const peakLoad = Math.max(1, ...team.people.map(person => person.open));
   const leadDays = service.egypt?.leadDays ?? 3;
 
   const tiles: { key: string; label: string; value: number | null; hint?: string; icon: React.ComponentType<{ className?: string }>; tone: string; onClick?: () => void; href?: string; late?: boolean }[] = canServiceQueues
     ? [
         { key: "egypt", label: "الموافقة الأمنية", value: service.egypt ? egyptRows.length : null, hint: service.egypt ? `${service.egypt.filterCounts.WITHIN_3_DAYS ?? 0} سفر خلال ${leadDays} أيام` : undefined, icon: ShieldCheck, tone: "nile", href: "#egypt-queue" },
         { key: "umrah", label: "العمرة", value: service.umrah ? umrahRows.length : null, hint: service.umrah ? `${umrahRows.filter((r) => (r.umrahQueue?.rank ?? 9) <= 3).length} تحتاج إجراءً منا` : undefined, icon: Sparkles, tone: "gold", href: "#umrah-queue" },
+        { key: "payments", label: "دفعات للمراجعة", value: data ? items.filter(item => matchesQueue(item, "PAYMENT")).length : null, icon: Receipt, tone: "info", href: "#payments" },
         { key: "docs", label: "مستندات للمراجعة", value: service.summary?.queues?.NEEDS_REVIEW ?? null, hint: service.summary ? `${service.summary.queues?.MISSING_DOCUMENTS ?? 0} ناقصة لدى العملاء` : undefined, icon: FileSearch, tone: "info", href: "/admin/cases" },
-        { key: "payments", label: "دفعات للمراجعة", value: queues.waitingPaymentReview ?? 0, hint: "تُعتمد في صفحة مراجعة الدفعات", icon: Receipt, tone: "info", onClick: () => setFilter("PAYMENT") },
+        { key: "late", label: "متأخرة عن الموعد", value: hasDeadlines ? items.filter(item => matchesQueue(item, "LATE")).length : null, icon: AlarmClock, tone: "danger", onClick: hasDeadlines ? () => setFilter("LATE") : undefined },
         { key: "travel", label: "سفر قريب", value: service.egypt ? (service.egypt.filterCounts.WITHIN_3_DAYS ?? 0) : null, hint: `الموافقة الأمنية خلال ${leadDays} أيام`, icon: Plane, tone: "warn", href: "#egypt-queue" },
-        { key: "late", label: "متأخرة عن الموعد", value: service.summary ? service.summary.overdue : null, hint: service.summary ? `${service.summary.unassigned} بلا موظف` : undefined, icon: AlarmClock, tone: "danger", late: Boolean(service.summary?.overdue), onClick: () => setFilter("LATE") },
       ]
     : [
-        { key: "new", label: "طلبات جديدة", value: queues.newRequests ?? 0, icon: ClipboardList, tone: "info" },
-        { key: "payments", label: "دفعات للمراجعة", value: queues.waitingPaymentReview ?? 0, hint: "تُعتمد في صفحة مراجعة الدفعات", icon: Receipt, tone: "info", onClick: () => setFilter("PAYMENT") },
-        { key: "docs", label: "بانتظار مستندات", value: queues.waitingDocuments ?? 0, icon: FileSearch, tone: "warn" },
-        { key: "customer", label: "بانتظار العميل", value: queues.waitingCustomer ?? 0, icon: UserRound, tone: "warn", onClick: () => setFilter("CUSTOMER") },
-        { key: "deliver", label: "جاهزة للتسليم", value: queues.readyToDeliver ?? 0, icon: CreditCard, tone: "success", onClick: () => setFilter("URGENT") },
-        { key: "stalled", label: "بلا نشاط 24 ساعة+", value: queues.stalled ?? 0, icon: AlarmClock, tone: "warn", onClick: () => setFilter("STALLED") },
+        { key: "payments", label: "دفعات للمراجعة", value: data ? items.filter(item => matchesQueue(item, "PAYMENT")).length : null, icon: Receipt, tone: "info", href: "#payments" },
+        { key: "docs", label: "بانتظار مستندات", value: queues.waitingDocuments ?? null, icon: FileSearch, tone: "warn" },
+        { key: "customer", label: "بانتظار العميل", value: data ? items.filter(item => matchesQueue(item, "CUSTOMER")).length : null, icon: UserRound, tone: "warn", onClick: () => setFilter("CUSTOMER") },
+        { key: "deliver", label: "جاهزة للتسليم", value: data ? items.filter(item => matchesQueue(item, "DELIVER")).length : null, icon: CreditCard, tone: "success", onClick: () => setFilter("DELIVER") },
+        { key: "stalled", label: "بلا نشاط 24 ساعة+", value: data ? items.filter(item => matchesQueue(item, "STALLED")).length : null, icon: AlarmClock, tone: "warn", onClick: () => setFilter("STALLED") },
       ];
   const toneStyle: Record<string, string> = {
     nile: "bg-[var(--nh-nile-soft)] text-[var(--nh-nile-ink)]",
@@ -238,26 +320,212 @@ export function OperationsCenter() {
   };
 
   return (
-    <main className="min-h-screen bg-section py-7 sm:py-8">
-      <div className="mx-auto max-w-[1180px] space-y-6 px-4 sm:px-6 lg:px-8">
+    <main className="min-h-screen bg-section py-5">
+      <div className="mx-auto max-w-[1560px] space-y-4 px-4 sm:px-6 lg:px-8">
         {/* Page header */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-2xl font-extrabold leading-10 sm:text-[28px]">مركز العمليات</h1>
             <p className="mt-1 text-sm leading-7 text-muted-foreground">
-              ما يحتاج إجراءً الآن في <b className="text-foreground">العمرة</b> و<b className="text-foreground">الموافقة الأمنية لمصر</b>{loadedAt ? <> · آخر تحميل <span dir="ltr" className="font-semibold">{new Date(loadedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span></> : null}
+              طلبات الفريق حسب الأولوية{loadedAt ? <> · آخر تحميل <span dir="ltr" className="font-semibold">{new Date(loadedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span></> : null}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={cx(btn.base, btn.secondary, btn.md)} onClick={() => void load()} disabled={loading}><RefreshCw className={loading ? "animate-spin" : undefined} />تحديث</button>
+            {isManager && <Link href="/admin/manager" className={cx(btn.base, btn.primary, btn.md)}><UsersRound />نظرة المدير</Link>}
             <Link href="/admin/reports" className={cx(btn.base, btn.secondary, btn.md)}><BarChart3 />التقارير</Link>
           </div>
         </div>
 
         {error ? <Notice tone="error">{error}</Notice> : null}
         {success ? <Notice tone="success">{success}</Notice> : null}
+        {canServiceQueues && <ShiftHandoff key={loadedAt || "initial"} />}
         {service.errors.length ? <Notice tone="info">{service.errors.join(" · ")}. باقي الصفحة يعمل.</Notice> : null}
 
+        {canServiceQueues && reissues.length > 0 && <section className="rounded-xl border border-border bg-card p-4">
+          <h2 className="font-bold">بانتظار إعادة التعميم ({reissues.length})</h2>
+          {reissues.map(r => <Link key={r.id} className="block py-2 underline" href={caseHref(r.id)}>{r.name} · {r.travelDate ? formatDay(r.travelDate) : "راجع التاريخ"} · {r.assignedUser?.fullName || "غير مسند"}</Link>)}
+        </section>}
+        {canServiceQueues && deliveryRows.length > 0 && <details className="rounded-xl border border-border bg-card p-4">
+          <summary className="cursor-pointer font-bold">متابعة استلام الموافقة ({deliveryRows.length}) · سفر اليوم وغداً ({deliveryRows.filter(r => r.daysUntil === 0 || r.daysUntil === 1).length})</summary>
+          <p className="py-2 text-xs">تسجيل فقط. اتصل بالحالات القريبة غير المؤكدة بعد الإرسال.</p>
+          <div className="max-h-80 overflow-y-auto">{deliveryRows.map(r => <div key={r.id} className="grid gap-2 border-t border-border py-3 text-sm">
+            <Link href={caseHref(r.id)} className="font-bold underline">{r.name} · {r.travelDate ? formatDay(r.travelDate) : "بدون موعد"} · {r.assignedUser?.fullName || "غير مسند"}</Link>
+            <p>{results[r.delivery?.result || ""] || "راجع الإرسال"} {r.delivery?.at && formatDateTime(r.delivery.at)}
+              {(r.daysUntil === 0 || r.daysUntil === 1) && r.delivery?.result !== "READY" && " · متابعة عاجلة بالاتصال"}</p>
+            {(isManager || (currentUser?.id && currentUser.id === r.assignedUser?.id)) && <div className="flex flex-wrap gap-2">
+              {Object.entries(results).map(([key,label]) => <button type="button" key={key} disabled={!!workingId} className="rounded-lg border border-border px-3 py-2" onClick={() => void saveDelivery(r,key)}>{label}</button>)}
+            </div>}
+          </div>)}</div>
+        </details>}
+        {awaitingCircular.length > 0 && (
+          <section aria-labelledby="circular-travel-title" className="rounded-xl border border-border bg-card">
+            <h2 id="circular-travel-title" className="px-5 py-3 font-bold">
+              مصر · سفر اليوم وغداً · صدرت الموافقة وبانتظار التعميم ({awaitingCircular.length})
+            </h2>
+            <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
+              {awaitingCircular.map(row => (
+                <li key={row.id}>
+                  <Link href={caseHref(row.id)} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm hover:bg-muted">
+                    <strong>{row.daysUntil === 0 ? "اليوم" : "غداً"} · {formatDay(row.travelDate)}</strong>
+                    <span className="font-bold">{row.name}</span>
+                    <span>المسؤول: {row.assignedUser?.fullName || (isManager ? "عيّن مسؤولاً" : "غير مسند")}</span>
+                    <span className="flex-1 basis-48">{row.nextAction || (row.circularStatus === "PROCESSING" ? "رفع ملف التعميم" : "بدء تجهيز التعميم")}</span>
+                    <span className="text-primary">فتح الحالة</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {urgentTravel.length > 0 && (
+          <section aria-labelledby="urgent-travel-title" className="rounded-[14px] border border-border bg-card">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
+              <h2 id="urgent-travel-title" className="flex items-center gap-2 font-bold">
+                <Plane className="size-5" aria-hidden="true" />سفر اليوم وغداً · بانتظار موافقة مصر ({urgentTravel.length})
+              </h2>
+              {followupCount > 0 && <span role="status" className="text-sm font-bold text-[var(--nh-danger-ink)]">تحتاج مراجعة المدير ({followupCount})</span>}
+              {needsOwner > 0 && <span className="text-sm font-bold text-[var(--nh-danger-ink)]" role="status">بحاجة إلى تعيين مسؤول ({needsOwner})</span>}
+            </div>
+            <ul className="max-h-72 divide-y divide-border overflow-y-auto border-t border-border">
+              {urgentTravel.map(({ row, day, needsAssignment, review }) => (
+                <li key={row.id}>
+                  <Link href={caseHref(row.id)} prefetch={false} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 text-sm hover:bg-muted focus-visible:outline-offset-[-3px]">
+                    <strong>{day} · {formatDay(row.travelDate)}</strong>
+                    <span className="font-bold">{row.name}</span>
+                    <span className={needsAssignment ? "font-bold text-[var(--nh-danger-ink)]" : ""}>
+                      {needsAssignment ? "عيّن مسؤولاً" : row.assignedUser?.fullName || "غير مسند"}
+                    </span>
+                    <span className="min-w-[10rem] flex-1">{row.nextAction || "متابعة الموافقة"}</span>
+                    {row.pastDue && <span className="font-bold text-[var(--nh-danger-ink)]">{review ? "فات الموعد · راجع سجل الإجراءات مع المسؤول" : "فات موعد المتابعة"}</span>}
+                    <span className="text-primary">فتح الحالة</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3">
+              <div className="relative min-w-[min(100%,240px)] flex-1"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث بالمرجع أو الاسم أو الهاتف أو الخدمة" aria-label="بحث في الطلبات" className="h-11 w-full rounded-[10px] border border-[var(--nh-line-strong)] bg-background ps-10 pe-3 text-sm outline-none transition focus:border-primary" /></div>
+          <a href="#desk-customer" className={cx(btn.base, btn.secondary, btn.md)}><UserRound />بحث بالجواز</a>
+          {filtered && <button type="button" onClick={clearFilters} className={cx(btn.base, btn.secondary, btn.md)}>مسح التصفية</button>}
+        </div>
+        <section aria-label="تصفية قائمة الطلبات" className="grid grid-cols-3 gap-2 sm:gap-4">
+          {shortcuts.map(({ key, label, icon: Icon, tone }) => (
+            <button key={key} type="button" aria-pressed={filter === key} aria-controls="desk-requests"
+              disabled={!data} onClick={() => setFilter(filter === key ? "ALL" : key)}
+              className={cx("flex min-w-0 flex-col items-start gap-2 rounded-2xl border bg-card p-3 text-start shadow-sm transition sm:flex-row sm:items-center sm:gap-4 sm:p-5",
+                filter === key ? "border-primary ring-1 ring-primary" : "border-border hover:border-primary")}>
+              <span className={cx("grid size-9 shrink-0 place-items-center rounded-xl sm:size-12", toneStyle[tone])}><Icon aria-hidden="true" className="size-5" /></span>
+              <span className="grid gap-1">
+                <strong className="text-2xl tabular-nums">{data ? scopedItems.filter(item => matchesQueue(item, key)).length : "—"}</strong>
+                <span className="text-xs font-bold sm:text-sm">{label}</span>
+              </span>
+            </button>
+          ))}
+        </section>
+        <div className={cx("grid items-start gap-4", focus.length > 0 && "min-[1440px]:grid-cols-[minmax(0,1fr)_280px]")}>
+        {/* ما يحتاج إجراءً الآن */}
+        <section id="desk-requests" aria-labelledby="actions-title" className="scroll-mt-20 min-w-0 rounded-[14px] border border-border bg-card shadow-sm">
+          <div className="flex flex-col gap-3 border-b border-border px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <h2 id="actions-title" className="text-[17px] font-extrabold">ما يحتاج إجراءً الآن</h2>
+              <p className="mt-1 text-[13.5px] leading-6 text-muted-foreground">{sortBy === "recent" ? "حسب وقت آخر تحديث للطلب." : "المتأخر عن موعده أولًا، ثم الدفعات والتسليمات والسفر القريب، ثم بقية الطلبات."}</p>
+            </div>
+            <span aria-live="polite" className="self-start rounded-full bg-muted px-3 py-1 text-xs font-bold text-muted-foreground lg:self-auto">{visibleItems.length} من {items.length} طلب</span>
+          </div>
+
+          <div className="space-y-3 border-b border-border px-5 py-4">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="flex flex-wrap gap-2">
+                <div className="inline-flex rounded-[10px] bg-muted p-1" role="group" aria-label="الترتيب">
+                  {([["priority", "الأولوية"], ["recent", "الأحدث نشاطًا"]] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={sortBy === key} onClick={() => setSortBy(key)} className={cx("h-9 rounded-[8px] px-3 text-[13px] font-semibold", sortBy === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>{text}</button>)}
+                </div>
+                <button type="button" className={cx(btn.base, btn.secondary, "h-11 px-4 text-sm")} aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}><SlidersHorizontal />الفلاتر</button>
+              </div>
+            </div>
+            <div role="group" aria-label="تصفية حسب الإسناد" className="flex flex-wrap gap-2">
+              {([["ALL", "كل الفريق"], [currentUser?.id, "مسندة لي"], ["UNASSIGNED", "بلا موظف"]] as const).map(([id, label]) =>
+                id && <button key={id} type="button" aria-pressed={employeeFilter === id} onClick={() => setEmployeeFilter(id)}
+                  className={cx(btn.base, employeeFilter === id ? btn.primary : btn.secondary, btn.sm)}>{label}</button>
+              )}
+            </div>
+            {showFilters ? <div className="grid gap-3 lg:grid-cols-3">
+              <select aria-label="نوع الأولوية" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الطلبات</option><option value="NEW">طلبات جديدة</option><option value="DELIVER">جاهزة للتسليم</option><option value="LATE">متأخرة عن الموعد</option><option value="URGENT">أولوية عالية (دفع أو تسليم)</option><option value="PAYMENT">دفعات للمراجعة</option><option value="STALLED">بلا نشاط 24 ساعة+</option><option value="CUSTOMER">بانتظار العميل</option><option value="UNASSIGNED">بلا موظف</option></select>
+              <select aria-label="الخدمة" value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الخدمات</option>{canServiceQueues ? <><option value="EGYPT">الموافقة الأمنية لمصر</option><option value="UMRAH">العمرة</option></> : null}{serviceOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+              <select aria-label="الموظف" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الموظفين</option><option value="UNASSIGNED">بلا موظف</option>{currentUser && !employeeOptions.some(([id]) => id === currentUser.id) && <option value={currentUser.id}>مسندة لي</option>}{employeeOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
+            </div> : null}
+            {showFilters ? <div className="grid gap-3 sm:grid-cols-3">
+              <select aria-label="حالة الدفع" value={paymentStatusFilter} onChange={(e) => setPaymentStatusFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل حالات الدفع</option>{paymentStatusOptions.map((value) => <option key={value} value={value}>{paymentLabel(value)}</option>)}</select>
+              <label className="flex h-11 items-center gap-2 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm text-muted-foreground">من<input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-full flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
+              <label className="flex h-11 items-center gap-2 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm text-muted-foreground">إلى<input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-full flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
+            </div> : null}
+          </div>
+
+          {/* One DOM for every width: a 6-column grid from lg, stacked cards below. */}
+          <div role="table" aria-labelledby="actions-title">
+            <div role="row" className="hidden border-b border-border bg-muted px-5 py-3 text-[13px] font-semibold text-[var(--nh-ink-secondary)] lg:grid lg:grid-cols-[22%_13%_13%_17%_15%_20%] lg:gap-0">
+              <span role="columnheader" className="pe-3">العميل والطلب</span><span role="columnheader" className="pe-3">الأولوية</span><span role="columnheader" className="pe-3">الحالة</span><span role="columnheader" className="pe-3">الدفع</span><span role="columnheader" className="pe-3">الموظف المسؤول</span><span role="columnheader">الإجراء التالي</span>
+            </div>
+            <div role="rowgroup">
+              {loading && !data ? <p className="px-5 py-10 text-center text-muted-foreground">جاري تحميل الطلبات...</p> : null}
+              {!loading && data && visibleItems.length === 0 ? <p className="px-5 py-10 text-center font-semibold text-[var(--nh-success-ink)]">لا توجد طلبات مطابقة للبحث أو الفلتر.</p> : null}
+              {pageItems.map((item) => {
+                const s = signalOf(item);
+                const direct = nextStatus(item);
+                const kind = serviceOf(item, index);
+                const owner = ownerOf(item, index);
+                const canAssignToMe = item.source === "order" && deskOwner(item, index) === null && currentUser;
+                const claim = item.transferClaim;
+                return (
+                  <div role="row" key={`${item.source}-${item.id}`} className={cx("grid gap-3 border-b border-border px-5 py-4 last:border-0 lg:grid-cols-[22%_13%_13%_17%_15%_20%] lg:gap-0", s.level === "late" && "bg-[color-mix(in_srgb,var(--nh-danger-soft)_45%,var(--nh-surface))]")}>
+                    <div role="cell" className="min-w-0 lg:pe-3">
+                      <p className="break-words text-[15px] font-bold leading-6">{item.customerName}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2"><span className="font-mono text-[12.5px] font-semibold text-[var(--nh-ink-secondary)]" dir="ltr">{item.reference}</span><ServiceTag kind={kind} fallback={item.service} /></div>
+                      {item.phone ? <p className="mt-0.5 text-xs text-muted-foreground" dir="ltr">{item.phone}</p> : null}
+                    </div>
+                    <div role="cell" className="flex flex-wrap items-center gap-2 lg:block lg:pe-3">
+                      <SignalBadge signal={s} />
+                      <p className={cx("text-[13px] leading-5 lg:mt-1.5", s.level === "late" ? "font-bold text-[var(--nh-danger-ink)]" : "text-muted-foreground")} title={formatDateTime(item.updatedAt)}>{s.detail || ageText(item.ageHours)}</p>
+                    </div>
+                    <div role="cell" className="lg:pe-3"><span className="inline-flex h-6 items-center rounded-full bg-muted px-2.5 text-xs font-semibold text-[var(--nh-ink-secondary)]">{statusLabel(item.status)}</span></div>
+                    <div role="cell" className="min-w-0 text-[13px] leading-5 lg:pe-3">
+                      <p className={cx("font-bold", item.hasPaymentUnderReview ? "text-[var(--nh-info-ink)]" : item.paymentStatus === "CONFIRMED" || item.paymentStatus === "PAID" ? "text-[var(--nh-success-ink)]" : "text-[var(--nh-ink-secondary)]")}>{item.hasPaymentUnderReview ? "إيصال للمراجعة" : paymentLabel(item.paymentStatus)}</p>
+                      <p className="text-muted-foreground"><span dir="ltr" className="font-semibold text-foreground">{formatAmount(item.amount, item.currency)}</span>{claim?.payAmount != null ? <> · حُوِّل <span dir="ltr">{formatAmount(claim.payAmount, claim.payCurrency)}</span></> : null}</p>
+                    </div>
+                    <div role="cell" className="min-w-0 lg:pe-3">
+                      {owner.known
+                        ? <div className="flex items-center gap-2"><Avatar name={owner.name || "؟"} tone={owner.name ? (owner.name === currentUser?.fullName ? "gold" : "navy") : "warn"} /><div className="flex min-w-0 items-center gap-1.5"><span className={cx("min-w-0 break-words text-sm font-semibold leading-5", !owner.name && "text-[var(--nh-warning-ink)]")}>{owner.name || "غير مسند"}</span>{owner.name && owner.name === currentUser?.fullName ? <span className="shrink-0 rounded-full bg-[var(--nh-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--nh-primary-ink)]">أنت</span> : null}</div></div>
+                        : <p className="text-[13px] text-muted-foreground">يظهر في مساحة العمل</p>}
+                    </div>
+                    <div role="cell" className="grid justify-items-start gap-1.5">
+                      <p className="text-[13.5px] font-bold leading-5 text-[var(--nh-primary-ink)]">{index.egypt.get(item.id)?.nextAction || index.umrah.get(item.id)?.umrahQueue?.nextAction || item.nextAction.label}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {direct ? <button type="button" className={cx(btn.base, btn.primary, btn.sm)} onClick={() => void advanceOrder(item)} disabled={workingId === item.id}>{workingId === item.id ? "جارٍ التنفيذ..." : item.nextAction.label}</button> : null}
+                        {item.hasPaymentUnderReview ? <Link href="/admin/payment-review" className={cx(btn.base, btn.secondary, btn.sm)}><Receipt />مراجعة الدفع</Link> : null}
+                        {canAssignToMe ? <button type="button" className={cx(btn.base, btn.secondary, btn.sm)} onClick={() => void assignToMe(item)} disabled={workingId === item.id}><UserRound />{workingId === item.id ? "جارٍ الإسناد..." : "تعيين لي"}</button> : null}
+                        <Link href={actionTarget(item)} className={cx(btn.base, btn.ghost, btn.sm)} aria-label={`فتح ${item.reference}`}><ExternalLink />فتح</Link>
+                      </div>
+                      {item.hasPaymentUnderReview ? <p className="text-xs text-muted-foreground">الاعتماد في صفحة مراجعة الدفعات</p> : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {visibleItems.length > PAGE_SIZE ? (
+            <nav aria-label="صفحات الطلبات" className="flex items-center justify-between gap-3 border-t border-border px-5 py-3 text-[13px] text-muted-foreground">
+              <span>عرض <span dir="ltr">{currentPage * PAGE_SIZE + 1}–{Math.min(visibleItems.length, (currentPage + 1) * PAGE_SIZE)}</span> من <span dir="ltr">{visibleItems.length}</span></span>
+              <div className="flex items-center gap-1">
+                <button type="button" aria-label="الصفحة السابقة" className={cx(btn.base, btn.ghost, "size-9")} disabled={currentPage === 0} onClick={() => setPageIndex(currentPage - 1)}><ChevronRight /></button>
+                <span className="px-2 font-semibold text-foreground" dir="ltr">{currentPage + 1} / {pageCount}</span>
+                <button type="button" aria-label="الصفحة التالية" className={cx(btn.base, btn.ghost, "size-9")} disabled={currentPage >= pageCount - 1} onClick={() => setPageIndex(currentPage + 1)}><ChevronLeft /></button>
+              </div>
+            </nav>
+          ) : null}
+        </section>
         {/* ابدأ من هنا */}
         {focus.length ? (
           <section aria-labelledby="focus-title" className="overflow-hidden rounded-[14px] border border-border bg-card shadow-sm">
@@ -265,7 +533,7 @@ export function OperationsCenter() {
               <h2 id="focus-title" className="flex items-center gap-2 text-[17px] font-extrabold"><AlarmClock className="size-[18px] text-[var(--nh-gold-700)]" aria-hidden="true" />ابدأ من هنا</h2>
               <span className="text-[13px] text-muted-foreground">{Math.min(3, focus.length)} من {focus.length} {focus.length > 2 ? "نقاط" : "نقطة"} تحتاج انتباهًا</span>
             </div>
-            <div className="grid divide-y divide-border md:grid-cols-3 md:divide-x md:divide-y-0 md:divide-x-reverse">
+            <div className="grid divide-y divide-border sm:grid-cols-3 min-[1440px]:grid-cols-1">
               {focus.slice(0, 3).map((card) => (
                 <div key={card.key} className={cx("grid content-start gap-2.5 p-5", card.level === "late" && "bg-[color-mix(in_srgb,var(--nh-danger-soft)_40%,var(--nh-surface))]")}>
                   <div className="flex flex-wrap items-center justify-between gap-2"><SignalBadge signal={card.signal} /><ServiceTag kind={card.kind} /></div>
@@ -281,8 +549,10 @@ export function OperationsCenter() {
           </section>
         ) : null}
 
-        {/* Service and work queues */}
-        <section aria-label="قوائم العمل" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        </div>
+
+        <h2 className="text-lg font-bold">ملخص الأقسام قبل التصفية</h2>
+        <section aria-label="قوائم العمل" className={cx("grid grid-cols-2 gap-3 md:grid-cols-3", canServiceQueues ? "xl:grid-cols-6" : "xl:grid-cols-5")}>
           {tiles.map((tile) => {
             const Icon = tile.icon;
             const body = (
@@ -295,7 +565,12 @@ export function OperationsCenter() {
             const cls = "grid gap-2 rounded-[14px] border border-border bg-card p-4 text-start shadow-sm transition hover:border-[var(--nh-line-strong)] hover:shadow-md";
             return tile.href
               ? (tile.href.startsWith("#") ? <a key={tile.key} href={tile.href} className={cls}>{body}</a> : <Link key={tile.key} href={tile.href} className={cls}>{body}</Link>)
-              : <button key={tile.key} type="button" onClick={tile.onClick} className={cx(cls, tile.onClick && filter !== "ALL" && ((tile.key === "payments" && filter === "PAYMENT") || (tile.key === "late" && filter === "LATE") || (tile.key === "customer" && filter === "CUSTOMER") || (tile.key === "stalled" && filter === "STALLED") || (tile.key === "deliver" && filter === "URGENT")) && "border-primary ring-1 ring-primary")}>{body}</button>;
+              : !tile.onClick ? <div key={tile.key} className={cls}>{body}</div>
+              : <button key={tile.key} type="button" onClick={() => {
+                  clearFilters();
+                  tile.onClick?.();
+                  document.getElementById("desk-requests")?.scrollIntoView({ block: "start" });
+                }} className={cx(cls, filter !== "ALL" && ((tile.key === "customer" && filter === "CUSTOMER") || (tile.key === "stalled" && filter === "STALLED") || (tile.key === "deliver" && filter === "DELIVER")) && "border-primary ring-1 ring-primary")}>{body}</button>;
           })}
         </section>
 
@@ -348,101 +623,6 @@ export function OperationsCenter() {
           </div>
         ) : null}
 
-        {/* ما يحتاج إجراءً الآن */}
-        <section aria-labelledby="actions-title" className="rounded-[14px] border border-border bg-card shadow-sm">
-          <div className="flex flex-col gap-3 border-b border-border px-5 py-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <h2 id="actions-title" className="text-[17px] font-extrabold">ما يحتاج إجراءً الآن</h2>
-              <p className="mt-1 text-[13.5px] leading-6 text-muted-foreground">المتأخر عن موعده أولًا، ثم الدفعات والتسليمات والسفر القريب، ثم بقية الطلبات.</p>
-            </div>
-            <span className="self-start rounded-full bg-muted px-3 py-1 text-xs font-bold text-muted-foreground lg:self-auto">{visibleItems.length} من {items.length} طلب</span>
-          </div>
-
-          <div className="space-y-3 border-b border-border px-5 py-4">
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <div className="relative flex-1"><Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="بحث بالمرجع أو الاسم أو الهاتف أو الخدمة" aria-label="بحث في الطلبات" className="h-11 w-full rounded-[10px] border border-[var(--nh-line-strong)] bg-background ps-10 pe-3 text-sm outline-none transition focus:border-primary" /></div>
-              <div className="flex gap-2">
-                <div className="inline-flex rounded-[10px] bg-muted p-1" role="group" aria-label="الترتيب">
-                  {([["priority", "الأولوية"], ["recent", "الأحدث نشاطًا"]] as const).map(([key, text]) => <button key={key} type="button" aria-pressed={sortBy === key} onClick={() => setSortBy(key)} className={cx("h-9 rounded-[8px] px-3 text-[13px] font-semibold", sortBy === key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground")}>{text}</button>)}
-                </div>
-                <button type="button" className={cx(btn.base, btn.secondary, "h-11 px-4 text-sm")} aria-expanded={showFilters} onClick={() => setShowFilters((value) => !value)}><SlidersHorizontal />الفلاتر</button>
-              </div>
-            </div>
-            {showFilters ? <div className="grid gap-3 lg:grid-cols-3">
-              <select aria-label="نوع الأولوية" value={filter} onChange={(e) => setFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الطلبات</option><option value="LATE">متأخرة عن الموعد</option><option value="URGENT">أولوية عالية (دفع أو تسليم)</option><option value="PAYMENT">دفعات للمراجعة</option><option value="STALLED">بلا نشاط 24 ساعة+</option><option value="CUSTOMER">بانتظار العميل</option><option value="UNASSIGNED">بلا موظف (الطلبات المباشرة)</option></select>
-              <select aria-label="الخدمة" value={serviceFilter} onChange={(e) => setServiceFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الخدمات</option>{canServiceQueues ? <><option value="EGYPT">الموافقة الأمنية لمصر</option><option value="UMRAH">العمرة</option></> : null}{serviceOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
-              <select aria-label="الموظف" value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل الموظفين</option><option value="UNASSIGNED">بلا موظف</option>{employeeOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
-            </div> : null}
-            {showFilters ? <div className="grid gap-3 sm:grid-cols-3">
-              <select aria-label="حالة الدفع" value={paymentStatusFilter} onChange={(e) => setPaymentStatusFilter(e.target.value)} className="h-11 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm font-semibold outline-none"><option value="ALL">كل حالات الدفع</option>{paymentStatusOptions.map((value) => <option key={value} value={value}>{paymentLabel(value)}</option>)}</select>
-              <label className="flex h-11 items-center gap-2 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm text-muted-foreground">من<input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-full flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
-              <label className="flex h-11 items-center gap-2 rounded-[10px] border border-[var(--nh-line-strong)] bg-background px-3 text-sm text-muted-foreground">إلى<input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-full flex-1 bg-transparent text-sm text-foreground outline-none" /></label>
-            </div> : null}
-          </div>
-
-          {/* One DOM for every width: a 6-column grid from lg, stacked cards below. */}
-          <div role="table" aria-labelledby="actions-title">
-            <div role="row" className="hidden border-b border-border bg-muted px-5 py-3 text-[13px] font-semibold text-[var(--nh-ink-secondary)] lg:grid lg:grid-cols-[22%_13%_13%_17%_15%_20%] lg:gap-0">
-              <span role="columnheader" className="pe-3">العميل والطلب</span><span role="columnheader" className="pe-3">الأولوية</span><span role="columnheader" className="pe-3">الحالة</span><span role="columnheader" className="pe-3">الدفع</span><span role="columnheader" className="pe-3">الموظف المسؤول</span><span role="columnheader">الإجراء التالي</span>
-            </div>
-            <div role="rowgroup">
-              {loading && !data ? <p className="px-5 py-10 text-center text-muted-foreground">جاري تحميل الطلبات...</p> : null}
-              {!loading && visibleItems.length === 0 ? <p className="px-5 py-10 text-center font-semibold text-[var(--nh-success-ink)]">لا توجد طلبات مطابقة للبحث أو الفلتر.</p> : null}
-              {pageItems.map((item) => {
-                const s = signalOf(item);
-                const direct = nextStatus(item);
-                const kind = serviceOf(item, index);
-                const owner = ownerOf(item, index);
-                const canAssignToMe = item.source === "order" && !item.assignedUser && currentUser;
-                const claim = item.transferClaim;
-                return (
-                  <div role="row" key={`${item.source}-${item.id}`} className={cx("grid gap-3 border-b border-border px-5 py-4 last:border-0 lg:grid-cols-[22%_13%_13%_17%_15%_20%] lg:gap-0", s.level === "late" && "bg-[color-mix(in_srgb,var(--nh-danger-soft)_45%,var(--nh-surface))]")}>
-                    <div role="cell" className="min-w-0 lg:pe-3">
-                      <p className="break-words text-[15px] font-bold leading-6">{item.customerName}</p>
-                      <div className="mt-1 flex flex-wrap items-center gap-2"><span className="font-mono text-[12.5px] font-semibold text-[var(--nh-ink-secondary)]" dir="ltr">{item.reference}</span><ServiceTag kind={kind} fallback={item.service} /></div>
-                      {item.phone ? <p className="mt-0.5 text-xs text-muted-foreground" dir="ltr">{item.phone}</p> : null}
-                    </div>
-                    <div role="cell" className="flex flex-wrap items-center gap-2 lg:block lg:pe-3">
-                      <SignalBadge signal={s} />
-                      <p className={cx("text-[13px] leading-5 lg:mt-1.5", s.level === "late" ? "font-bold text-[var(--nh-danger-ink)]" : "text-muted-foreground")} title={formatDateTime(item.updatedAt)}>{s.detail || ageText(item.ageHours)}</p>
-                    </div>
-                    <div role="cell" className="lg:pe-3"><span className="inline-flex h-6 items-center rounded-full bg-muted px-2.5 text-xs font-semibold text-[var(--nh-ink-secondary)]">{statusLabel(item.status)}</span></div>
-                    <div role="cell" className="min-w-0 text-[13px] leading-5 lg:pe-3">
-                      <p className={cx("font-bold", item.hasPaymentUnderReview ? "text-[var(--nh-info-ink)]" : item.paymentStatus === "CONFIRMED" || item.paymentStatus === "PAID" ? "text-[var(--nh-success-ink)]" : "text-[var(--nh-ink-secondary)]")}>{item.hasPaymentUnderReview ? "إيصال للمراجعة" : paymentLabel(item.paymentStatus)}</p>
-                      <p className="text-muted-foreground"><span dir="ltr" className="font-semibold text-foreground">{formatAmount(item.amount, item.currency)}</span>{claim?.payAmount != null ? <> · حُوِّل <span dir="ltr">{formatAmount(claim.payAmount, claim.payCurrency)}</span></> : null}</p>
-                    </div>
-                    <div role="cell" className="min-w-0 lg:pe-3">
-                      {owner.known
-                        ? <div className="flex items-center gap-2"><Avatar name={owner.name || "؟"} tone={owner.name ? (owner.name === currentUser?.fullName ? "gold" : "navy") : "warn"} /><div className="flex min-w-0 items-center gap-1.5"><span className={cx("min-w-0 break-words text-sm font-semibold leading-5", !owner.name && "text-[var(--nh-warning-ink)]")}>{owner.name || "غير مسند"}</span>{owner.name && owner.name === currentUser?.fullName ? <span className="shrink-0 rounded-full bg-[var(--nh-primary-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--nh-primary-ink)]">أنت</span> : null}</div></div>
-                        : <p className="text-[13px] text-muted-foreground">يظهر في مساحة العمل</p>}
-                    </div>
-                    <div role="cell" className="grid justify-items-start gap-1.5">
-                      <p className="text-[13.5px] font-bold leading-5 text-[var(--nh-primary-ink)]">{index.egypt.get(item.id)?.nextAction || index.umrah.get(item.id)?.umrahQueue?.nextAction || item.nextAction.label}</p>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {direct ? <button type="button" className={cx(btn.base, btn.primary, btn.sm)} onClick={() => void advanceOrder(item)} disabled={workingId === item.id}>{workingId === item.id ? "جارٍ التنفيذ..." : item.nextAction.label}</button> : null}
-                        {item.hasPaymentUnderReview ? <Link href="/admin/payment-review" className={cx(btn.base, btn.secondary, btn.sm)}><Receipt />مراجعة الدفع</Link> : null}
-                        {canAssignToMe ? <button type="button" className={cx(btn.base, btn.secondary, btn.sm)} onClick={() => void assignToMe(item)} disabled={workingId === item.id}><UserRound />{workingId === item.id ? "جارٍ الإسناد..." : "تعيين لي"}</button> : null}
-                        <Link href={actionTarget(item)} className={cx(btn.base, btn.ghost, btn.sm)} aria-label={`فتح ${item.reference}`}><ExternalLink />فتح</Link>
-                      </div>
-                      {item.hasPaymentUnderReview ? <p className="text-xs text-muted-foreground">الاعتماد في صفحة مراجعة الدفعات</p> : null}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {visibleItems.length > PAGE_SIZE ? (
-            <nav aria-label="صفحات الطلبات" className="flex items-center justify-between gap-3 border-t border-border px-5 py-3 text-[13px] text-muted-foreground">
-              <span>عرض <span dir="ltr">{currentPage * PAGE_SIZE + 1}–{Math.min(visibleItems.length, (currentPage + 1) * PAGE_SIZE)}</span> من <span dir="ltr">{visibleItems.length}</span></span>
-              <div className="flex items-center gap-1">
-                <button type="button" aria-label="الصفحة السابقة" className={cx(btn.base, btn.ghost, "size-9")} disabled={currentPage === 0} onClick={() => setPageIndex(currentPage - 1)}><ChevronRight /></button>
-                <span className="px-2 font-semibold text-foreground" dir="ltr">{currentPage + 1} / {pageCount}</span>
-                <button type="button" aria-label="الصفحة التالية" className={cx(btn.base, btn.ghost, "size-9")} disabled={currentPage >= pageCount - 1} onClick={() => setPageIndex(currentPage + 1)}><ChevronLeft /></button>
-              </div>
-            </nav>
-          ) : null}
-        </section>
 
         {/* Payment summary (read-only) and team workload */}
         <div className={cx("grid gap-6", isManager && canServiceQueues && "lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]")}>
@@ -470,7 +650,12 @@ export function OperationsCenter() {
                   {team.people.map((person) => (
                     <li key={person.id} className="flex items-center gap-3 py-3">
                       <Avatar name={person.name} />
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{person.name}</span>
+                      <span className="grid min-w-0 flex-1 gap-1.5 text-sm font-semibold">
+                        <span className="truncate">{person.name}</span>
+                        <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted">
+                          <span className="block h-full rounded-full bg-primary" style={{ width: (100 * person.open / peakLoad) + "%" }} />
+                        </span>
+                      </span>
                       <span className="text-[13px] font-bold tabular-nums">{person.open} مفتوحة{person.late ? <span className="text-[var(--nh-danger-ink)]"> · {person.late} متأخرة</span> : null}</span>
                     </li>
                   ))}

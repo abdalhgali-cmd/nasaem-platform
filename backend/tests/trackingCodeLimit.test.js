@@ -41,6 +41,13 @@ function statusesUnder(env, count) {
 }
 
 describe("tracking code limiter", () => {
+  test("attempts to enter a code: 20 in production whatever the variable says", async () => {
+    const { resolveVerifyCodeLimit } = await import("../src/modules/contact-request-tracking/tracking-code-limit.js");
+    for (const NODE_ENV of ["production", "staging", undefined]) assert.equal(resolveVerifyCodeLimit({ NODE_ENV, TRACKING_CODE_RATE_LIMIT: "30" }), 20);
+    assert.equal(resolveVerifyCodeLimit({ NODE_ENV: "test" }), 20);
+    assert.equal(resolveVerifyCodeLimit({ NODE_ENV: "development", TRACKING_CODE_RATE_LIMIT: "30" }), 120);
+  });
+
   test("resolveTrackingCodeLimit honours the override only in test/development", async () => {
     const { resolveTrackingCodeLimit } = await import("../src/modules/contact-request-tracking/tracking-code-limit.js");
     assert.equal(resolveTrackingCodeLimit({ NODE_ENV: "production", TRACKING_CODE_RATE_LIMIT: "30" }), 5);

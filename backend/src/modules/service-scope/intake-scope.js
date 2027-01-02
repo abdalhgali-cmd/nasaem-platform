@@ -1,6 +1,5 @@
-// Which services accept NEW customer applications (owner decision, PR #151:
-// Umrah and Egypt security approval only; widened by the owner on 2026-11-10
-// to the published services listed in APPROVED_INTAKE_SCOPE below).
+// Which services accept NEW customer applications. The owner expanded the
+// rollout to all published agency services on 2026-12-11, including hotels.
 //
 // Enforced on the server for every public way to start an application:
 // POST /contact-requests, POST /intake-drafts/:token/submit,
@@ -18,10 +17,9 @@ import prisma from "../../config/database.js";
 import { deriveServiceKind } from "../contact-request-progress/request-progress.js";
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
 
-// Owner expanded the scope on 2026-11-10. An explicit environment list can
-// still restrict a staged rollout; inactive catalog records stay inactive.
-// Hotels stay postponed (owner decision 2026-11-11): HOTEL is not in the default.
-export const APPROVED_INTAKE_SCOPE = Object.freeze(["UMRAH", "EGYPT_CLEARANCE", "FLIGHT", "FERRY", "FAMILY_VISIT", "VISA", "GENERAL"]);
+// An explicit environment list can still restrict a staged rollout;
+// inactive catalog records and feature flags retain their own checks.
+export const APPROVED_INTAKE_SCOPE = Object.freeze(["UMRAH", "EGYPT_CLEARANCE", "FLIGHT", "HOTEL", "FERRY", "FAMILY_VISIT", "VISA", "GENERAL"]);
 
 export const SERVICE_NOT_OFFERED_MESSAGE =
   "هذه الخدمة غير متاحة للطلب حاليًا. اختر خدمة متاحة من القائمة أو تواصل مع الوكالة.";

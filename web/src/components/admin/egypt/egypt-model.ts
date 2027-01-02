@@ -26,6 +26,9 @@ export const FILTER_AR: Record<string, string> = {
   UNASSIGNED: "بلا موظف مسؤول",
   HIGH_PRIORITY: "أولوية عالية",
   PAST_DUE: "تجاوز موعد الإنجاز",
+  CHANGE_REQUESTED: "طلبات تغيير الموعد",
+  UNDER_LEAD_TIME: "أقل من المدة المعتادة للتعميم",
+  EMERGENCY: "تعميم طارئ",
 };
 export const PRIORITY_AR: Record<string, string> = { LOW: "منخفضة", NORMAL: "عادية", HIGH: "عالية", URGENT: "عاجلة" };
 export const EGYPT_PAYMENT_AR: Record<string, string> = { NOT_REQUIRED: "لا يوجد سعر", AWAITING_TRANSFER: "بانتظار التحويل", UNDER_REVIEW: "إيصال للمراجعة", CONFIRMED: "مؤكد" };
@@ -53,7 +56,14 @@ export type EgyptQueueRow = EgyptRow & {
   documentsFlagged: number;
   preparationComplete: boolean;
   preparationMissing: string[];
+  hoursLeft?: number | null;
+  circularTiming?: string;
+  emergency?: { state: string; targetAt: string | null; addonRequestId: string | null };
+  validity?: { months: number; startsOn: string | null; endsOn: string | null; expired: boolean; travelAfterExpiry: boolean };
+  openChange?: { id: string; label: string; status: string; statusText: string; requested: { entryDate?: string } | null } | null;
 };
+
+export const EMERGENCY_AR: Record<string, string> = { AVAILABLE: "متاح للعميل", AWAITING_PAYMENT: "اختاره العميل — بانتظار السداد", PAID: "مدفوع — أولوية", NEEDS_REVIEW: "الوقت أقصر من مدة الطارئ", REVIEW_REQUESTED: "طلب العميل مراجعة موعده القريب" };
 
 export type EgyptQueueResponse = {
   rows: EgyptQueueRow[];
@@ -116,11 +126,11 @@ export function deliverableFileUrl(apiUrl: string, requestId: string, deliverabl
 }
 
 /** Query string for GET /contact-requests/egypt/queue; empty values are omitted. */
-export type QueueFilters = { view: "schedule" | "queue"; stage: string; filter: string; entryMode: string; assignee: string; from: string; to: string; search: string };
-export const EMPTY_FILTERS: QueueFilters = { view: "schedule", stage: "", filter: "", entryMode: "", assignee: "", from: "", to: "", search: "" };
+export type QueueFilters = { view: "schedule" | "queue"; stage: string; filter: string; entryMode: string; assignee: string; route: string; from: string; to: string; search: string };
+export const EMPTY_FILTERS: QueueFilters = { view: "schedule", stage: "", filter: "", entryMode: "", assignee: "", route: "", from: "", to: "", search: "" };
 export function queueQuery(filters: QueueFilters) {
   const params = new URLSearchParams({ view: filters.view });
-  for (const key of ["stage", "filter", "entryMode", "assignee", "from", "to", "search"] as const) {
+  for (const key of ["stage", "filter", "entryMode", "assignee", "route", "from", "to", "search"] as const) {
     const value = filters[key].trim();
     if (value) params.set(key, value);
   }

@@ -63,7 +63,7 @@ export function cleanupScope({ includeFinancial = false, before = null } = {}) {
   }
   const createdBefore = (column) => (cutoff ? ` AND ${column} < '${cutoff}'::timestamptz` : "");
   const protectedOrders = `SELECT DISTINCT "orderId" FROM "Payment" WHERE "kind" = 'REFUND' OR "status" IN ('REFUNDED', 'PAID', 'PARTIAL') OR "refundOfPaymentId" IS NOT NULL`;
-  const protectedRequests = `SELECT "id" FROM "ContactRequest" WHERE "paymentStatus" = 'CONFIRMED' OR "id" IN (SELECT "contactRequestId" FROM "PaymentReceipt")`;
+  const protectedRequests = `SELECT "id" FROM "ContactRequest" WHERE "paymentStatus" = 'CONFIRMED' OR "id" IN (SELECT "contactRequestId" FROM "PaymentReceipt" WHERE "contactRequestId" IS NOT NULL)`;
   const deletableOrders = `SELECT "id" FROM "Order" WHERE TRUE${includeFinancial ? "" : ` AND "id" NOT IN (${protectedOrders})`}${createdBefore('"createdAt"')}`;
   const deletableRequests = `SELECT "id" FROM "ContactRequest" WHERE TRUE${includeFinancial ? "" : ` AND "id" NOT IN (${protectedRequests})`}${createdBefore('"createdAt"')}`;
   return {
@@ -74,6 +74,8 @@ export function cleanupScope({ includeFinancial = false, before = null } = {}) {
     deletableOrders,
     deletableRequests,
     owned: (column) => `"${column}" IN (${deletableRequests})`,
+    // The invoices of deletable requests and of deletable orders' payments.
+    receipts: `SELECT "id" FROM "PaymentReceipt" WHERE "contactRequestId" IN (${deletableRequests}) OR "paymentId" IN (SELECT "id" FROM "Payment" WHERE "orderId" IN (${deletableOrders}))`,
     drafts: `SELECT "id" FROM "IntakeDraft" WHERE TRUE${createdBefore('"createdAt"')}`,
     bookings: `SELECT id FROM flight_bookings WHERE (order_id IS NULL${createdBefore("created_at")}) OR order_id IN (${deletableOrders})`,
   };
@@ -138,7 +140,8 @@ async function requestFilePaths(db, scope) {
   const rows = await db.$queryRawUnsafe(`
     SELECT "storagePath" p FROM "ContactRequestDocument" WHERE ${scope.owned("contactRequestId")}
     UNION SELECT "storagePath" FROM "ContactRequestDeliverable" WHERE ${scope.owned("contactRequestId")}
-    UNION SELECT "storagePath" FROM "PaymentReceipt" WHERE "storagePath" IS NOT NULL AND ${scope.owned("contactRequestId")}
+    UNION SELECT "storagePath" FROM "PaymentReceipt" WHERE "storagePath" IS NOT NULL AND "id" IN (${scope.receipts})
+    UNION SELECT "storagePath" FROM "PaymentReceiptCorrection" WHERE "storagePath" IS NOT NULL AND "receiptId" IN (${scope.receipts})
     UNION SELECT "storagePath" FROM "ContactRequestDocument" WHERE "draftId" IN (${scope.drafts})
     UNION SELECT "storagePath" FROM "Document" WHERE "orderId" IN (${scope.deletableOrders})
     UNION SELECT provisional_ticket_path FROM flight_bookings WHERE provisional_ticket_path IS NOT NULL AND id IN (${scope.bookings})
@@ -153,6 +156,7 @@ async function remainingFilePaths(db) {
     SELECT "storagePath" p FROM "ContactRequestDocument"
     UNION SELECT "storagePath" FROM "ContactRequestDeliverable"
     UNION SELECT "storagePath" FROM "PaymentReceipt" WHERE "storagePath" IS NOT NULL
+    UNION SELECT "storagePath" FROM "PaymentReceiptCorrection" WHERE "storagePath" IS NOT NULL
     UNION SELECT "storagePath" FROM "Document"
     UNION SELECT "storagePath" FROM "SiteAsset"
     UNION SELECT provisional_ticket_path FROM flight_bookings WHERE provisional_ticket_path IS NOT NULL
@@ -178,6 +182,8 @@ export async function clearTestRequests(db = prisma, scope = cleanupScope(), { e
     deleted.requestNotifications = await tx.$executeRawUnsafe(
       `DELETE FROM "Notification" WHERE ${scope.owned("contactRequestId")} OR "orderId" IN (${scope.deletableOrders})`,
     );
+    // Order invoices first: a payment with an invoice cannot be deleted.
+    deleted.paymentReceipts = await tx.$executeRawUnsafe(`DELETE FROM "PaymentReceipt" WHERE "id" IN (${scope.receipts})`);
     // ContactRequest's own foreign keys cascade to everything the request
     // owns (with includeFinancial, its invoice and payment receipt too).
     deleted.contactRequests = await tx.$executeRawUnsafe(`DELETE FROM "ContactRequest" WHERE "id" IN (${scope.deletableRequests})`);

@@ -12,6 +12,7 @@ import {
   BankTransferPayment,
   normalizeSettlementOptions,
   type LegacyPaymentAccount,
+  type PaymentRate,
   type SettlementOption,
 } from "@/components/sections/payment-transfer";
 
@@ -81,6 +82,7 @@ export type PaymentSummary = {
   rejectionReason: string | null;
   accounts: LegacyPaymentAccount[];
   settlementOptions?: SettlementOption[];
+  paymentRate?: PaymentRate | null;
 };
 
 function paymentPath(requestId: string) {
@@ -210,6 +212,8 @@ export function RequestPaymentStep({
           currency={summary.currency}
           amountSdg={summary.amountSdg}
           options={options}
+          rate={summary.paymentRate}
+          rateUrl={`${paymentPath(requestId)}/rate`}
           invoiceVersion={summary.invoiceVersion}
           canUpload
           submitLabel="إرسال الطلب للمراجعة"

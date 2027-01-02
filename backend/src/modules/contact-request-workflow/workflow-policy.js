@@ -12,6 +12,8 @@
 import { requirementApplies } from "../requirements/requirement-conditions.js";
 import { isEgyptTravelTask } from "../contact-request-tracking/egypt-travel-tasks.js";
 import { requestPricingMode } from "../contact-request-pricing/fixed-price.js";
+import { flightPaymentLock } from "../flight-reservations/flight-policy.js";
+import { hasVisaApplication } from "../application-forms/application-forms.js";
 import { evaluateUmrahDelivery, isUmrahRequest, UMRAH_SERVICE_KINDS, UMRAH_VISA_KINDS } from "../umrah/umrah-delivery.js";
 
 export const ACTIONS = Object.freeze({
@@ -151,6 +153,19 @@ export function evaluateReadiness(request) {
   const rejected = [];
   const underReview = [];
   for (const requirement of applicable.filter((r) => !r.type || r.type === "DOCUMENT")) {
+    // Umrah: a per-guarantor file is owed by each guarantor.
+    const guarantors = requirement.scope === "GUARANTOR" ? [...(request.guarantors || [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)) : [];
+    if (guarantors.length > 0) {
+      guarantors.forEach((guarantor, index) => {
+        const own = documents.filter((d) => d.requirementId === requirement.id && (d.guarantorId === guarantor.id || (guarantors.length === 1 && !d.guarantorId)));
+        const who = ` — ${guarantor.fullName || `الضامن ${index + 1}`}`;
+        if (own.some((d) => d.status === "ACCEPTED")) return;
+        if (own.some((d) => d.status === "PENDING")) underReview.push(`${requirement.name}${who}`);
+        else if (own.some((d) => d.status === "REJECTED")) rejected.push(`${requirement.name}${who}`);
+        else missing.push(`${requirement.name}${who}`);
+      });
+      continue;
+    }
     const owners = requirement.scope === "TRAVELER" && travelers.length > 0 ? travelers.map((t) => t.id) : [null];
     owners.forEach((travelerId, index) => {
       const own = documents.filter((d) => d.requirementId === requirement.id && (travelerId === null || d.travelerId === travelerId));
@@ -162,7 +177,10 @@ export function evaluateReadiness(request) {
     });
   }
   // Any other uploaded document still waiting for a decision is review work too.
-  const extraPending = documents.filter((d) => d.status === "PENDING" && !applicable.some((r) => r.id === d.requirementId));
+  // Supporting documents (family visit) have their own states and never hold
+  // up the rest of the work.
+  const supporting = new Set((request.supportingDocuments || []).map((s) => s.documentId).filter(Boolean));
+  const extraPending = documents.filter((d) => d.status === "PENDING" && !supporting.has(d.id) && !applicable.some((r) => r.id === d.requirementId));
   for (const document of extraPending) underReview.push(document.label);
 
   if (missing.length) reasons.push({ code: "DOCUMENTS_MISSING", message: `مستندات مطلوبة لم تُرفع: ${missing.join("، ")}.` });
@@ -194,6 +212,13 @@ export function isFixedPrice(request) {
 }
 
 export function paymentLockReasons(request) {
+  const flight = flightPaymentLock(request);
+  if (flight) return [flight];
+  // A cancelled or departed sailing is not paid for.
+  const sailing = request.ferrySchedule;
+  if (sailing && ["CANCELLED", "DEPARTED"].includes(sailing.status) && !["UNDER_REVIEW", "CONFIRMED"].includes(request.paymentStatus)) {
+    return [{ code: "SAILING_UNAVAILABLE", message: sailing.status === "CANCELLED" ? "أُلغيت هذه الرحلة، فلا تدفع. تواصل مع الوكالة لاختيار رحلة أخرى." : "أبحرت هذه الرحلة، فالدفع مغلق." }];
+  }
   if (!isFixedPrice(request) || !request.pricingSnapshot?.paymentAfterDocumentReview) return [];
   if (request.paymentStatus === "UNDER_REVIEW" || request.paymentStatus === "CONFIRMED") return [];
   const readiness = evaluateReadiness(request);
@@ -226,7 +251,9 @@ export function evaluateDelivery(request) {
     return { complete, coveredTravelerIds, missingTravelerIds, reasons };
   }
   const published = deliveryDeliverables(request);
-  const travelers = request.travelers || [];
+  // A cancelled ticket is not awaited (ticket-cases/).
+  const cancelled = request.intakeData?.cancelledTravelerIds || [];
+  const travelers = (request.travelers || []).filter((t) => !cancelled.includes(t.id));
   if (travelers.length <= 1) {
     const onlyId = travelers[0]?.id;
     const covered = published.some((d) => !d.travelerIds?.length || (onlyId && d.travelerIds.includes(onlyId)));
@@ -257,7 +284,20 @@ export function evaluateDelivery(request) {
 export function executionBlockers(request) {
   if (isClosed(request)) return [{ code: "REQUEST_CLOSED", message: CLOSED_MESSAGE }];
   if (request.executionStartedAt) return [{ code: "ALREADY_STARTED", message: "تم تسجيل بدء التنفيذ لهذا الطلب مسبقًا." }];
-  return [...evaluatePayment(request).reasons, ...evaluateReadiness(request).reasons];
+  return [...evaluatePayment(request).reasons, ...umrahFullPaymentReasons(request), ...evaluateReadiness(request).reasons];
+}
+
+// Umrah (owner review 2026-12-14): full payment before execution, for every
+// package. The payment is confirmed in full (there is no partial
+// confirmation); a refund recorded before execution starts means the request
+// is no longer fully paid, so execution waits until the payment is settled
+// again. A refund after execution has started does not touch what is done.
+function umrahFullPaymentReasons(request) {
+  if (!isUmrahRequest(request) || request.paymentStatus !== "CONFIRMED") return [];
+  const refunded = (request.refunds || []).reduce((sum, refund) => sum + Number(refund.amount || 0), 0);
+  return refunded > 0
+    ? [{ code: "PAYMENT_NOT_FULL", message: "سُجّل استرداد على هذا الطلب؛ لا يبدأ تنفيذ العمرة إلا بعد سداد كامل المبلغ." }]
+    : [];
 }
 
 // What a request is. Recorded at submission (requestKind); never inferred
@@ -350,6 +390,10 @@ export function checkCoverage(request, travelerIds) {
   }
   if (travelers.length > 1 && ids.length === 0) {
     return { status: 400, code: "COVERAGE_REQUIRED", message: "حدّد المسافرين الذين يخصهم هذا الملف (أو جميعهم لملف مشترك)." };
+  }
+  const vessel = request.ferrySchedule?.vessel;
+  if (vessel && !vessel.groupTicket && ids.length > 1) {
+    return { status: 400, code: "TICKET_PER_PASSENGER", message: `تذاكر ${vessel.name} ملف مستقل لكل راكب.` };
   }
   return null;
 }
@@ -473,7 +517,9 @@ export function checkAction(action, request, context = {}) {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");
       // Once the circular is issued for a date, the customer can no longer
       // move it: only staff can (and the circular is re-issued).
-      if (circularState(request).status === "ISSUED") return refuse("CIRCULAR_ISSUED", "صدر التعميم بهذه البيانات؛ لتعديلها تواصل مع الوكالة.");
+      if (circularState(request).status === "ISSUED") return refuse("CIRCULAR_ISSUED", "صدر التعميم بهذه البيانات؛ لتغيير الموعد استخدم «طلب إعادة التعميم».");
+      // Submitted for this date: only an approved change request moves it.
+      if (circularState(request).status === "PROCESSING") return refuse("CIRCULAR_SUBMITTED", "قُدّم التعميم بهذا الموعد؛ لتغييره استخدم «تغيير موعد التعميم».");
       return null;
     case ACTIONS.ISSUE_APPROVAL: {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");
@@ -502,7 +548,7 @@ export function checkAction(action, request, context = {}) {
       if (!isEgyptClearanceCode(request.visaType?.code)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات الموافقة الأمنية لمصر.");
       return null;
     case ACTIONS.SET_VISA_STATE:
-      if (!isUmrahRequest(request)) return refuse("WRONG_SERVICE", "هذا الإجراء خاص بطلبات العمرة.");
+      if (!isUmrahRequest(request) && !hasVisaApplication(request)) return refuse("WRONG_SERVICE", "حالة تأشيرة المسافر غير متاحة لهذا الطلب.");
       // The same gates as publishing a visa: nothing is processed before the
       // documents are accepted, the payment is confirmed and execution started.
       if (!request.executionStartedAt) return refuse("EXECUTION_NOT_STARTED", "سجّل بدء التنفيذ قبل تحديث حالة تأشيرة المعتمر.");
@@ -525,13 +571,13 @@ export function allowedActions(request, { audience, role } = {}) {
   const candidates =
     audience === "customer"
       ? CUSTOMER_ACTIONS
-      : Object.keys(STAFF_ACTION_ROLES).filter((action) => !role || STAFF_ACTION_ROLES[action].includes(role));
+      : Object.keys(STAFF_ACTION_ROLES).filter((action) => !role || [role].flat().some((r) => STAFF_ACTION_ROLES[action].includes(r)));
   return candidates.filter((action) => {
     if (action === ACTIONS.SAVE_TRAVEL_PLAN && !isEgyptClearanceCode(request.visaType?.code)) return false;
     if (action === ACTIONS.REQUEST_FLIGHT_BOOKING && (!isEgyptClearanceCode(request.visaType?.code) || request.intakeData?.egyptFlight?.choice === "REQUEST")) return false;
-    if (action === ACTIONS.SET_VISA_STATE && (!isUmrahRequest(request) || !request.executionStartedAt)) return false;
+    if (action === ACTIONS.SET_VISA_STATE && ((!isUmrahRequest(request) && !hasVisaApplication(request)) || !request.executionStartedAt)) return false;
     if (action === ACTIONS.PUBLISH_DELIVERABLE && !(request.deliverables || []).some((d) => !isPublished(d))) return false;
-    if (action === ACTIONS.REVIEW_DOCUMENT && !(request.documents || []).some((d) => !d.supersededAt && d.classification !== "FINANCIAL_DOCUMENT" && (d.status === "PENDING" || !request.executionStartedAt || MANAGERS.includes(role)))) return false;
+    if (action === ACTIONS.REVIEW_DOCUMENT && !(request.documents || []).some((d) => !d.supersededAt && d.classification !== "FINANCIAL_DOCUMENT" && (d.status === "PENDING" || !request.executionStartedAt || [role].flat().some((r) => MANAGERS.includes(r))))) return false;
     // Offered when allowed for the version currently stored (what the
     // screen will display and send back).
     return checkAction(action, request, { invoiceVersion: request.invoice?.version }) === null;

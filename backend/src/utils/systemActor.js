@@ -4,8 +4,6 @@ import { hashPassword } from "./password.js";
 
 const SYSTEM_ACTOR_EMAIL = "system.customer-portal@nasaem-platform.local";
 
-let cachedId = null;
-
 // Order/OrderStatusHistory require a real staff User as the actor
 // (changedByUserId/assignedUserId reference User, not Customer) — a
 // constraint that predates this feature and every existing Order-creating
@@ -23,36 +21,30 @@ let cachedId = null;
 // user-picker queries that filter on status/role) with an unusable random
 // password hash. It is a marker in ActivityLog/OrderStatusHistory, not a
 // working account.
-export async function getSystemActorId() {
-  if (cachedId) return cachedId;
+// Use the caller's transaction when present: opening a second connection
+// while holding checkout locks can exhaust a small pool. Never cache an ID
+// created inside a transaction that may still roll back.
+export async function getSystemActorId(tx = null) {
+  if (!tx) return prisma.$transaction((client) => getSystemActorId(client));
+  const find = () => tx.user.findUnique({ where: { email: SYSTEM_ACTOR_EMAIL }, select: { id: true } });
+  const existing = await find();
+  if (existing) return existing.id;
 
-  const existing = await prisma.user.findUnique({ where: { email: SYSTEM_ACTOR_EMAIL }, select: { id: true } });
-  if (existing) {
-    cachedId = existing.id;
-    return cachedId;
-  }
-
-  try {
-    const created = await prisma.user.create({
-      data: {
-        employeeNo: "SYS-CUSTOMER-PORTAL",
-        fullName: "نظام حساب العميل (تلقائي)",
-        email: SYSTEM_ACTOR_EMAIL,
-        passwordHash: await hashPassword(randomUUID()),
-        role: "EMPLOYEE",
-        status: "INACTIVE",
-      },
-      select: { id: true },
-    });
-    cachedId = created.id;
-    return cachedId;
-  } catch (error) {
-    // Two concurrent first-callers can both miss the findUnique above and
-    // race to create it; the loser hits the unique email constraint and
-    // simply re-reads what the winner just created.
-    const fallback = await prisma.user.findUnique({ where: { email: SYSTEM_ACTOR_EMAIL }, select: { id: true } });
-    if (!fallback) throw error;
-    cachedId = fallback.id;
-    return cachedId;
-  }
+  // Only cold creation needs serialization; a unique-conflict catch cannot
+  // safely recover inside an already-aborted PostgreSQL transaction.
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${SYSTEM_ACTOR_EMAIL}))::text`;
+  const concurrent = await find();
+  if (concurrent) return concurrent.id;
+  const created = await tx.user.create({
+    data: {
+      employeeNo: "SYS-CUSTOMER-PORTAL",
+      fullName: "نظام حساب العميل (تلقائي)",
+      email: SYSTEM_ACTOR_EMAIL,
+      passwordHash: await hashPassword(randomUUID()),
+      role: "EMPLOYEE",
+      status: "INACTIVE",
+    },
+    select: { id: true },
+  });
+  return created.id;
 }

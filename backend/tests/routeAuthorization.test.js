@@ -29,6 +29,7 @@ const PUBLIC_ROUTES = new Set([
   // (X-Payment-Access) is required — paymentAccess.test.js.
   "GET /api/contact-requests/:id/payment-access",
   "POST /api/contact-requests/:id/payment-access/receipt",
+  "POST /api/contact-requests/:id/payment-access/rate",
   "POST /api/tracking/request-code",
   "POST /api/tracking/verify-code",
   "POST /api/tracking/logout",
@@ -42,6 +43,12 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/services/public/packages",
   "GET /api/services/:serviceId/requirements/public",
   "GET /api/visa-types/:visaTypeId/requirements/public",
+  // Validity and payment notice shown on the Egypt form (egypt-terms.js).
+  "GET /api/egypt-terms/public",
+  // What a service asks for and a stateless check of the answers.
+  "GET /api/application-forms/:itemId",
+  "POST /api/application-forms/:itemId/check",
+  "POST /api/application-forms/:itemId/passport",
   "GET /api/site-assets",
   "GET /api/site-assets/:key/file",
   "GET /api/flights/search",
@@ -54,6 +61,8 @@ const PUBLIC_ROUTES = new Set([
   "GET /api/theme/public",
   "GET /api/settings/public",
   "GET /api/ferries/public",
+  "GET /api/flights/booking/offers",
+  "GET /api/flights/booking/calendar",
   "GET /api/airlines/public",
   "GET /api/airports/search",
   "GET /api/feature-flags/public",

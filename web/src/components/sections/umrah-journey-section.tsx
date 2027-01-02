@@ -32,9 +32,13 @@ export type UmrahJourney = {
     name: string;
     visa: "ISSUED" | "IN_PROGRESS" | "PENDING" | "DELAYED" | "REJECTED";
     // Delayed / rejected only: the reason staff gave and the next follow-up day.
+    visaNote?: string;
     visaReason?: string | null;
     visaFollowUpAt?: string | null;
     visaFiles: JourneyFile[];
+    // Recorded by staff, shown once the visa is issued.
+    visaNumber?: string;
+    visaIssuedAt?: string | null;
     services?: "DELIVERED" | "PREPARING" | "PENDING";
     serviceFiles?: JourneyFile[];
   }[];
@@ -48,8 +52,90 @@ export type UmrahJourney = {
     nextStepLabel: string | null;
   };
   primaryAction: { key: string; label: string } | null;
-  ticketBooking?: { available: boolean; inquiryId: string | null; status: string | null; mode: "AIR" | "SEA" };
+  ticketBooking?: { available: boolean; inquiryId: string | null; status: string | null; mode: "AIR" | "SEA"; modes?: ("AIR" | "SEA")[] };
+  // The 13-stage lifecycle (backend umrah-lifecycle.js) and any refund recorded.
+  lifecycle?: { key: string; label: string };
+  refund?: { paid: number; refunded: number; remaining: number; fullyRefunded: boolean };
+  // Flight/sea packages only: the trip the agency arranged (null until added).
+  travelPlan?: TravelPlan | null;
+  group?: UmrahGroup;
 };
+
+// The published program of the group (backend umrah-group-schedule.js).
+type UmrahGroup = {
+  name: string; code: string; mode: "AIR" | "SEA" | null; postponed: boolean; departureAt: string | null; returnAt: string | null;
+  events: { kind: string; kindLabel: string; title: string; startsAt: string; endsAt: string | null; place: string | null; mapUrl: string | null; notes: string | null }[];
+  lastChange: { reason: string; postponed: boolean; previousDepartureAt: string | null; at: string } | null;
+};
+
+type TravelPlan = {
+  carrier: string | null; tripNumber: string | null; departureCity: string | null; departurePlace: string | null;
+  departureAt: string | null; returnAt: string | null; makkahHotel: string | null; madinahHotel: string | null;
+  transport: string | null; meetingPoint: string | null; instructions: string | null; contactNumbers: string | null;
+};
+
+const TRIP_ROWS: { key: keyof TravelPlan; label: string; when?: boolean; ltr?: boolean }[] = [
+  { key: "carrier", label: "الناقل" },
+  { key: "tripNumber", label: "رقم الرحلة", ltr: true },
+  { key: "departureCity", label: "مدينة المغادرة" },
+  { key: "departurePlace", label: "مكان المغادرة" },
+  { key: "departureAt", label: "موعد المغادرة", when: true },
+  { key: "returnAt", label: "موعد العودة", when: true },
+  { key: "makkahHotel", label: "فندق مكة" },
+  { key: "madinahHotel", label: "فندق المدينة" },
+  { key: "transport", label: "النقل" },
+  { key: "meetingPoint", label: "نقطة التجمع" },
+  { key: "contactNumbers", label: "أرقام التواصل", ltr: true },
+];
+
+function TripDetails({ plan }: { plan: TravelPlan | null }) {
+  if (!plan) return <p className="text-sm text-muted-foreground" data-testid="umrah-travel-plan-pending">ستضيف الوكالة تفاصيل الرحلة (الناقل والفنادق ونقطة التجمع) هنا عند اعتمادها.</p>;
+  const rows = TRIP_ROWS.filter((row) => plan[row.key]);
+  const fmt = (value: string) => new Date(value).toLocaleString("ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short" });
+  return (
+    <div className="space-y-2">
+      <dl className="grid grid-cols-2 gap-2 text-sm">
+        {rows.map((row) => (
+          <div key={row.key} className="rounded-lg bg-muted/60 p-2">
+            <dt className="text-xs text-muted-foreground">{row.label}</dt>
+            <dd className="font-bold" dir={row.ltr ? "ltr" : undefined} data-testid={`umrah-trip-${row.key}`}>{row.when ? fmt(plan[row.key] as string) : plan[row.key]}</dd>
+          </div>
+        ))}
+      </dl>
+      {plan.instructions ? <p className="whitespace-pre-line rounded-lg border border-border p-2 text-sm" data-testid="umrah-trip-instructions">{plan.instructions}</p> : null}
+    </div>
+  );
+}
+
+const groupTime = (value: string | null) => (value ? new Date(value).toLocaleString("ar-EG-u-nu-latn", { timeZone: "Africa/Khartoum", weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) : "تُحدد لاحقًا");
+
+function GroupProgram({ group }: { group: UmrahGroup }) {
+  return (
+    <section aria-label="برنامج الفوج" className="space-y-3 rounded-xl border border-border p-3" data-testid="umrah-group">
+      <h4 className="text-sm font-bold text-primary">برنامج الفوج: {group.name}</h4>
+      {group.lastChange ? (
+        <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200" role="status" data-testid="umrah-group-change">
+          <b>{group.lastChange.postponed ? "أُجّل موعد الفوج" : "تغيّرت مواعيد الفوج"}.</b> {group.lastChange.reason}. {group.lastChange.previousDepartureAt ? <>الموعد السابق: {groupTime(group.lastChange.previousDepartureAt)}. </> : null}طلبك وباقتك كما هما.
+        </p>
+      ) : null}
+      <dl className="grid gap-2 text-sm sm:grid-cols-2">
+        <div><dt className="text-xs text-muted-foreground">المغادرة</dt><dd className="font-bold" data-testid="umrah-group-departure">{groupTime(group.departureAt)}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">العودة</dt><dd className="font-bold">{groupTime(group.returnAt)}</dd></div>
+      </dl>
+      <ol className="space-y-3 border-s-2 border-[#fab60d] ps-4">
+        {group.events.map((event, index) => (
+          <li key={`${event.startsAt}-${index}`} className="text-sm">
+            <time dateTime={event.startsAt} className="text-xs text-muted-foreground">{groupTime(event.startsAt)}</time>
+            <p className="font-bold">{event.title}</p>
+            {event.place ? <p>{event.place}{event.mapUrl ? <> — <a href={event.mapUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary underline-offset-4 hover:underline">الموقع على الخريطة</a></> : null}</p> : null}
+            {event.notes ? <p className="text-muted-foreground">{event.notes}</p> : null}
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-muted-foreground">المواعيد بتوقيت السودان.</p>
+    </section>
+  );
+}
 
 const VISA_STATE = { ISSUED: "صدرت التأشيرة", IN_PROGRESS: "قيد الإجراءات", PENDING: "لم تبدأ بعد", DELAYED: "تأشيرة متأخرة", REJECTED: "تأشيرة مرفوضة" } as const;
 const SERVICE_STATE = { DELIVERED: "سُلّمت الخدمات", PREPARING: "قيد التجهيز", PENDING: "لم تبدأ بعد" } as const;
@@ -185,18 +271,18 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
     target.focus({ preventScroll: true });
   }
 
-  async function requestTickets() {
+  async function requestTickets(mode: "AIR" | "SEA") {
     if (bookingInFlight.current) return;
     bookingInFlight.current = true;
     setBookingPending(true);
     setBookingMessage("");
     try {
       if (channel === "account") {
-        const data = await customerApi<{ inquiryId: string }>(`/customer/requests/${encodeURIComponent(requestId)}/umrah/tickets`, { method: "POST" });
+        const data = await customerApi<{ inquiryId: string }>(`/customer/requests/${encodeURIComponent(requestId)}/umrah/tickets`, { method: "POST", body: { mode } });
         setInquiryId(data.inquiryId);
       } else {
         const response = await fetch(`${API_URL}/tracking/requests/${requestId}/umrah/tickets`, {
-          method: "POST", credentials: "include", headers: { "X-Requested-With": "XMLHttpRequest" }, signal: AbortSignal.timeout(20_000),
+          method: "POST", credentials: "include", headers: { "X-Requested-With": "XMLHttpRequest", "Content-Type": "application/json" }, body: JSON.stringify({ mode }), signal: AbortSignal.timeout(20_000),
         });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload?.message || "تعذّر إرسال طلب الحجز؛ حاول مجددًا.");
@@ -214,49 +300,16 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
   return (
     <section className="mt-3 grid gap-4 rounded-2xl border border-border bg-background p-4" aria-labelledby={`umrah-title-${requestId}`} data-testid="umrah-journey">
       <header className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-[#d6aa4b]" aria-hidden>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-[#fab60d]" aria-hidden>
           <Landmark className="size-5" />
         </span>
         <div>
           <h3 id={`umrah-title-${requestId}`} className="text-base font-bold text-primary">{journey.title}</h3>
-          <p className="text-sm font-semibold text-[#b88a2a]" role="status" data-testid="umrah-status">{journey.status}</p>
+          <p className="text-sm font-semibold text-[#8a5f00]" role="status" data-testid="umrah-status">{journey.status}</p>
         </div>
       </header>
 
-      <dl className="grid grid-cols-2 gap-2 text-sm">
-        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">رقم الطلب</dt><dd className="break-all font-mono text-xs font-bold" data-testid="umrah-reference">{journey.reference}</dd></div>
-        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">الباقة</dt><dd className="font-bold">{journey.packageLabel}</dd></div>
-        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">عدد المعتمرين</dt><dd className="font-bold">{journey.pilgrimCount}</dd></div>
-        {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
-      </dl>
-
-      <ol className="grid" aria-label="مراحل رحلتك" data-testid="umrah-stages">
-        {journey.stages.map((stage, index) => (
-          <li
-            key={stage.key}
-            className={`relative flex items-start gap-3 pb-3 ${stage.state === "not_included" ? "opacity-60" : ""}`}
-            aria-current={stage.state === "current" ? "step" : undefined}
-            data-state={stage.state}
-          >
-            {index < journey.stages.length - 1 ? (
-              <span aria-hidden className={`absolute top-6 bottom-0.5 w-0.5 start-[10px] ${stage.state === "done" ? "bg-[#d6aa4b]" : "bg-border"}`} />
-            ) : null}
-            <span
-              aria-hidden
-              className={`grid size-[22px] shrink-0 place-items-center rounded-full border-2 ${stage.state === "done" ? "border-[#d6aa4b] bg-[#d6aa4b] text-white" : stage.state === "current" ? "border-primary bg-background ring-4 ring-primary/10" : "border-border bg-background"}`}
-            >
-              {stage.state === "done" ? <Check className="size-3" /> : null}
-            </span>
-            <span className="grid gap-0.5">
-              <b className={`text-sm ${stage.state === "current" ? "text-primary" : "text-foreground"}`}>{stage.label}</b>
-              {stage.state === "current" && stage.status ? <small className="text-xs text-muted-foreground">{stage.status}</small> : null}
-              {stage.state === "not_included" ? <small className="text-xs text-muted-foreground">غير مشمولة في باقتك</small> : null}
-              <span className="sr-only"> — {STAGE_STATE[stage.state]}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-
+      {/* What to do now, then the files; the offer of tickets never comes before them. */}
       <div className={`grid gap-2 rounded-xl border p-3 ${now.actionRequired ? "border-amber-300 bg-amber-50" : "border-border bg-card"}`} data-testid="umrah-now">
         <h4 className="text-sm font-bold text-primary">ماذا يحدث الآن؟</h4>
         {now.stepLabel ? <p className="text-sm"><span className="text-xs text-muted-foreground">المرحلة الحالية: </span><b>{now.stepLabel}</b></p> : null}
@@ -272,7 +325,7 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
             hidden
             type="button"
             onClick={runAction}
-            className="min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground outline-none transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-[#d6aa4b]"
+            className="min-h-11 w-full rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground outline-none transition hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-[#fab60d]"
             data-testid="umrah-action"
             data-action={journey.primaryAction.key}
           >
@@ -296,6 +349,12 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
                   <Stamp className="size-3.5" aria-hidden />
                   {VISA_STATE[pilgrim.visa]}
                 </span>
+                {pilgrim.visaNumber ? (
+                  <span className="text-xs text-muted-foreground" data-testid="umrah-visa-number">
+                    رقم التأشيرة: <span dir="ltr" className="font-bold text-foreground">{pilgrim.visaNumber}</span>
+                    {pilgrim.visaIssuedAt ? <> — صدرت <span dir="ltr">{String(pilgrim.visaIssuedAt).slice(0, 10)}</span></> : null}
+                  </span>
+                ) : null}
                 {pilgrim.services ? (
                   <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${BADGE[pilgrim.services]}`}>
                     <Package className="size-3.5" aria-hidden />
@@ -303,6 +362,7 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
                   </span>
                 ) : null}
               </div>
+              {pilgrim.visaNote ? <p className="text-xs text-muted-foreground">{pilgrim.visaNote}</p> : null}
               {pilgrim.visa === "DELAYED" || pilgrim.visa === "REJECTED" ? (
                 <p className="text-sm" role="status" data-testid="umrah-visa-reason">
                   {pilgrim.visaReason ? <span>{pilgrim.visaReason}. </span> : null}
@@ -321,13 +381,65 @@ export function UmrahJourneySection({ requestId, journey, onActionComplete, chan
         </ul>
         {anyFiles ? null : <p className="mt-2 text-xs text-muted-foreground">تظهر هنا التأشيرات ومستندات الخدمات فور نشرها.</p>}
       </div>
+
+      {journey.travelPlan !== undefined ? (
+        <section aria-label="تفاصيل الرحلة" className="space-y-2" data-testid="umrah-travel-plan">
+          <h3 className="text-sm font-bold">تفاصيل الرحلة</h3>
+          <TripDetails plan={journey.travelPlan ?? null} />
+        </section>
+      ) : null}
+
+      {journey.group ? <GroupProgram group={journey.group} /> : null}
+
+      <ol className="grid" aria-label="مراحل رحلتك" data-testid="umrah-stages">
+        {journey.stages.map((stage, index) => (
+          <li
+            key={stage.key}
+            className={`relative flex items-start gap-3 pb-3 ${stage.state === "not_included" ? "opacity-60" : ""}`}
+            aria-current={stage.state === "current" ? "step" : undefined}
+            data-state={stage.state}
+          >
+            {index < journey.stages.length - 1 ? (
+              <span aria-hidden className={`absolute top-6 bottom-0.5 w-0.5 start-[10px] ${stage.state === "done" ? "bg-[#fab60d]" : "bg-border"}`} />
+            ) : null}
+            <span
+              aria-hidden
+              className={`grid size-[22px] shrink-0 place-items-center rounded-full border-2 ${stage.state === "done" ? "border-[#fab60d] bg-[#fab60d] text-white" : stage.state === "current" ? "border-primary bg-background ring-4 ring-primary/10" : "border-border bg-background"}`}
+            >
+              {stage.state === "done" ? <Check className="size-3" /> : null}
+            </span>
+            <span className="grid gap-0.5">
+              <b className={`text-sm ${stage.state === "current" ? "text-primary" : "text-foreground"}`}>{stage.label}</b>
+              {stage.state === "current" && stage.status ? <small className="text-xs text-muted-foreground">{stage.status}</small> : null}
+              {stage.state === "not_included" ? <small className="text-xs text-muted-foreground">غير مشمولة في باقتك</small> : null}
+              <span className="sr-only"> — {STAGE_STATE[stage.state]}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+
+      <dl className="grid grid-cols-2 gap-2 text-sm">
+        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">رقم الطلب</dt><dd className="break-all font-mono text-xs font-bold" data-testid="umrah-reference">{journey.reference}</dd></div>
+        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">الباقة</dt><dd className="font-bold">{journey.packageLabel}</dd></div>
+        <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">عدد المعتمرين</dt><dd className="font-bold">{journey.pilgrimCount}</dd></div>
+        {journey.lifecycle ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">مرحلة الطلب</dt><dd className="font-bold" data-testid="umrah-lifecycle" data-stage={journey.lifecycle.key}>{journey.lifecycle.label}</dd></div> : null}
+        {journey.refund && journey.refund.refunded > 0 ? <div className="col-span-2 rounded-lg bg-amber-50 p-2 dark:bg-amber-950/30"><dt className="text-xs text-muted-foreground">الاسترداد</dt><dd className="font-bold" data-testid="umrah-refund">استُرد {journey.refund.refunded.toLocaleString("en-US")} من {journey.refund.paid.toLocaleString("en-US")}</dd></div> : null}
+        {updated ? <div className="rounded-lg bg-muted/60 p-2"><dt className="text-xs text-muted-foreground">آخر تحديث</dt><dd className="font-bold">{updated}</dd></div> : null}
+      </dl>
+
       {journey.ticketBooking?.available || journey.ticketBooking?.inquiryId || inquiryId ? (
         <div className="mt-4 rounded-lg border border-border p-3" data-testid="umrah-ticket-booking">
           <h4 className="font-bold">حجز التذاكر بعد صدور التأشيرات</h4>
-          <p className="my-2 text-sm text-muted-foreground">خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز.</p>
+          <p className="my-2 text-sm text-muted-foreground">خدمة اختيارية؛ يؤكد موظف الوكالة السعر والتوفر قبل الحجز. تأشيراتك متاحة للتنزيل في كل الأحوال.</p>
           {journey.ticketBooking?.inquiryId || inquiryId ? (
             <p role="status">أُرسل طلب الحجز إلى الوكالة. رقم الطلب: <bdi>{journey.ticketBooking?.inquiryId || inquiryId}</bdi></p>
-          ) : <button type="button" disabled={bookingPending} onClick={requestTickets} className="min-h-11 rounded-lg border border-border px-3 font-semibold text-primary disabled:opacity-50">{bookingPending ? "جارٍ إرسال الطلب…" : `طلب حجز تذاكر ${journey.ticketBooking?.mode === "SEA" ? "البحر" : "الطيران"} من الوكالة`}</button>}
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {(journey.ticketBooking?.modes ?? [journey.ticketBooking?.mode ?? "AIR"]).map((mode) => (
+                <button key={mode} type="button" disabled={bookingPending} onClick={() => void requestTickets(mode)} className="min-h-11 rounded-lg border border-border px-3 font-semibold text-primary disabled:opacity-50">{bookingPending ? "جارٍ إرسال الطلب…" : `طلب حجز تذاكر ${mode === "SEA" ? "البحر" : "الطيران"} من الوكالة`}</button>
+              ))}
+            </div>
+          )}
           {bookingMessage ? <p role="alert" className="mt-2 text-sm text-destructive">{bookingMessage}</p> : null}
         </div>
       ) : null}

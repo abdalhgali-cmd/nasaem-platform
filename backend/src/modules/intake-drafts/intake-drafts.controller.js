@@ -1,3 +1,5 @@
+import { PRICE_UNAVAILABLE_MESSAGE } from "../contact-request-pricing/fixed-price.js";
+import { GUARANTOR_ERROR_MESSAGES } from "../umrah/umrah-guarantors.js";
 import {
   addDraftDocumentSchema,
   createDraftSchema,
@@ -22,6 +24,9 @@ import { newApplicationRefusal, SERVICE_NOT_OFFERED_MESSAGE } from "../service-s
 // tracking/contact-request controllers already short-circuit their own
 // service error codes.
 const DRAFT_ERROR_RESPONSES = {
+  PRICE_UNAVAILABLE: { status: 409, message: PRICE_UNAVAILABLE_MESSAGE },
+  DUPLICATE_TRAVELER: { status: 400, message: "رقم جواز مكرر داخل الطلب نفسه. لكل مسافر جواز واحد؛ احذف التكرار أو صحّح الرقم." },
+  FEATURE_DISABLED: { status: 403, message: "هذه الخدمة غير متاحة للطلب حاليًا." },
   SERVICE_INTAKE_INCOMPLETE: { status: 400, message: "أكمل معلومات الخدمة المطلوبة وبيانات المتقدمين قبل إرسال الطلب." },
   NOT_FOUND: { status: 404, message: "الطلب غير موجود" },
   EXPIRED: { status: 410, message: "انتهت صلاحية هذا الطلب، يرجى بدء طلب جديد" },
@@ -34,12 +39,15 @@ const DRAFT_ERROR_RESPONSES = {
     status: 400,
     message: "أكمل بيانات كل مسافر وارفع جوازه قبل إرسال طلب الموافقة.",
   },
+  EGYPT_TRIP_REQUIRED: { status: 400, message: "أكمل بيانات الرحلة (مدينة المغادرة والوجهة وتاريخ السفر) لاختيار الموافقة مع التذكرة، أو اختر «موافقة فقط»." },
+  APPLICATION_DETAILS_REQUIRED: { status: 400, message: "هذه الخدمة تحتاج بيانات سفر إضافية. حدّث التطبيق أو قدّم الطلب من موقع نسائم الحرمين." },
   EGYPT_VARIANT_UNAVAILABLE: { status: 409, message: "هذا النوع من الموافقة غير متاح للحجز حاليًا." },
   FIXED_TOTAL_REQUIRED: { status: 400, message: "أكّد الإجمالي النهائي قبل إرسال الطلب." },
   ENTRY_MODE_MISMATCH: { status: 400, message: "طريقة الدخول المرسلة لا تطابق نوع الموافقة المختار. اختر النوع الصحيح ثم أعد الإرسال." },
   ENTRY_MODE_INVALID: { status: 400, message: "طريقة الدخول غير صحيحة. اختر الطيران أو المعبر." },
   GUARANTOR_PHONE_INVALID: { status: 400, message: "رقم هاتف الضامن غير صحيح." },
   GUARANTOR_PHONE_REQUIRED: { status: 400, message: "رقم هاتف الضامن إلزامي لإرسال طلب العمرة." },
+  ...Object.fromEntries(Object.entries(GUARANTOR_ERROR_MESSAGES).map(([code, message]) => [code, { status: code === "GUARANTOR_PILGRIM_LIMIT_ACROSS" ? 409 : 400, message }])),
   UMRAH_PACKAGE_SELECTION_INVALID: { status: 400, message: "طلب باقة العمرة لا يقبل نوع تأشيرة منفصلًا. اختر باقة العمرة وأعد المحاولة." },
   UMRAH_PASSPORT_REQUIRED: { status: 400, message: "ارفع جواز سفر لكل معتمر قبل إرسال الطلب." },
   UMRAH_TRAVELERS_REQUIRED: { status: 400, message: "أكمل اسم كل معتمر وفق العدد المحدد للطلب." },
@@ -132,6 +140,7 @@ export async function storeDraftDocument(req, res, next) {
       file: req.file,
       requirementId: parsed.data.requirementId,
       travelerIndex: parsed.data.travelerIndex,
+      guarantorIndex: parsed.data.guarantorIndex,
     });
 
     const errorResponse = respondToDraftError(res, result);

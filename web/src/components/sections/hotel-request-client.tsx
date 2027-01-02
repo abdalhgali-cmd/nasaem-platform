@@ -23,10 +23,11 @@ export function HotelRequestClient() {
 
   React.useEffect(() => {
     fetch(`${API_URL}/services/public`)
-      .then((r) => r.json())
+      .then((r) => { if (!r.ok) throw new Error("catalog unavailable"); return r.json(); })
       .then((payload) => {
-        const hotel = (payload?.data?.services ?? []).find((item: { code?: string }) => item.code === "SVC-HOTEL");
+        const hotel = (payload?.data?.services ?? []).find((item: { code?: string; active?: boolean }) => item.code === "SVC-HOTEL" && item.active !== false);
         setServiceId(hotel?.id ?? "");
+        if (!hotel) setError("خدمة الفنادق غير متاحة للطلب حاليًا.");
       })
       .catch(() => setError("تعذر تحميل خدمة الفنادق، حاول تحديث الصفحة."))
       .finally(() => setLoading(false));
@@ -83,7 +84,7 @@ export function HotelRequestClient() {
 
   return (
     <>
-      <section className="bg-primary py-16 text-primary-foreground">
+      <section className="bg-primary py-9 text-primary-foreground">
         <Container>
           <div className="mx-auto max-w-4xl text-center">
             <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-white/10"><Hotel className="size-7" /></div>

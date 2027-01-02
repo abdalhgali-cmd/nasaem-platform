@@ -1,4 +1,5 @@
 import prisma from "../../config/database.js";
+import { applicationWarnings } from "../application-forms/application-requests.js";
 import { trackingScope } from "../../utils/publicOrganization.js";
 
 // Smart Case Operations — Release G (intelligence). Deterministic,
@@ -69,8 +70,14 @@ export function buildExpiryWarnings({ documents = [], travelers = [] }, { now = 
   return warnings;
 }
 
-function normalize(value) {
+export function normalize(value) {
   return String(value || "").toUpperCase().replace(/\s+/g, "").trim();
+}
+
+/** The same passport twice among these travelers (submissions are refused). */
+export function hasDuplicatePassport(travelers) {
+  const numbers = (travelers || []).map((traveler) => normalize(traveler?.passportNo)).filter(Boolean);
+  return new Set(numbers).size !== numbers.length;
 }
 
 // Where OCR read something different from what the customer confirmed.
@@ -108,8 +115,9 @@ export function buildOcrMismatchWarnings({ documents = [], travelers = [] }) {
 
 // Two travelers in the same request with the same passport number — almost
 // always a copy/paste or a second scan of the same passport. The website
-// stops this before submission (issue #103); older app builds do not, so
-// staff still see it here. A warning only: which traveler is wrong is a
+// stops this before submission (issue #103) and the server refuses new
+// submissions (DUPLICATE_TRAVELER); staff still see it here for requests
+// created earlier or edited later. A warning only: which traveler is wrong is a
 // question for a person.
 export function buildSameRequestDuplicateWarnings({ travelers = [] }) {
   const byPassport = new Map();
@@ -139,27 +147,32 @@ export async function findDuplicateWarnings(contactRequest) {
 
   if (passportNumbers.length === 0) return [];
 
-  const others = await prisma.contactRequest.findMany({
-    where: {
-      id: { not: contactRequest.id },
-      organizationId: contactRequest.organizationId,
-      status: { not: "CLOSED" },
-      ...(contactRequest.serviceId ? { serviceId: contactRequest.serviceId } : {}),
-      ...(contactRequest.visaTypeId ? { visaTypeId: contactRequest.visaTypeId } : {}),
-      travelers: { some: { passportNo: { in: passportNumbers } } },
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      travelers: { where: { passportNo: { in: passportNumbers } }, select: { passportNo: true, fullName: true } },
-    },
-    take: 5,
+  const where = {
+    id: { not: contactRequest.id },
+    organizationId: contactRequest.organizationId,
+    status: { not: "CLOSED" },
+    ...(contactRequest.serviceId ? { serviceId: contactRequest.serviceId } : {}),
+    ...(contactRequest.visaTypeId ? { visaTypeId: contactRequest.visaTypeId } : {}),
+    travelers: { some: { passportNo: { in: passportNumbers, mode: "insensitive" } } },
+  };
+  const select = {
+    id: true, createdAt: true, travelEntryDate: true,
+    travelers: { where: where.travelers.some, select: { fullName: true }, take: 1 },
+  };
+  const find = (filter, take) => prisma.contactRequest.findMany({
+    where: filter, select, take, orderBy: [{ createdAt: "desc" }, { id: "asc" }],
   });
-
-  return others.map((other) => ({
+  const date = contactRequest.travelEntryDate;
+  const same = date ? await find({ ...where, travelEntryDate: date }, 5) : [];
+  const others = same.length === 5 ? [] : await find(date
+    ? { ...where, OR: [{ travelEntryDate: null }, { travelEntryDate: { not: date } }] }
+    : where, 5 - same.length);
+  return [...same, ...others].map((other) => ({
     code: "POSSIBLE_DUPLICATE_APPLICATION",
     contactRequestId: other.id,
-    message: `يوجد طلب آخر نشط لنفس الخدمة بنفس رقم الجواز (${other.travelers[0]?.fullName ?? ""})`,
+    message: same.includes(other)
+      ? `احتمال تكرار الطلب لنفس الجواز والخدمة وتاريخ السفر ${new Date(date).toISOString().slice(0, 10)}. راجع الطلب المفتوح قبل المتابعة.`
+      : `يوجد طلب آخر نشط لنفس الخدمة بنفس رقم الجواز (${other.travelers[0]?.fullName ?? ""})`,
     createdAt: other.createdAt,
   }));
 }
@@ -172,6 +185,8 @@ export async function buildCaseWarnings(contactRequestId, organizationId) {
       travelers: { orderBy: { sortOrder: "asc" } },
       documents: { where: { supersededAt: null } },
       serviceRef: { select: { id: true } },
+      visaType: { select: { code: true } },
+      deliverables: true,
     },
   });
 
@@ -185,6 +200,7 @@ export async function buildCaseWarnings(contactRequestId, organizationId) {
       ...buildOcrMismatchWarnings(contactRequest),
       ...buildSameRequestDuplicateWarnings(contactRequest),
       ...duplicates,
+      ...applicationWarnings(contactRequest),
     ],
   };
 }

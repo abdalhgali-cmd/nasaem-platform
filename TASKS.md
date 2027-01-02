@@ -1,5 +1,33 @@
 # Nasaem Platform — Release Tasks
 
+## Eight services program — started 2026-12-22
+
+- Plan, evidence, decisions and blockers: `docs/implementation/` (start with `MASTER_PROGRESS.md`). Stacked draft PRs on top of #231; no merge, deployment or live data.
+- TESTED LOCALLY, PR 1 (`feat/services-foundation-20261222`): #215 merged, #223's remaining guard ported, working calendar, change requests, duplicate passports refused. CI: see #233.
+- TESTED LOCALLY, PR 2 (#234): dated service prices, exchange rate at payment with customer confirmation, reconciliation of mismatched transfers, official invoices. Fixed: supplier cost and margin were visible to the customer in quotes made with the price calculator.
+- TESTED LOCALLY, PR 3 (`feat/umrah-group-schedules-20261222`): shared group program, «تحديث مواعيد الفوج», supplier confirmations, ferry/flight offer after a visa. Fixed: Umrah groups were visible to and editable by every agency.
+- TESTED LOCALLY, PR 4 (`feat/egypt-circulation-rules-20261222`): validity terms and offers, approval with a flight or bus ticket, 72-hour rule, paid emergency circular by explicit choice, circular date change and reissue with the agency's approval.
+- TESTED LOCALLY, PR 5 (`feat/country-visas-20261222`): Ethiopia, Uganda and South Sudan on one server-described application form (website and app), working-hours target, Uganda express, partial issuance. Prices are not set (B-01).
+- TESTED LOCALLY, PR 6 (`feat/family-visit-20261222`): relationship evidence rules, original/attestation states, price by age, biometric appointments with reminders, no-show fee by the customer's agreement, embassy receipts. Prices are not set (B-02).
+- TESTED LOCALLY, PR 7 (`feat/ferry-booking-20261222`): vessels, fares and reviewed timetables, direct booking of a published sailing, sailing messages, ticket changes and cancellations with one evidenced refund. Fares are not set (B-03).
+- TESTED LOCALLY, PR 8 (`feat/flight-providers-20261222`): stored-data search with a calendar, preliminary reservation before any payment, airline deadline, manual ticketing, durable schedule reads. No airline is connected (B-04); connected-source behaviour is proved with test doubles only.
+- TESTED LOCALLY, PR 9 (`feat/service-operations-20261222`): assignment with working hours, limits and a waiting queue; reassignment reasons; independent financial authorization; free expediting; support conversations with the assistant; operations board. Transcription, the language model and push need credentials; voice on a real phone is NOT TESTED.
+- TESTED LOCALLY, PR 10 (`feat/services-acceptance-20261222`): passport reading and saved drafts in the service forms, branches screen, every mandatory scenario mapped to a test (`docs/implementation/SCENARIOS.md`), final report (`FINAL_REPORT.md`). Fixed: branches were readable and editable by every agency.
+- NOT TESTED: a physical Android phone, real WhatsApp/e-mail delivery, any live airline connection, Tarco Monitor on the agency's machine.
+- VERIFIED on QA 2026-12-23 (owner-approved deployment, synthetic data, website and backend `69c37b19`, all GitHub Actions green): the eight services from the form to the downloaded file on the website and with the APK's own interface, a reviewed quotation accepted with the phone code, control-centre pages, private routes 401. Evidence and links: `docs/implementation/QA_REPORT.md`.
+- VERIFIED: QA APK `qa-v0.3.300` on an Android 14 emulator. QA-only code inbox (`/admin/qa-otp`); a server that is not attested staging refuses to start with it.
+- Cleanup done: no TEST price, fare, sailing, flight or account is active; the three `qa-test-*` accounts are disabled. Production was not touched.
+- NEXT: owner tries QA and a physical phone; prices (B-01 to B-03); review of #233 to #242. Before production: verified backup and restore, backend before website, and the service definitions a deployment does not create (B-10).
+
+## Services backend consolidation — 2026-12-12 (isolated candidate)
+
+- Local integration of main `af5467c` and dev/naseem `6c32c8f`, preserving both service/customer work and Claude's learning center. Existing TASKS histories retained; no deployment branch updated.
+- Ported selected safety fixes from #213; did not duplicate its standalone import-preview parser.
+- Regression proved: repeated flight inventory ID accepted with HTTP 201 and charged as two segments. Added pre-creation `DUPLICATE_FLIGHT_SEGMENT` refusal and no-order-created assertion. Integrated journey validation is recorded against the candidate SHA in its PR, not inferred from parent CI.
+- New synthetic database: 79 existing migrations applied; no live database operation. Scope/acceptance matrix and remaining work: `docs/BACKEND_SERVICES_EXECUTION.md`.
+- TESTED LOCALLY: integrated service/payment/isolation/RBAC/learning acceptance selection **112/112**, 0 failed/skipped, one run. This is not the full backend or browser suite; final CI is required on the integration SHA.
+- No main merge, deployment, real booking/payment, price/secret change, or official Meta-number activation.
+
 ## Umrah round 3 — 2026-11-26 (Codex review of c00ae71, PR #211)
 
 - VERIFIED (fixed): account visa downloads now send the stored bearer token (fetch + blob) instead of a plain link that had no session when the API's cookie is blocked across domains. `umrah-recovery-journey` removes the cookie and downloads in the browser: Authorization: Bearer sent, PDF saved.
@@ -28,6 +56,20 @@
 - NOT TESTED: real Android device (camera/picker, inactivity lock + biometric unlock + resume, notification tap → file row, file open); Google sign-in on QA (Android OAuth client); WhatsApp delivery (no provider); staff steps on QA (owner holds the QA admin account).
 - KNOWN GAPS: website account notifications do not deep-link (the app does); the app's Umrah screen is one page with three labelled parts (full three screens after #210).
 - NEXT: owner runs the QA test script on a real phone; owner decision to merge #211 (not merged, not on Production).
+## «نسيم» WhatsApp assistant — 2026-12-07 (branch `claude/naseem-whatsapp-bot-as5dn5`, local test version)
+
+Owner request: Sudanese-dialect WhatsApp bot on the official Cloud API, prices only from existing data (cheapest purchase cost by current FX + margin, sale price only to the customer), flights / Umrah / visas / security approval, admin panel, human handoff, no automatic booking, no duplicate replies, survives connection loss, runs on the cloud server. Local test first; **no official number, no deployment without owner approval.** Design and setup: `docs/whatsapp-bot.md`.
+
+- Added: `backend/src/modules/whatsapp-bot/` (webhook with Meta signature check, fare ingest for the Tarco/Badr monitors, pricing on top of the existing FX rates and catalog pricing, dialect rules + optional Claude extraction, outbox with retries), additive migration `20261207100000_whatsapp_bot` (4 new tables), feature flag `WHATSAPP_BOT`, FX rate `OMR`, admin page `/admin/whatsapp`. `fx-refresh.service.js` now uses the shared FX key list (QAR/OMR inventory prices did not follow rate changes).
+- VERIFIED (local disposable PostgreSQL 16): new suites whatsappBotDialect + whatsappBotPricing + whatsappBotFlow 44/44; rbacMatrix, featureFlags, exchangeRates, flightFxRefresh green; web typecheck, lint (changed files) and `next build` green.
+- VERIFIED (full backend suite on `ebb8bd6`, local PostgreSQL 16): 1257/1264 on the first run; the 7 failures were local-setup only (missing `CORS_ORIGIN`; a Unix-socket `?host=` URL overriding the startup tests' proxy host; a database name outside the synthetic-DB allow-list). Re-run over TCP against `nasaem_platform_test` with `CORS_ORIGIN=http://localhost:3000`: those 6 files 25/25. GitHub Actions not run on this branch.
+- NOT TESTED: real Meta test number / public webhook, Claude with a real key, voice transcription provider, the actual Tarco/Badr monitors pushing fares, staging, GitHub Actions.
+- STAGING (owner-approved 2026-12-08, test mode): Railway `spirited-luck` / staging — `adaptable-quietude` (API) and `nasaem-website-staging` switched from `fix/railway-recovery-20261102` / `fix/umrah-required-passports-20261110` to this branch, PINNED to `e5c4578` (staging only; production untouched). Added on the staging API only: `WHATSAPP_BOT_ENABLED=true`, `WHATSAPP_BOT_TEST_MODE=true`, `EXPECTED_DATABASE_HOST=postgres-hs.railway.internal` (the staging database, confirmed from the service's DNS/network logs). No Meta credentials yet: the webhook refuses every request and replies are not sent (`NOT_CONFIGURED`); the admin simulator works.
+- VERIFIED 2026-12-08 (Railway logs): API deployment `2c2a72b1` SUCCESS — `[database] target postgres-hs.railway.internal:5432/railway (matches EXPECTED_DATABASE_*)`, 10 pending migrations applied incl. `20261207100000_whatsapp_bot`, API running. Website deployment `cb32a720` SUCCESS. Public URLs not checked from here (egress blocked). NEXT: Meta test-number variables on the staging API (owner enters the token and app secret in Railway), webhook subscription, first real test message.
+- META TEST NUMBER (2026-12-08, staging only): Phone Number ID `1517483678111065` (+1 555-143-3844, verified) and allow-list `249911034372` set on the staging API; the naseem-bot token can read the number and, after the owner's asset assignment, the WABA `1536136408351663` ("Test Messaging Account"). The Naseem app (`1816807382865821`) is now subscribed to that WABA (`subscribed_apps` → Naseem). Commit `0fb73b3`: placeholder secrets are treated as unset and the bot logs a value-free self-check at startup; tests 52/52 (whatsappBot* + rbacMatrix). Staging deployment `5eeab5fa` SUCCESS, self-check: `placeholder: [WHATSAPP_BOT_API_TOKEN, WHATSAPP_APP_SECRET]`, `graphAccess: NOT_CONFIGURED` — the owner's values did not reach `adaptable-quietude` in staging; the webhook rejects every request until they do (fail-closed). BLOCKED: real secret values on the staging API, then App-Dashboard webhook (callback + verify token) and the first real message.
+- VERIFIED 2026-12-08 09:17 (staging deployment `c1f69bbd`): owner's secrets in place — self-check `placeholder: []`, `appSecretFormatOk: true`, `graphAccess: ok`. New 256-bit verify token set (old one retired; value handed to the owner as a file, not in chat). Webhook tested from outside: correct token echoes the challenge (200), wrong token 403, unsigned POST 401, bad signature 401. Meta API refused a per-WABA callback override until the app-level webhook is saved in the App Dashboard (owner). NEXT: owner rotates the App Secret (previously exposed) and updates `WHATSAPP_APP_SECRET` on staging, saves the webhook in the App Dashboard with the new verify token and subscribes `messages`; then the first real message.
+- VERIFIED 2026-12-08 09:29–09:31 UTC (Railway http logs): Meta webhook verification 403 ×2 (wrong token) then 200 at 09:29:08 (64-char token matched); Meta test event POST at 09:30:54 → 200 (signature valid with the current App Secret). Sender 16505551111 is not allow-listed, so no reply (test mode). NEXT: owner resets the App Secret (previously exposed) and updates staging, re-test with Meta's Test button; then a real message from 249911034372. App stays in Development mode unless real messages do not arrive (owner approval needed to go Live).
+- NEXT (owner): Meta developer app + test number and the env values in `docs/whatsapp-bot.md`; margin rules and FX rates; approval to deploy to staging. Then connect the monitors to `/api/whatsapp-bot/fares/ingest`.
 
 ## Production release — 2026-11-12 (owner-approved, all production data is test data per owner)
 
@@ -586,3 +628,191 @@ VERIFIED wording: app flight and hotel screens and the website flight search say
 BLOCKED: `nasaem-website-change-plan.md` (named by the owner as the implementation reference) is not in either repository (any branch) nor findable in Google Drive; only the requirements stated directly by the owner were implemented against it.
 
 Remaining known gaps (not blockers while every service is QUOTE): hotel and ferry forms have no fixed-total step (a FIXED item there falls back to QUOTE, never charged unseen). FIXED stays disabled until the new Android app is distributed and checked on a real device.
+
+## Fare bridge (Tarco app → bot ingest), 2026-12-08
+- VERIFIED: the Nasaem-Tarco 1.2 APK (Drive) is offline-only (no INTERNET permission). Its data comes from Excel import of the Tarco engine XLSX plus a JSON backup; prices[] = EGP, SAR, OMR, SDG × screen/net. Its bundled rates are old (EGP 172, SAR 2400, OMR 23800) and it has no USD/AED.
+- VERIFIED: `scripts/fare-bridge` (dry run by default, staging allow-list, token from env), 4/4 tests. A dry run on the APK data at the 2026-12-08 rates: 271 fares, 39 past-dated, 5 outliers (e.g. KRT-DOG 12-25 EGP account 2.29× the median).
+- The bot already picks the cheapest account per trip after FX (fare-quote.js `pickCheapest`, with alternatives kept internal).
+- BLOCKED: FARE_INGEST_TOKEN is not set on staging. The owner enters it in Railway (staging, adaptable-quietude), like the other secrets.
+- BLOCKED: staging FX rates and margin rules need an admin entry. The PC monitors (V1.3/V2/Badr) are not reachable from the cloud ("not_available").
+- NEXT: the owner sets the token, then a `--send` test to staging; then a real WhatsApp quote with rates and margin.
+
+## Prices system: ingest hardening, review, central pricing, new app 2.x — 2026-12-08
+- VERIFIED (local, disposable DB): bot and RBAC suites 67/67, fare bridge 7/7, fares-app 7/7, web tsc and eslint clean.
+- Ingest now covers:
+  - six currencies (SDG/SAR/OMR/AED/USD/EGP) and passenger type
+  - dedupe by quote key (re-import = `unchanged`)
+  - refusal of readings older than 7 days
+  - token ping `GET /fares/ingest/ping`
+- Implausible prices: more than 1.6× above or below the same-flight median (3+ readings) → `QUARANTINED`. They stay stored and are never quoted until a manager approves or rejects them (`POST /admin/fares/:id/review`). Nothing is deleted.
+- Admin (نسيم ← الأسعار والهوامش):
+  - same-flight comparison with the cheapest purchase account
+  - review buttons
+  - margin rules by airline, route and passenger type
+  - the central FX panel already existed (أسعار الصرف tab)
+- Migration `20261208120000_fare_review_passenger_type`: additive columns with defaults (rollback-safe).
+- `fares-app/` «نسائم-أسعار الطيران» 2.x (`com.nasaem.airfares`; stable 1.2 `com.nasaem.fares` untouched). No secret in the APK: managers sign in and the app reads `/admin/fares/feed`. CI workflow `fares-app-apk.yml` builds a QA artifact only.
+- NOT TESTED: APK on a real device; Excel files from the real Tarco engine template (the layout is unknown — the PC is not reachable).
+- BLOCKED: FARE_INGEST_TOKEN on staging (owner enters it); FX values on staging (admin panel).
+
+## Fares app 2.1 + staging readiness — 2026-12-08
+- VERIFIED:
+  - CI APK build run 48129784933 (2.0.x) succeeded; 2.1 rebuilt on this commit
+  - app tests 9/9
+  - backend bot + RBAC + app↔API suites 72/72 (real sign-in, sync, employee 403, central rates via Bearer, logout revokes)
+- VERIFIED: a real Excel file (Drive «اسعار التذاكر», agency Badr sheet) imports 14 rows and reports 8 empty rows; the date is asked because the file has none. Its lookup sheet has wrong IATA codes; the app uses its own table.
+- VERIFIED: migration on the old schema with data, and the old code (f0a33b7) running on the migrated DB. Plan: docs/fares-staging-rollout.md.
+- NOT TESTED:
+  - APK on a real phone
+  - Excel exports from the PC monitors (Tarco V1.3/V2, Badr): the PC is not reachable
+  - the staging deploy itself (awaiting approval)
+- BLOCKED: FARE_INGEST_TOKEN (owner); staging deploy approval.
+
+## dev/naseem — admin recovery, CI gate, staging price pipeline — 2026-12-08
+Branch `dev/naseem` (from `a506302`). Staging stays on `a506302` (deployment `18d1eeec`, deployed by the owner 18:39 UTC; no new staging deploy from this branch).
+- VERIFIED staging: `/api/health` 200; `GET /fares/ingest/ping` without token → 401; migrations: "No pending migrations"; bot self-check ok (test mode, allow-list 1).
+- VERIFIED (name only, value not read): `FARE_INGEST_TOKEN` and `SEED_ADMIN_PASSWORD` exist on staging/adaptable-quietude.
+- NEW `backend/src/scripts/admin-account.js` (`npm run admin:account`): read-only check of `admin@nasaem-platform.local` (exists / role / status / whether SEED_ADMIN_PASSWORD matches, yes/no); `--apply --confirm-database=<host>/<db>` creates it or resets its password to SEED_ADMIN_PASSWORD, ACTIVE + SUPER_ADMIN, ends old sessions, audit-logged. Refused on production; prints no password/hash/token. Tests: `adminAccountScript.test.js` 4/4.
+- BLOCKED (owner): running it on staging needs a shell in the service (`railway ssh`) — not available to Claude. Existence of the admin on staging is therefore NOT TESTED.
+- NEW CI: `ci.yml` runs on `dev/naseem` and this branch too, adds `fare_bridge` (python unittest + dry run) and `fares_app` (npm audit + tests) jobs and `release_gate` ("Staging release gate", green only if backend + fare bridge + fares app + web are green). `fares-app-apk.yml` also builds on `dev/naseem`.
+- NEW `scripts/staging-deploy-gate.sh <sha>`: refuses a staging deploy unless "Staging release gate" is green and no check failed/pending on that exact SHA. On `a506302` it answers BLOCKED (its backend suite never ran in GitHub CI; only the APK build did) — the deployed staging commit was tested locally only (72/72).
+- VERIFIED locally (disposable DB, same code): bridge dry-run, ping 200/401, Tarco+Badr 12-row batch → 11 stored (in-batch duplicate collapsed, newest Badr reading kept), resend → 0 stored / 11 unchanged, AED 3.58× outlier QUARANTINED, cheapest TARCO-SAR 1,858,500 / BADR-SAR 2,583,000 SDG; rates PATCH with owner values (SAR 3150, OMR 31500, AED 3390, USD 12200, EGP 219, SDG 1) → 200.
+- VERIFIED locally, real app UI (www, Pixel 7): manager sign-in, sync 11 fares, no secret in cache, offline: banner + cached results + last-update time + "no connection" on sync, real agency Excel import offline (snapshot label), logout clears session, password never stored.
+- NEW bot test: quarantined/rejected-only fare → no price sent, staff take over. Existing: stale → `PRICE_STALE_FARES` handoff, sale price only.
+- NOT TESTED on staging: ping with the real token, limited batch to staging, FX rates on staging, app sign-in against staging, real WhatsApp inbound — all need the owner (token in the proxy form or run by owner; admin login).
+- Margins: none created (owner forbids approving margins); app shows "بلا قاعدة ربح" and the bot hands over instead of quoting.
+
+## «نسيم» after the first real WhatsApp chat — 2026-12-09 (branch `dev/naseem`)
+- VERIFIED (Railway logs, staging `a506302`): 2026-12-09 15:19:54–15:22:44 UTC (17:19–17:22 Sudan) 17 signed Meta webhooks, all 200 (customer messages + sent/delivered/read receipts). The bot logs no per-message line; DB rows (slots, handoff, delivery status) NOT TESTED on staging (no DB/admin access from Claude). Note: `/admin/whatsapp` was opened on the API host (404); the panel is on the website host.
+- Reproduced locally (same code path): «عايز تذكرة من الخرطوم للقاهرة لشخص بالغ» → date asked → «23/12» → «ما عندي سعر محدّث…», HUMAN mode `PRICE_NO_FARES`, slots KRT/CAI/date/1 adult kept, staff notification + attention list now carry the trip («الخرطوم ← القاهرة · 2026-12-23 · 1 بالغ»).
+- NEW loop protection: business auto-replies/away messages and echoes of «نسيم»'s own lines are stored but never answered (`AUTO_REPLY`, `ECHO_OF_BOT`); a bare greeting right after our welcome gets no second answer; >6 bot replies in 10 min → silent + handoff `LOOP_GUARD`.
+- NEW Sudanese greetings: «وعليكم السلام ورحمة الله وبركاته», «صباح النور», «الحمد لله تمام، إنت كيفنك؟»; the salam is answered before a request; a customer welcomed in the last 6 h gets a short welcome, not the menu again.
+- FIX Umrah misclassification: «الحرمين» (the agency's own name) no longer means Umrah; Umrah packages only for explicit عمرة/معتمر/اعتمر, also when the language model says UMRAH.
+- NEW pricing: round trip (return date parsed, asked when missing), adults/children/infants («2 كبار وطفل ورضيع», «انا وشافع») with each type from its own fares; a type or leg without its fare is shown as «يؤكده الموظف», no total, staff flagged; nearby-day alternatives unchanged.
+- NEW voice: Sudanese vocabulary prompt sent to the speech-to-text endpoint (`WHATSAPP_BOT_STT_PROMPT` to override). Transcription itself still needs `WHATSAPP_BOT_STT_URL` (+ key) — NOT CONFIGURED on staging.
+- Admin panel: trip summary per conversation, delivery status (أُرسلت/وصلت/قُرئت) per message; take over / hand back to «نسيم» buttons (existing) and automatic return after 240 min idle — tested.
+- Tests: `whatsappBotConversation.test.js` 11/11; all bot tests 66/66; RBAC/app sync 9/9; web tsc clean.
+- BLOCKED: real Tarco/Badr prices on staging (owner: FARE_INGEST_TOKEN to the bridge, office PC monitors), approved margin rules (owner decision), staging deploy of this branch (owner approval) — DONE below.
+
+## Staging deploy e4cba07 + «نسيم» understanding — 2026-12-09 (branch `dev/naseem`)
+- VERIFIED staging deploy (owner approved «e4cba07 على Staging فقط بعد نجاح CI»): `scripts/staging-deploy-gate.sh e4cba07…` OK (8/8 checks incl. "Staging release gate"); staged patch reviewed (only source → dev/naseem@e4cba07 for `adaptable-quietude` + `nasaem-website-staging`, non-destructive); backend deployment `6a680bd5` SUCCESS, website `8229e6d2` SUCCESS (2026-12-09 19:55 UTC). Production untouched.
+- VERIFIED smoke on staging backend: `/api/health` 200 (environment staging, database connected, pricesAreTestData true); `prisma migrate deploy` "No pending migrations" (76); bot self-check enabled, testMode, allow-list 1, graphAccess ok, nothing missing; webhook wrong verify token 403, unsigned POST 401; ingest ping and admin status 401 without credentials.
+- NOT TESTED from Claude: website host (blocked by this sandbox's proxy) — deployment SUCCESS only; a real WhatsApp round trip on the new version (needs a message from the test number) and the admin panel (admin login still pending: `npm run admin:account` via `railway ssh`, owner).
+- FIX (since the first bot version): every visa / Egypt security-approval question crashed (`features` is not a VisaType field) and went to staff as `BOT_ERROR`. Removed from the shared select; regression test added.
+- NEW understanding: spelling mistakes in place names (one letter, two for long names: «الخرطون», «القاهرا», «بورتسوان», «اسطمبول»; common words such as «السلام/الدوام/الحرمين» never read as places); «تكت/تكيت» = ticket; «ماشي/اسافر + مكان» = destination.
+- NEW intents: COMPLAINT (شكوى، اتأخرتو، ما في رد، التذكرة ما وصلت، استرداد…) → apology + handoff `COMPLAINT` with its own label; «ما مشكلة» is not a complaint; a complaint the rules see is never downgraded by the model. Inquiry (FLIGHT/UMRAH/VISA…), booking (BOOK), complaint and «موظف» (HUMAN) are now separate.
+- NEW conversation: «لا، خليها جدة» / «خليها يوم 21» re-price with the change, nothing asked again; several missing details asked in one question; the same question never sent a third time (→ staff `NOT_UNDERSTOOD`, details kept); a flight + visa in one message: flight first, then the visa catalog (or «يرد عليك الموظف»).
+- Tests: bot suites 84/84 (new: 5 conversation, 2 dialect groups + 11 dialect cases, visa regression). Related pricing/catalog/umrah suites 224/227 — the 3 failures (umrahActivationScript, umrahPassportMigration) fail identically without these changes (local environment; green in CI).
+- NEXT: CI on the new SHA → owner approval to deploy it to staging; owner: admin recovery, FARE_INGEST_TOKEN, a real WhatsApp test; voice: STT provider choice (comparison in the report, nothing subscribed).
+
+## Staging c8dae20 + voice, wording, loop guard, admin check — 2026-12-10 (branch `dev/naseem`)
+- VERIFIED deploy c8dae20 → staging only (owner approved): every CI check completed success (15/15 incl. Playwright E2E on both runs), `staging-deploy-gate.sh` OK; staged patch = commitSha only on `adaptable-quietude` + `nasaem-website-staging`, non-destructive; backend `60cc3dc7` and website `dd0cb5ee` SUCCESS. Smoke: `/api/health` 200 (staging, DB connected), "No pending migrations", bot self-check ok (testMode, allow-list 1, graphAccess ok), webhook wrong token 403 / unsigned 401, ingest ping and admin status 401; website `/`, `/admin`, `/admin/whatsapp` 200 (redirects to staff login), login form reaches the API (401 for an unknown account). Production untouched.
+- FIX loop guard: 6 bot replies in 10 min stopped any long real conversation (a customer asking flight, change, booking, Umrah, visa… in a few minutes was handed to staff as LOOP_GUARD). Now a loop needs repetition (≤2 distinct texts in our last 6 replies or the customer's last 6 messages), hard ceiling 20 replies/10 min. Tests: an 11-message real conversation is answered 9 times (auto-reply and staff-held message rightly silent), the ceiling still stops.
+- NEW voice: OpenAI `gpt-transcribe` (verified on developers.openai.com 2026-12-10: $0.0045/min, `/v1/audio/transcriptions`, ogg ≤25 MB, `prompt`+`keywords[]`+`languages[]`; whisper-1/gpt-4o-transcribe deprecated, removed 2027-02-26; API data not used for training, abuse logs ≤30 days). Off unless `WHATSAPP_BOT_STT=openai` + `OPENAI_API_KEY` (NOT SET on staging — owner decision, paid). Tests with a fake OpenAI: model, Arabic hint, Sudanese keywords, key only on OpenAI's call, transcript stored for staff.
+- NEW wording: the language model rewords replies; every line with a number (prices, dates, flights) and the test-data warning must come back verbatim and no new number may appear, else the template is sent (also on refusal/timeout/error). Off without `ANTHROPIC_API_KEY` (NOT SET on staging) or with `WHATSAPP_BOT_LLM_REPLIES=false`.
+- NEW admin check: a non-production server logs `[admin-account] check {...}` once at start (exists/role/status/seed password set and matching — yes/no only, no secret); refused on production. Deploying it needs owner approval.
+- VERIFIED local price rehearsal (disposable DB): 6 owner rates set; bridge dry run, token ping 200 / wrong 401; 11 fares stored, resend 0 (dedupe); AED outlier 3.58× quarantined; cheapest account TARCO-SAR 1,858,500 SDG before margin; newest Badr reading kept. Real Tarco/Badr import on staging: BLOCKED (office PC + token, owner).
+- NEW dialect evaluation (24 real-style Sudanese sentences: cities, dates, names, intents): 21/24 → 24/24 after fixing «فيزة», «التذكرة ما وصلتني» (complaint), duals «شافعين/رضيعين» = 2, a full route without a date = flight; «عمره 6 شهور» (an age) is no longer Umrah.
+- Tests: bot + admin suites 109/109 locally.
+- NEXT: CI on the new SHA → owner approval to deploy it; owner: admin reset approval after the logged check, rates entry after login, margins, OpenAI/Anthropic keys (paid), real WhatsApp test.
+
+## «معرفة نسيم» + integrated trial readiness — 2026-12-10 (branch `dev/naseem`, commit f2ea8fb)
+- NEW knowledge base (`whatsapp-bot/knowledge.js`): Umrah, Hajj, hotels and tour programmes answered from the service catalog by category (`/admin/services`); visas and the Egypt security approval from `/admin/visas`; flights from supplier fares + rates + margins; the agency's information and policies (about, hours, address, contact, documents, booking/payment, cancellation/refund) from one setting edited in the new «معرفة نسيم» tab (managers edit, all staff read; logged as `WHATSAPP_KNOWLEDGE_UPDATE`). No code change needed to update any of it.
+- «نسيم» quotes an information answer word for word (never reworded by the model); an empty topic → staff (`INFO_MISSING`); an empty Hajj/hotel/tour catalog → staff (`NO_CATALOG_ITEM`).
+- Anti-fabrication: the wording model may not add a booking/issue/payment confirmation («تم الحجز», «حجزك مؤكد», «confirmed»…) or a service line the template did not say; catalog lines are locked like prices. Otherwise the template is sent.
+- Tests: new `whatsappBotKnowledge.test.js` (23); bot + admin suites 132/132 locally; web typecheck + lint clean. CI on f2ea8fb: see GitHub. NOT deployed — needs owner approval (only c80282e was approved).
+
+## «نسيم» as a full customer-service employee — 2026-12-10 (branch `dev/naseem`)
+- FIX CI (Backend tests failed on f2ea8fb and 66d605f): `rbacMatrix` found the new knowledge routes missing from `tests/fixtures/rbac-baseline.json`; now listed (GET knowledge/history: staff; PUT knowledge: ADMIN/SUPER_ADMIN). Local rbacMatrix 5/5.
+- DIAGNOSED Playwright E2E "hang" on c80282e: not a hang. The suite runs serially (`workers: 1`, 4 projects), past runs took 23–29 min, and the job had no time limit. Added `timeout-minutes: 45` to the e2e job. No test skipped, gate unchanged.
+- NEW understanding: «شنو الخدمات البتقدموها» lists the enabled services; sea vs air («بالبابور/عبارة/بحري» = ferry, «طيارة/جوي» = flight, both = flight + ferry); honeymoon («شهر عسل/عرسان»); Tabby/Tamara/instalments, payment methods, branches/location, hours, offers. Ferries answered from `/admin-dashboard.html` sailings (port-filtered, availability confirmed by staff).
+- NEW knowledge base v2 («معرفة نسيم» tab, no code needed): enable or disable each service (disabled = "not available now", no handoff); branches and contacts; offers with price, terms and start/end dates (expired, future and inactive offers never shown); FAQ (question, keywords, answer); instalment terms and payment methods; versioned saves (409 on a concurrent edit); history of who changed what (`WHATSAPP_KNOWLEDGE_UPDATE`); managers edit, all staff read.
+- NEW AI layer (`whatsapp-bot/ai.js`): provider-neutral (Anthropic or OpenAI, chosen by `WHATSAPP_BOT_AI_PROVIDER`), model per tier (`WHATSAPP_BOT_MODEL` economy, `WHATSAPP_BOT_MODEL_STRONG` for long, unclear or multi-request messages), JSON schema output on both. Spending caps: daily (default $2), monthly ($30), calls per conversation per day (40), voice minutes per day (60); over a cap → rules only. Usage stored per model. Wording never on information/FAQ answers. Nothing enabled on staging (no keys, paid; owner decision).
+- NEW pricing: margin type fixed (SDG) or percent in the admin form; rule specificity route > airline > passenger type. Cost basis = the supplier's net fare. No margin activated (owner approval). Not supported without a migration: margin per cabin class.
+- Tests (local disposable DB): new `whatsappBotSudaneseE2E.test.js` (37: 33 Sudanese sentences with spelling mistakes across every service and info topic, sea vs air, then a real conversation of 14 messages — services, flight with a change of destination and travellers, ferry, Umrah with an offer, Hajj, visa, Egypt approval, honeymoon, Tamara, branch — a booking handed to staff, staff reply while «نسيم» stays silent, hand back, complaint → staff, "talk to a person" → staff; no reply shows a purchase price, account, margin or booking confirmation); `whatsappBotAiProviders.test.js` (10); `whatsappBotKnowledge.test.js` (30). Bot + rbac + admin suites 191/191. Full backend locally: the only non-bot failures need CI's isolated databases and env (CORS, startup guard, Umrah scripts/migrations) — CI is authoritative. The E2E test prices the seeded Egypt border variant and restores it afterwards (verified with `egyptClearanceVariants` run after it: 49/49).
+- NOT deployed. Needs: full green CI on the new SHA + owner approval. BLOCKED (owner): AI/STT keys and budgets, margin approval, Fare Bridge token on the office PC (real Tarco/Badr import), knowledge content.
+
+## Staging check + «مركز تعليم نسيم» — 2026-12-10 (branch `dev/naseem`)
+- VERIFIED: CI on dcd6821 is green (14/14 checks, Playwright E2E and the staging release gate included).
+- VERIFIED (finding): staging is NOT on dcd6821. The backend runs 66d605f, deployed 08:38 by an automatic deploy that nobody approved; its Backend tests had failed. The website runs c8dae20, redeployed 08:32 (not a Claude action). Pushes to the Railway trigger branch `dev/naseem` auto-deployed, and pinning commitSha did not stop that.
+- Branch separation: `dev/naseem` (and its mirror `claude/naseem-whatsapp-bot-as5dn5`) is for development only. A new branch `staging/deploy` was created at 66d605f; it moves only on owner approval. VERIFIED 10:19Z: the Railway source change was applied outside this session (not by Claude). Both staging services now track `staging/deploy` @ 66d605f and redeployed from it (SUCCESS); nothing is staged. The push of b1b323e to `dev/naseem` created no deployment.
+- VERIFIED locally: the learning centre (`backend/src/modules/whatsapp-bot/learning/`, admin tab «مركز التعليم»):
+  - imports TXT, ZIP and JSON (multiple files, up to 100 files of 25 MB each); redacts phones, e-mails, links, passport and ID numbers, accounts, cards, birth dates and names before anything is stored;
+  - tells staff from customers; extracts FAQs, examples, procedures, warnings (objected or contradictory answers) and the staff style, by service; keeps historical prices apart, flagged [سعر تاريخي];
+  - nothing is used until a manager approves it; approving an answer that has a price, personal data or a booking confirmation is refused; approved FAQs go into «معرفة نسيم» (no second store); revoke and restore of knowledge versions;
+  - staff ratings and corrections; corrections become examples after approval; the not-understood list and weekly quality;
+  - before/after evaluation on held-out TEST chats, with leak and fabrication counts.
+  - Everything runs locally (TF-IDF with Sudanese synonyms); no chat goes to an outside provider.
+- Tests: whatsappBotLearning 15/15; all whatsappBot* tests with rbacMatrix, adminAccountScript and egyptClearanceVariants 218/218; web tsc and eslint clean.
+- VERIFIED: CI on b1b323e is green (Backend, Frontend, Playwright E2E, backup drill, fare bridge, fares app, staging release gate).
+- NOT TESTED: real exported chats from the agency; the learning centre on staging.
+- BLOCKED on owner approval: advancing `staging/deploy` to b1b323e, which deploys it and runs migration `20261210120000_bot_learning_center` (new tables only) on staging.
+- NEXT: owner decision on the staging deploy; then import real chats and review the suggestions.
+
+## BE-01 — QUOTE self-checkout and retry safety — 2026-12-12
+- Independent branch `fix/be-01-quote-checkout-20261212` from #216 `86ba0a1b439658a258abeb33e1834484718c0487`; original clean `main` checkout preserved. Backlog source: audit branch `a1c31b89c7e09e1ae5cd84033aa2b2e82fd774a8`. Narrow source from #215: `4ab206f7`; no full services expansion, HOTEL opening or deployment changes.
+- IMPLEMENTED: locked service/visa FIXED price validation, explicit catalog subtotal/currency acceptance, customer-scoped durable submission key, one transaction for Order/history/coupon/notification; retries recover the original order and preserve the unchanged new-application scope policy. System actor lookup shares the transaction and never caches uncommitted IDs. Minimal website support preserves unresolved payload/key across reload and catalog changes.
+- VERIFIED baseline regression on unchanged #216: QUOTE returned201 instead of409. Synthetic PostgreSQL16 only: checkout/coupon/IDOR27/27; actor single-connection/rollback2/2; affected orders/payments/finance/RBAC162/162; follow-up checkout+scope25/25 (overlaps earlier checkout selection). No failures/skips in final local selections. Payment roles, tenant isolation and existing confirmation locks remain unchanged.
+- VERIFIED website checkout Playwright5/5 (including lost-response recovery after changed catalog), typecheck + targeted ESLint; Prisma schema validation. Local production build BLOCKED by Google Fonts fetch failure (Cairo/Inter); no production code changed to mask it. Browser and final-head CI results are recorded in the Draft PR.
+- RELEASE NOT AUTHORIZED: no live data, real customers, agency price/bank/key change, QA/production deployment, live migration or main merge. Additive migration adds two nullable Order retry fields and an index; older self-checkout callers must refresh for the safe409 contract. See `docs/BE-01-QUOTE-CHECKOUT.md` for provenance, files, contract and remaining release considerations.
+- FIX 2026-12-13: first CI run on `e3252675` was RED (2/1466). `activate-umrah-pricing.js` read only the first page of services (the server caps a page at 100); it now reads every page, with a regression test. Self-checkout now also applies the category feature-flag gate (HOTEL_SEARCH/SECURITY_APPROVAL, 403 before any effect), with a regression test. Both tests fail without their fix.
+- NEXT: final-head CI/review of this isolated Draft PR, then BE-02 as a separate scope/feature-flag task.
+
+## Umrah completion PR-1 — guarantors and the 7-pilgrims rule — 2026-12-13
+- Branch `feat/umrah-guarantors-20261213`, stacked on BE-01 #217 (`01b7045`). Owner brief 2026-12-13 (12 phases); priority: payment safety, guarantors, lifecycle.
+- IMPLEMENTED: several guarantors per Umrah request (`UmrahGuarantor`), each pilgrim linked to one, ≤ 7 per guarantor on every path (intake, draft, staff/customer edits under the request's row lock), iqama number unique within the request (+ DB unique), iqama expiry, one residence permit per guarantor (requirement scope GUARANTOR), edits locked after payment confirmation/execution, audit with masked iqama; passport issue/expiry and visa number/date columns on Traveler. Website form, staff panel, account, /track and app checklist updated. See `docs/UMRAH_GUARANTORS-PR1.md`.
+- NOT ENABLED: automatic reading of Absher/residence images (`501 IQAMA_OCR_NOT_ENABLED`); manual entry only; needs agency sample images.
+- VERIFIED (local, synthetic): backend umrahGuarantors 14/14, umrahGuarantorRequirement + umrahCorrectionTarget 9/9, RBAC baseline 5/5; full backend 1479/1482 before the last fixes (the 3: local rate-limit env, RBAC baseline and the requirement-scope expectation, both fixed and re-run green). Website Playwright: umrah-guarantors 1/1, umrah-payment-journey 3/3, umrah-recovery-journey, account-correction, umrah-acceptance 3/3; tsc + eslint clean; mobile unit 175/175.
+- NOT TESTED: physical Android device; Android screens beyond the checklist (coordination with #210).
+- NEXT: CI on the PR head; then PR-2 (payment reference numbers, duplicate detection, full-payment rule, refunds, Tabby/Tamara disabled).
+
+## Umrah completion PR-2 — payment safety — 2026-12-13
+- Branch `feat/umrah-payment-safety-20261213`, stacked on PR-1 (#219).
+- IMPLEMENTED: transfer reference on receipts (normalized, with the account), duplicate detection across requests (flag at upload, block at confirmation under the lock), admin-only override with an audited reason, staff panel shows reference/duplicate; Tabby/Tamara prepared but never offered. See `docs/UMRAH_PAYMENT_SAFETY-PR2.md`.
+- VERIFIED (local, synthetic): transferReference 5/5, installmentsDisabled 1/1, umrahGuarantors 14/14; Playwright umrah-payment-journey 3/3, website-payment-step, website-payment-settlement 3/3, payment-recovery, admin-workflow 3/3, umrah-guarantors 1/1; tsc + eslint clean.
+- NOT ENABLED: partial payments (needs ledger + owner policy), mandatory reference (app does not send it yet), Tabby/Tamara (no agreement/integration).
+- NEXT: PR-3 Umrah lifecycle (stages, transitions, cancel/refund).
+
+## Umrah completion PR-3 — lifecycle and refunds — 2026-12-13
+- Branch `feat/umrah-lifecycle-20261213`, stacked on PR-2 (#220).
+- IMPLEMENTED: derived 13-stage Umrah lifecycle (no duplicate status), transition matrix over the existing guards, administrator-only refund ledger (≤ paid, same currency, idempotent, locked, audited, customer notified). See `docs/UMRAH_LIFECYCLE-PR3.md`.
+- VERIFIED (local, synthetic): umrahLifecycle 3/3; Playwright umrah-acceptance 3/3 (stage labels), umrah-payment-journey 3/3, admin-workflow 3/3, umrah-guarantors, umrah-recovery-journey; tsc + eslint clean.
+- NEXT: PR-4 document review history + visa number capture; PR-5 travel details; PR-6 departments/auto-assignment; PR-7 notifications outbox; PR-8 screens/APK.
+
+## Umrah completion PR-4 — documents history, visa details — 2026-12-13
+- Branch `feat/umrah-documents-visas-20261213`, stacked on PR-3 (#221). See `docs/UMRAH_DOCUMENTS_VISAS-PR4.md`.
+- VERIFIED (local): umrahVisaDetails 2/2, RBAC + umrah visa-state/journey 22/22; Playwright admin-umrah-visa-state, admin-umrah-workspace, umrah-acceptance 11/11; tsc + eslint clean.
+
+## Umrah completion PR-5 — package details, seats, travel plan — 2026-12-14
+- Branch `feat/umrah-travel-details-20261213`, stacked on PR-4 (#222, includes its fix 1f43fb9). See `docs/UMRAH_TRAVEL-PR5.md`.
+- Migration `20261213160000_umrah_package_details` (additive; NOT applied to any live DB).
+- VERIFIED (local): umrahTravelPlan 4/4; full backend 1495/1497 (public-field allowlist then extended and re-run green; rate-limiter = known local dev.env limit); Playwright Umrah specs 16/16; mobile 176/176; tsc + eslint clean.
+- NOT TESTED: a dedicated Playwright spec for the travel-plan editor (backend + mobile unit cover it; planned in PR-8).
+- CI on 726c8dc (#225): all green (build-apk success, publish-qa-link skipped).
+
+## Umrah completion PR-6 — departments and auto-assignment — 2026-12-14
+- Branch `feat/umrah-departments-20261214`, stacked on PR-5 (#225). See `docs/UMRAH_DEPARTMENTS-PR6.md`.
+- Migration `20261214090000_staff_departments` (two new tables; NOT applied to any live DB). Auto-assignment defaults OFF.
+- VERIFIED (local): staffDepartments 6/6, RBAC 23/23, full backend 1502/1503 (rate-limiter = known local dev.env limit); Playwright admin-departments 1/1 + Umrah admin/acceptance 11/11; tsc + eslint clean.
+
+## Umrah completion PR-7 — request WhatsApp messages, delivery truth, assistant boundaries — 2026-12-14
+- Branch `feat/umrah-notifications-20261214`, stacked on PR-6 (#227). See `docs/UMRAH_NOTIFICATIONS-PR7.md`.
+- Migration `20261214120000_customer_message_events` (nullable columns + index; NOT applied to any live DB).
+- VERIFIED (local): requestEventMessages 4/4, whatsappBotBoundaries 6/6, full backend 1512/1513 (rate-limiter = known local dev.env limit); Playwright Umrah/admin 18/18; tsc + eslint clean.
+- BLOCKED (owner): real WhatsApp sending needs Meta credentials + approved templates; until then every message is SKIPPED and shown as «واتساب غير مفعّل».
+- CI on c2ae335 (#228): all green except Vercel (account blocked, external).
+
+## Umrah completion PR-8 — app screens, end-to-end guide, QA APK, final report — 2026-12-14
+- Branch `feat/umrah-screens-apk-20261214`, stacked on PR-7 (#228). Final report: `docs/UMRAH_COMPLETION_REPORT-2026-12-14-ar.md`; guide: `docs/UMRAH_E2E_GUIDE-AR.md`.
+- App: several guarantors (name, iqama, expiry, residence permit each; ≤ 7 pilgrims each; pilgrim → guarantor), transfer reference on the receipt, package duration/dates/seats (sold-out not selectable). Older installed apps keep working (single guarantorPhone).
+- VERIFIED (local): mobile unit 185/185, mobile syntax check; Playwright admin-umrah-travel-plan 1/1, mobile-app Umrah 4/5 + service-journeys Umrah 1/1 (the 1 = known local data pollution, line 808, passes in CI); tsc + eslint clean.
+- QA APK: built by CI on this PR (artifact `Nasaem-AlHaramain-release-apk`, QA backend); NOT distributed (publish-qa-link not run).
+- BLOCKED (owner): merge order and approvals, production backup/restore, Meta WhatsApp credentials, Tabby/Tamara, Absher samples, real-device checks.
+
+## Umrah owner review fixes — 2026-12-14
+- Branch `fix/umrah-review-20261214`, stacked on #229. See `docs/UMRAH_REVIEW_FIXES-2026-12-14-ar.md`.
+- Seats: hold/deduct/refuse removed (columns kept unused); dates, travel plan, activate/deactivate kept.
+- Guarantor ≤ 7 pilgrims across the organization's open requests (advisory lock per iqama; direct, draft, edits); migration `20261214160000_guarantor_iqama_index` (additive; NOT applied live).
+- Transfer reference: exact (same account) → admin override; ambiguous (other account / order payment) → written review note; never across organizations. Umrah refund before execution blocks start (PAYMENT_NOT_FULL).
+- APK: PR builds check out the PR head SHA; CI fails unless the APK's API is QA only; BUILD-INFO.txt with the source SHA. Not distributed.
+- VERIFIED (local): backend 1517/1518 (rate limiter: env-only, proven by isolated run), targeted 18+6+4+3+129; mobile 187/187; Playwright web 16/16, app Umrah 5/6 (line 808: polluted local DB, passes twice on a fresh DB); tsc + eslint clean.

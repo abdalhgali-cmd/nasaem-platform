@@ -4,7 +4,6 @@ import { ACTIONS, checkAction, documentCorrectionRefusal, paymentLockReasons } f
 import { auditInTransaction, refuseWith, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { safeUserSelect } from "../../utils/safeSelects.js";
 import { logActivity } from "../../utils/activityLog.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
 import { notifyRequestCustomer } from "../../utils/notifications.js";
 import { maybeRunPassportOcr } from "../passport-ocr/passport-ocr.service.js";
 import { isEgyptClearanceCode } from "../egypt-clearance/egypt-clearance-variants.js";
@@ -13,6 +12,7 @@ import { describeRequest, notifyAdmins, refreshCaseTasks } from "../contact-requ
 import { buildCustomerChecklist } from "../contact-request-tracking/customer-checklist.js";
 
 import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
+import { queueRequestWhatsApp } from "../customer-messages/request-events.js";
 
 // Platform 3.0 Phase 6 (Attachment Engine) — when an upload is tied to a
 // specific VisaRequirement, validates it against that requirement's own
@@ -20,7 +20,7 @@ import { resolveStoredUploadPath } from "../../config/uploadRoot.js";
 // global MIME/size filter multer already applies to every upload).
 // Returns { requirement } on success (so the caller can read ocrEnabled
 // without a second query) or { error } if the upload should be rejected.
-async function validateRequirementUpload(contactRequest, requirementId, file, travelerId) {
+async function validateRequirementUpload(contactRequest, requirementId, file, travelerId, guarantorId = null) {
   const requirement = await prisma.visaRequirement.findUnique({ where: { id: requirementId } });
 
   // A requirement belongs to exactly one parent (visaTypeId or
@@ -53,6 +53,7 @@ async function validateRequirementUpload(contactRequest, requirementId, file, tr
       contactRequestId: contactRequest.id,
       requirementId,
       ...(requirement.scope === "TRAVELER" ? { travelerId: travelerId || null } : {}),
+      ...(requirement.scope === "GUARANTOR" ? { guarantorId: guarantorId || null } : {}),
       supersededAt: null,
       status: { not: "REJECTED" },
     },
@@ -64,7 +65,7 @@ async function validateRequirementUpload(contactRequest, requirementId, file, tr
   return { requirement };
 }
 
-export async function createContactRequestDocument(contactRequestId, { label, file, requirementId, travelerId, classification, silent = false, quality }) {
+export async function createContactRequestDocument(contactRequestId, { label, file, requirementId, travelerId, guarantorId = null, classification, silent = false, quality }) {
   const contactRequest = await prisma.contactRequest.findUnique({
     where: { id: contactRequestId },
     include: { visaType: { select: { code: true } } },
@@ -82,6 +83,11 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
     const traveler = await prisma.traveler.findFirst({ where: { id: travelerId, contactRequestId } });
     if (!traveler) return { error: "TRAVELER_NOT_FOUND" };
   }
+  // Same for an Umrah guarantor: it must be one of THIS request's guarantors.
+  if (guarantorId) {
+    const guarantor = await prisma.umrahGuarantor.findFirst({ where: { id: guarantorId, contactRequestId } });
+    if (!guarantor) return { error: "GUARANTOR_NOT_FOUND" };
+  }
 
   let requirement = null;
   if (requirementId) {
@@ -92,7 +98,14 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
     if (needsTraveler?.scope === "TRAVELER" && !travelerId && (await prisma.traveler.count({ where: { contactRequestId } })) > 0) {
       return { error: "TRAVELER_REQUIRED" };
     }
-    const validation = await validateRequirementUpload(contactRequest, requirementId, file, travelerId);
+    // A per-guarantor file (residence permit) names its guarantor once the
+    // request has guarantors; with exactly one, it is that one.
+    if (needsTraveler?.scope === "GUARANTOR" && !guarantorId) {
+      const guarantors = await prisma.umrahGuarantor.findMany({ where: { contactRequestId }, select: { id: true } });
+      if (guarantors.length === 1) guarantorId = guarantors[0].id;
+      else if (guarantors.length > 1) return { error: "GUARANTOR_REQUIRED" };
+    }
+    const validation = await validateRequirementUpload(contactRequest, requirementId, file, travelerId, guarantorId);
     if (validation.error) return { error: validation.error.code, details: validation.error };
     requirement = validation.requirement;
   }
@@ -128,6 +141,7 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
             contactRequestId,
             requirementId,
             ...(limits.scope === "TRAVELER" ? { travelerId: travelerId || null } : {}),
+            ...(limits.scope === "GUARANTOR" ? { guarantorId: guarantorId || null } : {}),
             supersededAt: null,
             status: { not: "REJECTED" },
           },
@@ -137,7 +151,7 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
         }
       }
       await tx.contactRequestDocument.updateMany({
-        where: { contactRequestId, requirementId, travelerId: travelerId || null, status: "REJECTED", supersededAt: null },
+        where: { contactRequestId, requirementId, travelerId: travelerId || null, guarantorId: guarantorId || null, status: "REJECTED", supersededAt: null },
         data: { supersededAt: new Date() },
       });
     }
@@ -148,6 +162,7 @@ export async function createContactRequestDocument(contactRequestId, { label, fi
           label,
           requirementId: requirementId || null,
           travelerId: travelerId || null,
+          guarantorId: guarantorId || null,
           // Defaults to CUSTOMER_DOCUMENT at the schema level — only callers
           // that know better (e.g. a payment receipt) pass something else.
           ...(classification ? { classification } : {}),
@@ -262,7 +277,7 @@ export async function updateContactRequestDocumentStatus(
     const invoice = result.request.invoice;
     const message = `تم اعتماد مستندات طلبك (${describeRequest(result.request)}). يمكنك الآن تحويل المبلغ المؤكد ${invoice ? `${Number(invoice.amount)} ${invoice.currency}` : ""} ورفع الإيصال.`;
     await notifyRequestCustomer(result.request, { title: "فُتح الدفع لطلبك", message, type: "CONTACT_REQUEST_PAYMENT_OPEN" });
-    sendWhatsAppMessage(result.request.phoneNormalized, message);
+    await queueRequestWhatsApp(result.request.id, "PAYMENT_OPEN", message);
   }
 
   // Release E: a review decision can complete "review documents" or open
@@ -295,7 +310,7 @@ export async function updateContactRequestDocumentStatus(
     });
     // Outside the platform only the fact and the reference: the file's name
     // and the reviewer's reason are read after signing in.
-    sendWhatsAppMessage(contactRequest.phoneNormalized, externalDocumentNotice(contactRequest, updated.status));
+    await queueRequestWhatsApp(contactRequest.id, "DOCUMENT_REVIEWED", externalDocumentNotice(contactRequest, updated.status));
   }
 
   return { document: updated };
@@ -336,6 +351,6 @@ export async function requestContactRequestDocument(contactRequestId, { requirem
   const who = item.travelerName ? ` — ${item.travelerName}` : "";
   const message = `مطلوب منك رفع المستند "${item.label}${who}" لطلبك (${describeRequest(request)}).${reason ? ` ملاحظة الوكالة: ${reason}` : ""} ارفعه من صفحة الطلب.`;
   await notifyRequestCustomer(request, { title: "مطلوب مستند لطلبك", message, type: "CONTACT_REQUEST_DOCUMENT_REQUESTED", requirementId, travelerId: item.travelerId });
-  sendWhatsAppMessage(request.phoneNormalized, externalDocumentNotice(request, "REQUESTED"));
+  await queueRequestWhatsApp(request.id, "DOCUMENT_REQUESTED", externalDocumentNotice(request, "REQUESTED"));
   return { requested: { requirementId, travelerId: item.travelerId || null, label: item.label, state: item.state, note: reason || null } };
 }

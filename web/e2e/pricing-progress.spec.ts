@@ -1,4 +1,5 @@
 import { devices, expect, test, type BrowserContext, type Page, type Request, type Route } from "@playwright/test";
+import { fillIntake, openAppHome } from "./app-steps";
 import { loginAsSeededAdmin, openKeptAppService, readTrackingLoginCode } from "./helpers";
 
 // Fixed-price versus quote-required services, and the interactive request
@@ -74,14 +75,7 @@ test.describe.serial("pricing modes and interactive progress", () => {
     expect([stored.pricingMode, stored.priceUnit, stored.paymentAfterDocumentReview]).toEqual(["FIXED", perTraveler ? "PER_TRAVELER" : "PER_REQUEST", afterDocuments]);
   }
 
-  // First launch: the welcome's guest choice (remembered afterwards).
-  async function home() {
-    await app.goto("/index.html");
-    const guest = app.locator("#continueAsGuest");
-    await guest.or(app.locator(".hc-top")).first().waitFor({ timeout: 15_000 });
-    if (await guest.isVisible().catch(() => false)) await guest.click();
-    await expect(app.locator(".hc-top")).toBeVisible();
-  }
+  const home = () => openAppHome(app);
 
   async function nextStep() {
     const button = app.locator("#nextStepBtn:not([disabled])");
@@ -98,25 +92,15 @@ test.describe.serial("pricing modes and interactive progress", () => {
     return { requests, stop: () => app.off("request", track) };
   }
 
-  // The one requirements screen, filled up to the send button: travellers
-  // (cards with their own documents), contact.
-  async function fillRequest(visaName: string, travelers: string[]) {
+  // Every step, filled up to the review and its send button.
+  async function fillRequest(visaName: string, travelers: string[], onPage?: (step: string) => Promise<void>) {
     await home();
     // Generic visas are hidden from customers (approved scope); the fixed-price
     // engine they share with Umrah/Egypt is still exercised through the app's
     // own dispatcher (see helpers.ts openKeptAppService).
     await openKeptAppService(app, { name: visaName });
     await app.locator("#startRequestBtn").click();
-    await app.locator('[name="t_name_0"]').waitFor({ timeout: 15_000 });
-    for (let index = 1; index < travelers.length; index += 1) await app.locator("#addTravelerBtn").click();
-    for (const [index, traveler] of travelers.entries()) await app.fill(`[name="t_name_${index}"]`, traveler);
-    await app.fill('[name="name"]', travelers[0]);
-    await app.fill('[name="phone"]', phone);
-    // Umrah asks for the guarantor's phone (required).
-    if (await app.locator('[name="guarantorPhone"]').count()) await app.fill('[name="guarantorPhone"]', "+966501234567");
-    // An Egypt passport slot has two inputs (camera, gallery): one file each.
-    const keys = [...new Set(await app.locator("[data-slot-input]").evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.slotInput || "")))];
-    for (const key of keys) await app.locator(`[data-slot-input="${key}"]`).last().setInputFiles({ name: `doc-${key.slice(-4)}.png`, mimeType: "image/png", buffer: PNG });
+    await fillIntake(app, { name: travelers[0], phone, travelers, file: { name: "doc.png", mimeType: "image/png", buffer: PNG }, onPage });
     await expect(app.locator(".slot.slot-ok")).toHaveCount(await app.locator(".slot").count(), { timeout: 15_000 });
   }
 
@@ -461,9 +445,10 @@ test.describe.serial("pricing modes and interactive progress", () => {
     test.setTimeout(180_000);
     const visaName = `تأشيرة بعرض سعر ${unique()}`;
     await createVisa(visaName, 90, false);
-    await fillRequest(visaName, [`مسافر عرض ${unique()}`]);
+    await fillRequest(visaName, [`مسافر عرض ${unique()}`], async (step) => {
+      if (step === "contact") await expect(app.getByText("السعر النهائي وتعليمات الدفع تصلك بعد مراجعة الوكالة")).toBeVisible();
+    });
     await expect(app.locator("#fixedTotalReview")).toHaveCount(0);
-    await expect(app.getByText("السعر النهائي وتعليمات الدفع تصلك بعد مراجعة الوكالة")).toBeVisible();
     await expect(app.locator("#nextStepBtn")).toHaveText("إرسال الطلب للوكالة");
     const id = await sendAndGetReference();
     const stored = (await (await office.request.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;

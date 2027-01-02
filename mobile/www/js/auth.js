@@ -9,6 +9,7 @@ import {
   unlockBiometric as nativeUnlockBiometric,
   disableBiometric as nativeDisableBiometric,
 } from "./secure-store.js";
+import { clearOwnerDrafts } from "./drafts.js";
 import { removeItem as removePreference } from "./storage.js";
 import { SessionState, verifyToken, shouldRenew, isSessionEndError } from "./session-core.js";
 import { forgetTrackingSession, clearTrackingSession } from "./tracking.js";
@@ -265,8 +266,9 @@ export async function requestPasswordReset(phone) {
   return api("/customer-auth/forgot-password", { method: "POST", body: JSON.stringify({ phone }) });
 }
 
+export const googleLoginSupported = () => Boolean(window.Capacitor?.Plugins?.GoogleIdentity);
 export async function googleLoginAvailable() {
-  if (!window.Capacitor?.Plugins?.GoogleIdentity) return false;
+  if (!googleLoginSupported()) return false;
   const response = await api("/customer-auth/google/challenge");
   return Boolean(response.data?.enabled);
 }
@@ -326,7 +328,9 @@ export async function logout() {
       // from the device, and it expires on the server on its own.
     }
   }
+  const id = currentCustomer?.id;
   await clearLocalSession();
+  if (id) clearOwnerDrafts(id);
 }
 
 export async function refreshProfile() {

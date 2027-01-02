@@ -147,7 +147,7 @@ describe("assignment gate for EMPLOYEE on Umrah requests", () => {
 
     // a manager works any request and reassigns; the new assignee works, the old one no longer
     assert.equal((await admin.post(`/api/contact-requests/${id}/notes`).send({ body: "من المدير" })).status, 201);
-    assert.equal((await admin.patch(`/api/contact-requests/${id}/assign`).send({ assignedUserId: colleagueUser.id })).status, 200);
+    assert.equal((await admin.patch(`/api/contact-requests/${id}/assign`).send({ assignedUserId: colleagueUser.id, reason: "توزيع العمل" })).status, 200);
     assert.equal((await colleague.post(`/api/contact-requests/${id}/notes`).send({ body: "من الموظف الجديد" })).status, 201);
     assert.equal((await employee.post(`/api/contact-requests/${id}/notes`).send({ body: "لم يعد مُسندًا لي" })).status, 403);
     const audits = await prisma.activityLog.findMany({ where: { entityId: id, action: { in: ["CONTACT_REQUEST_CLAIMED", "CONTACT_REQUEST_ASSIGNED"] } } });

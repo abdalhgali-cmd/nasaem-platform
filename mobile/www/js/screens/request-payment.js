@@ -15,12 +15,16 @@ import { validateFile } from "../intake-core.js";
 import { formatAmount } from "../payment-view.js";
 import {
   bindCopyButtons,
+  bindRateNotice,
+  rateBlocksPayment,
+  rateNoticeHtml,
   bindReceiptPicker,
   isAlreadySubmitted,
   needsRefresh,
   noSettlementAccountHtml,
   normalizeSettlementOptions,
   receiptFormData,
+  normalizeTransferReference,
   receiptPickerHtml,
   selectedSettlementAccount,
   settlementOptionsHtml,
@@ -75,6 +79,7 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
     const refused = [401, 403, 404, 410].includes(error?.status);
     bodyEl.innerHTML = `
       ${errorState(error.message, { title: "تعذر تحميل بيانات الدفع", onRetry: refused ? undefined : () => replace("requestPayment", params, { title: "الدفع" }) })}
+      <p class="field-hint">طلبك محفوظ برقم <code id="requestReference" dir="ltr">${esc(params.id)}</code> ولن يُرسل مرة أخرى.</p>
       <button type="button" class="secondary" id="paymentLaterBtn">متابعة بدون الدفع الآن</button>`;
     // Only a definitive refusal of the payment link drops the resume; offline,
     // rate-limited or a server error leave it for later.
@@ -98,7 +103,8 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
   }
   const paymentParams = { ...params, steps: egyptPayment ? "EGYPT" : params.steps || null };
   const amountText = formatAmount(summary.amount, summary.currency);
-  const sdgText = summary.currency !== "SDG" && Number(summary.amountSdg) > 0 ? formatAmount(summary.amountSdg, "SDG") : "";
+  const rateOpen = rateBlocksPayment(summary.paymentRate);
+  const sdgText = !rateOpen && summary.currency !== "SDG" && Number(summary.amountSdg) > 0 ? formatAmount(summary.amountSdg, "SDG") : "";
   const options = normalizeSettlementOptions(summary);
   const underReview = summary.paymentStatus === "UNDER_REVIEW";
   const confirmed = summary.paymentStatus === "CONFIRMED";
@@ -113,11 +119,12 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
       <h4>الدفع بالتحويل البنكي</h4>
       ${canTransfer && options.length ? paymentSafetyHtml() : ""}
       <p class="payment-amount">قيمة الفاتورة: <strong id="directPaymentAmount"><bdi>${esc(amountText)}</bdi></strong></p>
-      ${sdgText ? `<p class="field-hint">ما يعادل <bdi>${esc(sdgText)}</bdi> بسعر الصرف المثبّت على الفاتورة وقت تأكيد الطلب</p>`
-        : summary.currency && summary.currency !== "SDG" ? `<p class="field-hint" id="paymentSdgUnavailable">المقابل بالجنيه السوداني غير متاح لهذه الفاتورة.</p>` : ""}
+      ${sdgText ? `<p class="field-hint">ما يعادل <bdi>${esc(sdgText)}</bdi> بسعر الصرف المعتمد لهذه الفاتورة</p>`
+        : !rateOpen && summary.currency && summary.currency !== "SDG" ? `<p class="field-hint" id="paymentSdgUnavailable">المقابل بالجنيه السوداني غير متاح لهذه الفاتورة.</p>` : ""}
       ${summary.rejectionReason ? `<p class="field-error" role="alert">لم يُقبل الإشعار السابق: ${esc(summary.rejectionReason)}</p>` : ""}
-      ${underReview ? `<p class="status-note" id="paymentUnderReview" role="status"><b>بانتظار مراجعة الدفع</b> — وصل إشعار التحويل، ويؤكد موظف الوكالة استلام المبلغ بعد مطابقته مع البنك.</p>` : ""}
-      ${confirmed ? `<p class="status-note status-success" id="paymentConfirmed" role="status"><b>تم تأكيد الدفع</b> — لا تحتاج إلى إجراء آخر الآن. طلبك في انتظار بدء التنفيذ من فريق الوكالة.</p>` : ""}
+      ${underReview ? `<p class="status-note" id="paymentUnderReview" role="status"><b>بانتظار مراجعة الدفع</b> — وصلنا إشعار التحويل، وهو بانتظار مراجعة المحاسب ومطابقته مع البنك. لا تحوّل مرة أخرى.</p>` : ""}
+      ${confirmed ? `<p class="status-note status-success" id="paymentConfirmed" role="status"><b>تم اعتماد الدفع</b> — لا تحتاج إلى إجراء آخر الآن. طلبك في انتظار بدء التنفيذ من فريق الوكالة.</p>` : ""}
+      ${canTransfer ? rateNoticeHtml(summary.paymentRate, esc) : ""}
       ${canTransfer
         ? options.length
           ? `
@@ -125,10 +132,12 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
           ${settlementOptionsHtml(options, esc, { invoiceAmount: summary.amount, invoiceCurrency: summary.currency })}
           <form id="directReceiptForm" class="form" novalidate>
             ${receiptPickerHtml(esc, icon)}
+            <label class="field"><span>رقم العملية أو المرجع من البنك (اختياري)</span><input id="transferReference" name="transferReference" dir="ltr" maxlength="60" autocomplete="off" inputmode="text"></label>
+            <p class="field-hint">يساعد الوكالة على مطابقة تحويلك أسرع.</p>
             <button type="submit" class="primary" id="sendReceiptBtn">إرسال إشعار التحويل</button>
             <small>يؤكد موظف الوكالة استلام المبلغ، وحتى ذلك تكون حالة الدفع «بانتظار مراجعة الدفع». رفع الإشعار لا يعني أن الدفع تم.</small>
           </form>`
-          : noSettlementAccountHtml(esc, summary.currency)
+          : rateOpen ? "" : noSettlementAccountHtml(esc, summary.currency)
         : !underReview ? `<p class="field-hint"><b>${esc(summary.paymentStatusLabel || "")}</b></p>${(summary.lockReasons || []).map((reason) => `<p class="field-hint">${esc(reason)}</p>`).join("")}` : ""}
       ${!underReview && !confirmed ? `<button type="button" class="secondary" id="paymentLaterBtn">${summary.paymentOpen ? options.length ? "سأحوّل لاحقًا" : "متابعة بدون دفع الآن" : "متابعة"}</button>` : ""}
       <button type="button" class="secondary" id="trackRequestNowBtn">عرض مراحل الطلب في طلباتي</button>
@@ -137,6 +146,13 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
     </div>`;
 
   bindCopyButtons(bodyEl, toast);
+  bindRateNotice(bodyEl, summary.paymentRate, {
+    confirm: (body) => api(`${paymentPath(params.id)}/rate`, { method: "POST", headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    reload: async (message) => {
+      if (message) toast(message, { tone: "error" });
+      await renderRequestPaymentScreen({ bodyEl, params: paymentParams });
+    },
+  });
   bodyEl.querySelector("#paymentLaterBtn")?.addEventListener("click", () => finish(paymentParams, summary, { keepPending: canTransfer }));
   bodyEl.querySelector("#trackRequestNowBtn").addEventListener("click", () => {
     if (params.phone) setTrackingPrefill(params.phone);
@@ -193,6 +209,11 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
       picker.showError("صوّر إشعار التحويل أو اختر صورته أو ملف PDF.");
       return;
     }
+    const transferReference = normalizeTransferReference(form.querySelector("#transferReference")?.value);
+    if (transferReference === null) {
+      picker.showError("رقم العملية يتكون من 4 إلى 40 حرفًا أو رقمًا. صحّحه أو اتركه فارغًا.");
+      return;
+    }
     picker.showError("");
     sending = true;
     // Leaving mid-upload would race the upload's own completion.
@@ -200,7 +221,7 @@ export async function renderRequestPaymentScreen({ bodyEl, params }) {
     const button = form.querySelector("#sendReceiptBtn");
     setLoading(button, true, "جارٍ الإرسال…");
     picker.setBusy(true);
-    const payload = receiptFormData(file, { accountId, invoiceVersion: summary.invoiceVersion });
+    const payload = receiptFormData(file, { accountId, invoiceVersion: summary.invoiceVersion, transferReference });
     const done = (request) => {
       picker.dispose();
       toast("تم إرسال إشعار التحويل — بانتظار مراجعة الدفع");

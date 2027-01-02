@@ -1,4 +1,5 @@
 import path from "path";
+import { classifyTransferReference } from "../payment-settlement/transfer-reference.js";
 import prismaPackage from "@prisma/client";
 import { withMaskedTravelers } from "../../utils/passportMask.js";
 import { validateEgyptIntake } from "../egypt-clearance/egypt-intake-validation.js";
@@ -17,12 +18,24 @@ import { deriveRequestProgress } from "../contact-request-progress/request-progr
 import { arrangeUmrahQueue, UMRAH_QUEUE_CAP, UMRAH_QUEUE_SORTS } from "../umrah/umrah-queue-list.js";
 import { attentionFacts, entryData, focusMatches, focusWhere, QUEUE_ENTRY_MAX_AGE_MS, QUEUE_HEAL_BATCH, QUEUE_STALE_BATCH, queueOrderBy, sameEntry, UMRAH_FOCUS } from "../umrah/umrah-queue-index.js";
 import { buildUmrahPackageSnapshot, resolveUmrahContacts, resolveUmrahTravel } from "../umrah/umrah-packages.js";
+import { checkPermitLinks, attachGuarantorsAtSubmission, GuarantorLimitError, guarantorRef, submissionGuarantors } from "../umrah/umrah-guarantors.js";
+import { autoAssignRequest } from "../staff-departments/auto-assign.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
 import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import "../country-visas/country-visas.js";
+import "../family-visit/family-visit.js";
+import { applicationForm } from "../application-forms/application-forms.js";
+import { formChecklist, resolveApplication } from "../application-forms/application-forms.service.js";
+import { isFlightRequest } from "../flight-reservations/flight-policy.js";
+import { openReservation } from "../flight-reservations/flight-reservations.service.js";
+import { requestApplicationTicket, startApplicationClock } from "../application-forms/application-requests.js";
+import { settleAddon } from "../service-addons/service-addons.service.js";
+import { reconcileBeforeConfirm } from "../payment-settlement/payment-reconciliation.js";
 import { resolveSubmissionPricing } from "../contact-request-pricing/fixed-price.js";
 import { normalizePhone } from "../../utils/phone.js";
+import { hasDuplicatePassport } from "../case-intelligence/case-intelligence.service.js";
 import {
   OUTCOME_LABELS,
   STATUS_LABELS,
@@ -37,9 +50,11 @@ import { settlementBeingConfirmed } from "../payment-settlement/payment-settleme
 import { sanitizeQualitySignal } from "../egypt-clearance/document-quality.js";
 import { openLinkedFlightInquiry } from "../egypt-clearance/linked-flight.service.js";
 import { deliverPaymentReceipt } from "../customer-messages/customer-messages.service.js";
+import { resolveEgyptTicket } from "../egypt-clearance/egypt-ticket-option.js";
 import { applyEgyptEntryMode, egyptVariantBookingError, isEgyptClearanceCode, resolveEgyptRoute, EGYPT_CLEARANCE_CODE, EGYPT_CLEARANCE_VARIANTS } from "../egypt-clearance/egypt-clearance-variants.js";
 import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 import { CONTACT_REQUEST_DOCUMENT_DIR, generateUniqueFilename, saveBufferToDirectory } from "../../middleware/upload.middleware.js";
+import { queueRequestWhatsApp } from "../customer-messages/request-events.js";
 
 const { Prisma } = prismaPackage;
 
@@ -78,13 +93,13 @@ function prepareFileForStorage(file) {
 // for a payment receipt) on top of the administrators.
 function withoutUmrahPackage(intakeData) {
   if (!intakeData || typeof intakeData !== "object" || Array.isArray(intakeData)) return intakeData || {};
-  const { umrahPackage: _ignored, ...rest } = intakeData;
+  const { umrahPackage: _ignored, application: _form, ...rest } = intakeData;
   return rest;
 }
 
 export async function notifyAdmins({ title, message, type, organizationId = "org_nasaem_default", contactRequestId, alsoRoles = [] }) {
   const admins = await prisma.user.findMany({
-    where: { organizationId, role: { in: ["SUPER_ADMIN", "ADMIN", ...alsoRoles] }, status: "ACTIVE" },
+    where: { organizationId, status: "ACTIVE", OR: [{ role: { in: ["SUPER_ADMIN", "ADMIN", ...alsoRoles] } }, ...(alsoRoles.includes("ACCOUNTANT") ? [{ role: "EMPLOYEE", financeAccess: true }] : [])] },
     select: { id: true },
   });
 
@@ -129,6 +144,9 @@ export async function createContactRequest(data, req, files = []) {
   }
 }
 
+// A traveler's optional passport date, or null when absent or not a date.
+const travelerDate = (value) => { const d = value ? new Date(value) : null; return d && !Number.isNaN(d.getTime()) ? d : null; };
+
 async function createContactRequestOnce(data, req, files) {
   const documentLabels = data.documentLabels || [];
   const documentRequirementIds = data.documentRequirementIds || [];
@@ -137,7 +155,16 @@ async function createContactRequestOnce(data, req, files) {
   // exactly the request it always did (zero Traveler rows, every document
   // case/customer-scoped) — see the schema.prisma Traveler model comment.
   const travelers = data.travelers || [];
+  // One passport, one traveler: the same number twice in a request is a slip.
+  if (hasDuplicatePassport(travelers)) return { error: "DUPLICATE_TRAVELER" };
   const documentTravelerIndexes = data.documentTravelerIndexes || [];
+  const documentGuarantorIndexes = data.documentGuarantorIndexes || [];
+  // Structured guarantors: the first one's phone is the request's guarantor
+  // phone (still read by older clients and staff screens).
+  if (Array.isArray(data.guarantors) && data.guarantors.length && !data.guarantorPhone) {
+    data = { ...data, guarantorPhone: data.guarantors[0]?.phone || "" };
+  }
+  let umrahGuarantors = null;
 
   // Platform 3.0 Phase 13: HOTEL_SEARCH/SECURITY_APPROVAL gate intake for
   // the specific, real Service categories that already exist for those
@@ -166,6 +193,11 @@ async function createContactRequestOnce(data, req, files) {
     const umrah = resolveUmrahContacts(data.visaTypeId ? null : service?.category, data);
     if (umrah.error) return umrah;
     umrahContacts = umrah.contacts;
+    // Guarantors and the pilgrim assignment (≤ 7 per guarantor, iqama unique).
+    if (umrahContacts) {
+      umrahGuarantors = submissionGuarantors(data, travelers);
+      if (umrahGuarantors.error) return umrahGuarantors;
+    }
     const travel = resolveUmrahTravel(data.visaTypeId ? null : service?.category, service?.features, data.preferredTravelDate);
     if (travel.error) return travel;
     umrahTravel = travel.travel;
@@ -178,7 +210,13 @@ async function createContactRequestOnce(data, req, files) {
   // live reference — an admin editing/deactivating a requirement later
   // must never change what this specific application's checklist said at
   // submission time.
-  const requirementsSnapshot = data.visaTypeId
+  // A service or visa applied for through a server-described form.
+  const formItem = data.visaTypeId
+    ? await prisma.visaType.findUnique({ where: { id: data.visaTypeId } })
+    : data.serviceId && data.applicationDetails ? await prisma.service.findUnique({ where: { id: data.serviceId } }) : null;
+  const requirementsSnapshot = data.applicationDetails && formItem
+    ? await formChecklist(formItem, { service: !data.visaTypeId })
+    : data.visaTypeId
     ? await getPublicChecklist({ visaTypeId: data.visaTypeId })
     : data.serviceId
       ? await getPublicChecklist({ serviceId: data.serviceId })
@@ -223,8 +261,15 @@ async function createContactRequestOnce(data, req, files) {
       // reject traveler #2's passport as MAX_FILES_REACHED once traveler
       // #1's was already attached. CUSTOMER/CASE-scoped requirements keep
       // the original single, request-wide count.
+      if (requirement.scope === "GUARANTOR" && umrahGuarantors) {
+        const ref = guarantorRef(documentGuarantorIndexes[i]);
+        if (ref === null && umrahGuarantors.guarantors.length > 1) return { error: "GUARANTOR_REQUIRED" };
+        if (ref !== null && (!Number.isInteger(ref) || ref < 0 || ref >= umrahGuarantors.guarantors.length)) return { error: "GUARANTOR_NOT_FOUND" };
+      }
       const countKey =
-        requirement.scope === "TRAVELER" ? `${requirementId}::${documentTravelerIndexes[i] ?? ""}` : requirementId;
+        requirement.scope === "TRAVELER" ? `${requirementId}::${documentTravelerIndexes[i] ?? ""}`
+          : requirement.scope === "GUARANTOR" ? `${requirementId}::g${guarantorRef(documentGuarantorIndexes[i]) ?? 0}`
+            : requirementId;
       const seenCount = (countByRequirement.get(countKey) || 0) + 1;
       countByRequirement.set(countKey, seenCount);
       if (seenCount > requirement.maxFiles) {
@@ -269,12 +314,25 @@ async function createContactRequestOnce(data, req, files) {
     if (route.error) return route;
     egyptRoute = route.route;
   }
-  const egyptFlight = egyptRoute && data.egyptFlightChoice ? { choice: data.egyptFlightChoice, updatedAt: new Date().toISOString() } : null;
+  const egyptTicket = resolveEgyptTicket(egyptRoute, data);
+  if (egyptTicket.error) return egyptTicket;
+  if (egyptTicket.withTicket) egyptRoute = egyptTicket.route;
+  const flightChoice = egyptTicket.withTicket ? "REQUEST" : data.egyptFlightChoice;
+  const egyptFlight = egyptRoute && flightChoice ? { choice: flightChoice, updatedAt: new Date().toISOString() } : null;
+  const { application, error: applicationError, details: applicationProblems } = formItem
+    ? await resolveApplication(formItem, {
+      details: data.applicationDetails, travelers, requirements: requirementsSnapshot,
+      documents: files.map((_, i) => ({ requirementId: documentRequirementIds[i] || null, travelerIndex: documentTravelerIndexes[i] == null || documentTravelerIndexes[i] === "" ? null : Number(documentTravelerIndexes[i]) })),
+    }, { organizationId: req.customer?.organizationId || publicOrganizationId() })
+    : { application: null };
+  if (applicationError) return { error: applicationError, details: applicationProblems };
+  // The price follows the checked answers, never what the client sent.
+  if (application) data = { ...data, applicationDetails: { case: application.case, travelers: application.travelers } };
   const qualitySignals = files.map((_, index) => sanitizeQualitySignal(data.documentQuality?.[index]));
 
   // Fixed catalog price: recomputed here from the catalog and compared with
   // the total the customer confirmed; a mismatch creates nothing (409).
-  const pricing = await resolveSubmissionPricing(data, { travelers: travelers.length });
+  const pricing = await resolveSubmissionPricing(data, { travelers: travelers.length, travelerRows: travelers });
   if (pricing.error) return pricing;
 
   const passportError = validateUmrahPassports(umrahContacts ? "UMRAH_PACKAGE" : null, {
@@ -283,6 +341,11 @@ async function createContactRequestOnce(data, req, files) {
       travelerIndex: documentTravelerIndexes[i] == null || documentTravelerIndexes[i] === "" ? null : Number(documentTravelerIndexes[i]) })),
   });
   if (passportError) return passportError;
+  if (umrahGuarantors) {
+    const missingPermit = checkPermitLinks(data.guarantors, requirementsSnapshot,
+      files.map((_, i) => ({ requirementId: documentRequirementIds[i], index: guarantorRef(documentGuarantorIndexes[i]) ?? 0 })));
+    if (missingPermit) return missingPermit;
+  }
 
   if (ocrSignalOnly) {
     const egyptError = validateEgyptIntake({ ...data, travelers, requirements: requirementsSnapshot,
@@ -318,7 +381,7 @@ async function createContactRequestOnce(data, req, files) {
     // comment); a submission with neither keeps intakeData exactly as it
     // was before this release.
     intakeData:
-      data.intakeData || data.answers || egyptEntryMode || umrahContacts || umrahTravel || umrahPackage || egyptRoute
+      data.intakeData || data.answers || egyptEntryMode || umrahContacts || umrahTravel || umrahPackage || egyptRoute || application
         ? {
             // A client never supplies the package record: only the server does.
             ...withoutUmrahPackage(data.intakeData),
@@ -327,10 +390,13 @@ async function createContactRequestOnce(data, req, files) {
             ...(umrahContacts ? { umrahContacts } : {}),
             ...(umrahTravel ? { umrahTravel } : {}),
             ...(umrahPackage ? { umrahPackage } : {}),
+            ...(application ? { application } : {}),
             ...(egyptRoute ? { egyptRoute } : {}),
             ...(egyptFlight ? { egyptFlight } : {}),
+            ...(egyptTicket.plan ? { egyptTravel: egyptTicket.plan } : {}),
           }
         : undefined,
+    ...(egyptTicket.plan ? { travelEntryDate: new Date(`${egyptTicket.plan.entryDate}T00:00:00.000Z`) } : {}),
     requirementsSnapshot: requirementsSnapshot && requirementsSnapshot.length ? requirementsSnapshot : undefined,
     pricingMode: pricing.mode,
     pricingSnapshot: pricing.snapshot ?? undefined,
@@ -350,7 +416,7 @@ async function createContactRequestOnce(data, req, files) {
   // submission that actually sends travelers needs the two-step transaction
   // (travelers must exist before a document can reference one).
   const contactRequest =
-    travelers.length === 0
+    travelers.length === 0 && !umrahGuarantors
       ? await prisma.contactRequest.create({
           data: {
             ...baseData,
@@ -382,12 +448,26 @@ async function createContactRequestOnce(data, req, files) {
                   birthDate: traveler.birthDate ? new Date(traveler.birthDate) : null,
                   gender: traveler.gender || null,
                   isPrimary: Boolean(traveler.isPrimary),
+                  passportIssueDate: travelerDate(traveler.passportIssueDate),
+                  passportExpiry: travelerDate(traveler.passportExpiry),
                   sortOrder: index,
                 })),
               },
             },
-            include: { travelers: true },
+            include: { travelers: { orderBy: { sortOrder: "asc" } }, serviceRef: { select: { category: true } } },
           });
+
+          // Umrah: the guarantors and the pilgrims' links, before the files
+          // so a per-guarantor file is created already linked.
+          const guarantorIds = umrahGuarantors ? await attachGuarantorsAtSubmission(tx, created, umrahGuarantors, created.travelers) : [];
+          const requirementScope = new Map((requirementsSnapshot || []).map((r) => [r.id, r.scope]));
+          const fileGuarantorId = (index) => {
+            if (!guarantorIds.length || requirementScope.get(documentRequirementIds[index]) !== "GUARANTOR") return null;
+            return guarantorIds[guarantorRef(documentGuarantorIndexes[index]) ?? 0] ?? null;
+          };
+
+          if (isFlightRequest({ visaTypeId: data.visaTypeId, serviceRef: created.serviceRef })) await openReservation(tx, created, { application, selection: data.intakeData?.selection });
+          if (application) await applicationForm(formItem.code).onCreate?.({ tx, request: created, application, travelers, organizationId: created.organizationId });
 
           if (files.length) {
             await tx.contactRequestDocument.createMany({
@@ -399,6 +479,7 @@ async function createContactRequestOnce(data, req, files) {
                   label: documentLabels[index] || file.originalname,
                   requirementId: documentRequirementIds[index] || null,
                   travelerId,
+                  guarantorId: fileGuarantorId(index),
                   ocrResult: ocrResults[index] ?? undefined,
                   qualitySignal: qualitySignals[index] ?? undefined,
                   fileName: file.originalname,
@@ -411,12 +492,20 @@ async function createContactRequestOnce(data, req, files) {
           }
 
           return created;
+        }).catch((error) => {
+          if (error instanceof GuarantorLimitError) return { guarantorLimit: error.details };
+          throw error;
         });
+  if (contactRequest.guarantorLimit) return { error: "GUARANTOR_PILGRIM_LIMIT_ACROSS", details: contactRequest.guarantorLimit };
 
   await announceNewContactRequest(contactRequest, { documentCount: files.length, req, customerId: req.customer?.id });
   // Egypt: "book my flight through Nasaem" opens the linked booking inquiry.
   if (egyptFlight?.choice === "REQUEST") {
     await openLinkedFlightInquiry(contactRequest.id).catch((error) => console.error("[egypt-flight] inquiry not opened", error?.message));
+  }
+
+  if (application?.case.option === "WITH_FLIGHT") {
+    await requestApplicationTicket(contactRequest.id, null, { system: true }).catch((error) => console.error("[application-flight] inquiry not opened", error?.message));
   }
 
   return contactRequest;
@@ -435,6 +524,11 @@ export async function announceNewContactRequest(contactRequest, { documentCount 
     entityId: contactRequest.id,
     req,
   });
+
+  // Staff departments: an employee of the request's department, when the
+  // manager turned auto-assignment on (staff-departments/auto-assign.js).
+  // Never fails the submission.
+  await autoAssignRequest(contactRequest.id).catch((error) => console.error("[auto-assign] skipped", error?.message));
 
   await createNotification({
     customerId: customerId || undefined,
@@ -528,6 +622,7 @@ export function computeReadiness(contactRequest) {
 // unowned work-queue view — kept as one filter param rather than a second
 // boolean flag, mirroring how `status` already works here.
 const CONTACT_REQUEST_CASE_INCLUDE = {
+  expedites: { orderBy: { requestedAt: "desc" } },
   invoice: true,
   documents: { orderBy: { createdAt: "desc" } },
   offers: { orderBy: { createdAt: "desc" } },
@@ -537,9 +632,15 @@ const CONTACT_REQUEST_CASE_INCLUDE = {
   // structured traveler form) — same shape staff already handle for
   // documents/offers/deliverables.
   travelers: { orderBy: { sortOrder: "asc" } },
+  // Umrah guarantors (several per request, up to seven pilgrims each).
+  guarantors: { orderBy: { sortOrder: "asc" } },
+  refunds: { orderBy: { createdAt: "asc" } },
+  umrahTravelPlan: true,
   // Selected fields only — staff need the human-readable name/category
   // for a Service Intake submission, not the full catalog row.
-  serviceRef: { select: { id: true, name: true, category: true, features: true } },
+  serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
+  flightReservation: true,
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
   // Smart Case Operations — Release C groundwork.
   assignedUser: { select: safeUserSelect },
@@ -609,7 +710,7 @@ export const SERVICE_KIND_FILTERS = Object.freeze({
   },
 });
 
-function contactRequestListWhere({ status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo }) {
+export function contactRequestListWhere({ status, organizationId, assignedUserId, search, paymentStatus, serviceId, category, serviceKind, createdFrom, createdTo }) {
   const from = parseDay(createdFrom, false);
   const to = parseDay(createdTo, true);
   const where = {
@@ -822,9 +923,7 @@ export async function setContactRequestPriority(id, { priority, dueAt }, actingU
   return { contactRequest: updated };
 }
 
-export async function assignContactRequest(id, assignedUserId, actingUserId, organizationId) {
-  const contactRequest = await prisma.contactRequest.findFirst({ where: { id, organizationId } });
-  if (!contactRequest) return { error: "NOT_FOUND" };
+export async function assignContactRequest(id, assignedUserId, actingUserId, organizationId, reason = null) {
 
   if (assignedUserId) {
     const assignee = await prisma.user.findFirst({
@@ -834,18 +933,34 @@ export async function assignContactRequest(id, assignedUserId, actingUserId, org
     if (!assignee) return { error: "ASSIGNEE_NOT_FOUND" };
   }
 
-  const updated = await prisma.contactRequest.update({
-    where: { id },
-    data: { assignedUserId: assignedUserId || null },
-    include: { assignedUser: { select: safeUserSelect } },
+  // Only the assignee changes: documents, messages, money and history stay on
+  // the request. Moving it from one employee to another needs a reason; both
+  // names, the reason, the time and who did it are in the audit row.
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "ContactRequest" WHERE id = ${id} FOR UPDATE`;
+    const before = await tx.contactRequest.findFirst({ where: { id, organizationId }, select: { assignedUserId: true, assignedUser: { select: { fullName: true } } } });
+    if (!before) return { error: "NOT_FOUND" };
+    const replaced = before.assignedUserId && assignedUserId && before.assignedUserId !== assignedUserId;
+    if (replaced && String(reason || "").trim().length < 3) return { error: "REASON_REQUIRED" };
+    const updated = await tx.contactRequest.update({
+      where: { id },
+      data: { assignedUserId: assignedUserId || null, assignmentQueuedAt: null },
+      include: { assignedUser: { select: safeUserSelect } },
+    });
+    await tx.activityLog.create({ data: {
+      userId: actingUserId, organizationId,
+      action: assignedUserId ? "CONTACT_REQUEST_ASSIGNED" : "CONTACT_REQUEST_UNASSIGNED",
+      entity: "ContactRequest", entityId: id,
+      oldValue: { assignedUserId: before.assignedUserId, assignedTo: before.assignedUser?.fullName || null },
+      newValue: { assignedUserId: updated.assignedUserId, assignedTo: updated.assignedUser?.fullName || null, ...(reason ? { reason } : {}) },
+    } });
+    return { updated, previousUserId: replaced ? before.assignedUserId : null };
   });
-
-  logActivity({
-    userId: actingUserId,
-    action: assignedUserId ? "CONTACT_REQUEST_ASSIGNED" : "CONTACT_REQUEST_UNASSIGNED",
-    entity: "ContactRequest",
-    entityId: id,
-  });
+  if (result.error) return result;
+  const { updated, previousUserId } = result;
+  if (previousUserId && previousUserId !== actingUserId) {
+    await createNotification({ title: "نُقل طلب من قائمتك", message: `لم يعد الطلب ${describeRequest(updated)} مسندًا إليك.`, type: "CASE_REASSIGNED", userId: previousUserId, contactRequestId: updated.id });
+  }
 
   // Assignment previously updated the row silently — the newly-assigned
   // employee had no way to know a case landed in their queue short of
@@ -981,9 +1096,8 @@ export async function updateContactRequestStatus(id, { status, outcome, outcomeN
     // module — never let a slow/unreachable WhatsApp API delay the staff
     // response, and this silently no-ops when WHATSAPP_* env vars aren't
     // set (dev/test).
-    sendWhatsAppMessage(
-      updated.phoneNormalized,
-      `تحديث بخصوص طلبك (${describeRequest(updated)}):\n${label}\nيمكنك متابعة كل التفاصيل عبر صفحة تتبع الطلب.`
+    await queueRequestWhatsApp(
+      updated.id, "STATUS_CHANGED", `تحديث بخصوص طلبك (${describeRequest(updated)}):\n${label}\nيمكنك متابعة كل التفاصيل عبر صفحة تتبع الطلب.`
     );
   }
 
@@ -1011,7 +1125,7 @@ export async function completeIfDone(tx, request, { userId = null } = {}) {
 
 export async function announceCompletion(updated) {
   await notifyRequestCustomer(updated, { title: "تحديث على طلبك", message: OUTCOME_LABELS.COMPLETED, type: "CONTACT_REQUEST_STATUS_CHANGED" });
-  sendWhatsAppMessage(updated.phoneNormalized, `${OUTCOME_LABELS.COMPLETED} — ${describeRequest(updated)}.\nشكرًا لثقتك بنا!`);
+  await queueRequestWhatsApp(updated.id, "COMPLETED", `${OUTCOME_LABELS.COMPLETED} — ${describeRequest(updated)}.\nشكرًا لثقتك بنا!`);
 }
 
 // Creates the first quote for a ContactRequest, or reissues one after the
@@ -1028,10 +1142,10 @@ export async function createOrUpdateInvoice(contactRequestId, data, userId) {
     if (refusal) refuseWith(refusal);
     const invoice = await tx.invoice.upsert({
       where: { contactRequestId },
-      create: { contactRequestId, amount: data.amount, currency: data.currency, ...fx, description: data.description || null, createdByUserId: userId },
+      create: { contactRequestId, amount: data.amount, currency: data.currency, ...fx, description: data.description || null, internalNote: data.internalNote || null, lines: data.lines ?? undefined, createdByUserId: userId },
       // Every revision is a new version: a customer decision on the old one
       // is refused (workflow-policy.js APPROVE_QUOTE/REJECT_QUOTE).
-      update: { amount: data.amount, currency: data.currency, ...fx, description: data.description || null, status: "PENDING", decidedAt: null, createdByUserId: userId, version: { increment: 1 } },
+      update: { amount: data.amount, currency: data.currency, ...fx, description: data.description || null, internalNote: data.internalNote || null, lines: data.lines ?? Prisma.DbNull, rateConfirmedAt: null, status: "PENDING", decidedAt: null, createdByUserId: userId, version: { increment: 1 } },
     });
     // Publishing the price confirms that the agency has reviewed the request.
     await tx.contactRequest.updateMany({ where: { id: contactRequestId, status: "NEW" }, data: { status: "CONTACTED" } });
@@ -1054,9 +1168,8 @@ export async function createOrUpdateInvoice(contactRequestId, data, userId) {
   });
   // Not awaited: a slow/unreachable WhatsApp API must never delay the
   // response, and this silently no-ops when WHATSAPP_* env vars aren't set.
-  sendWhatsAppMessage(
-    result.contactRequest.phoneNormalized,
-    `تم تحديد سعر لطلبك: ${data.amount} ${data.currency}\nيمكنك مراجعته والموافقة عليه عبر صفحة تتبع الطلب.`
+  await queueRequestWhatsApp(
+    result.contactRequest.id, "INVOICE_SET", `تم تحديد سعر لطلبك: ${data.amount} ${data.currency}\nيمكنك مراجعته والموافقة عليه عبر صفحة تتبع الطلب.`
   );
   return { invoice: result.invoice };
 }
@@ -1070,7 +1183,7 @@ export async function createOffer(contactRequestId, data, userId) {
     const refusal = checkAction(ACTIONS.ADD_OFFER, contactRequest);
     if (refusal) refuseWith(refusal);
     const offer = await tx.contactRequestOffer.create({
-      data: { contactRequestId, carrier: data.carrier, description: data.description || null, amount: data.amount, currency: data.currency, ...fx, createdByUserId: userId },
+      data: { contactRequestId, carrier: data.carrier, description: data.description || null, internalNote: data.internalNote || null, amount: data.amount, currency: data.currency, ...fx, createdByUserId: userId },
     });
     await tx.contactRequest.updateMany({ where: { id: contactRequestId, status: "NEW" }, data: { status: "CONTACTED" } });
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_OFFER_ADDED", entityId: contactRequestId, organizationId: contactRequest.organizationId, newValue: { carrier: data.carrier, amount: data.amount, currency: data.currency } });
@@ -1083,9 +1196,8 @@ export async function createOffer(contactRequestId, data, userId) {
     message: `أضافت الوكالة عرضًا (${data.carrier}): ${data.amount} ${data.currency}.`,
     type: "CONTACT_REQUEST_OFFER_ADDED",
   });
-  sendWhatsAppMessage(
-    result.contactRequest.phoneNormalized,
-    `تمت إضافة عرض سعر جديد لطلبك (${data.carrier}): ${data.amount} ${data.currency}\nيمكنك مراجعة كل العروض واختيار الأنسب لك عبر صفحة تتبع الطلب.`
+  await queueRequestWhatsApp(
+    result.contactRequest.id, "OFFER_ADDED", `تمت إضافة عرض سعر جديد لطلبك (${data.carrier}): ${data.amount} ${data.currency}\nيمكنك مراجعة كل العروض واختيار الأنسب لك عبر صفحة تتبع الطلب.`
   );
   return { offer: result.offer };
 }
@@ -1095,10 +1207,47 @@ export async function createOffer(contactRequestId, data, userId) {
 // the other is refused (PAYMENT_NOT_UNDER_REVIEW), and only the winner is
 // audited and announced. Accepting the payment also accepts its pending
 // receipts; it means "awaiting execution", nothing more.
-export async function confirmContactRequestPayment(contactRequestId, userId, { reason } = {}) {
+export async function confirmContactRequestPayment(contactRequestId, userId, { reason, duplicateOverrideReason, referenceReviewNote, canOverrideDuplicate = false, received = null } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.CONFIRM_PAYMENT, contactRequest) || confirmWithoutReceiptRefusal(contactRequest, reason);
     if (refusal) refuseWith(refusal);
+    // Less, more or another currency than owed: kept for reconciliation and
+    // nothing is confirmed (payment-reconciliation.js).
+    const mismatch = await reconcileBeforeConfirm(tx, contactRequest, { received, userId });
+    if (mismatch) return { mismatch };
+    // The same bank transfer presented for another request: re-checked here,
+    // under this request's lock, so two receipts uploaded at the same moment
+    // are still caught. Only an administrator may confirm anyway, with a
+    // written reason (audited); the accountant cannot.
+    const receiptDocument = currentReceiptDocument(contactRequest);
+    const matches = await classifyTransferReference(tx, {
+      contactRequestId, organizationId: contactRequest.organizationId,
+      settlementAccountId: receiptDocument?.settlementAccountId ?? null, transferReference: receiptDocument?.transferReference ?? null,
+    });
+    const duplicates = matches.exact;
+    const override = String(duplicateOverrideReason || "").trim();
+    // The same reference on another account or in another service may be a
+    // different bank operation: a person checks the statement and writes what
+    // they found (any confirmer; an administrator's override note counts).
+    const reviewNote = String(referenceReviewNote || "").trim() || (canOverrideDuplicate ? override : "");
+    if (!duplicates.length && matches.ambiguous.length && reviewNote.length < 5) {
+      refuseWith({
+        status: 409,
+        code: "TRANSFER_REFERENCE_NEEDS_REVIEW",
+        message: "الرقم المرجعي لهذا التحويل ظهر في عملية أخرى (حساب آخر أو خدمة أخرى). راجع كشف الحساب البنكي، ثم اكتب ما تحققت منه (5 أحرف على الأقل) وأكّد.",
+        details: { transferReference: receiptDocument.transferReference, matches: matches.ambiguous.map((m) => ({ source: m.source, reference: m.reference, paymentStatus: m.paymentStatus, receiptStatus: m.receiptStatus })) },
+      });
+    }
+    if (duplicates.length && !(canOverrideDuplicate && override.length >= 5)) {
+      refuseWith({
+        status: 409,
+        code: "DUPLICATE_TRANSFER_REFERENCE",
+        message: canOverrideDuplicate
+          ? "الرقم المرجعي لهذا التحويل مستخدم في طلب آخر. تحقق من وصول المبلغ مرتين قبل التأكيد، واكتب سبب التأكيد (5 أحرف على الأقل)."
+          : "الرقم المرجعي لهذا التحويل مستخدم في طلب آخر. لا يمكن تأكيده إلا من مدير بعد التحقق.",
+        details: { transferReference: receiptDocument.transferReference, requests: duplicates.map((d) => ({ reference: d.reference, paymentStatus: d.paymentStatus, receiptStatus: d.receiptStatus })) },
+      });
+    }
     const now = new Date();
     const updated = await tx.contactRequest.update({
       where: { id: contactRequestId },
@@ -1111,15 +1260,22 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
     // The paid receipt and its e-mail outbox row commit with the payment
     // itself (payment-receipts.service.js); PDF and e-mail follow after.
     const receipt = await createReceiptInTransaction(tx, contactRequest, { userId, paidAt: now, settlement: settlementBeingConfirmed(contactRequest) });
+    await startApplicationClock(tx, contactRequest, now);
+    // A paid extra: written on its parent request, and closed.
+    const addon = await settleAddon(tx, contactRequest, { now, userId });
     const withoutReceipt = !hasCurrentReceipt(contactRequest);
     const newValue = {
       ...(receipt?.receiptNo ? { receiptNo: receipt.receiptNo } : {}),
+      ...(received ? { received } : {}),
       ...(withoutReceipt ? { withoutReceipt: true, reason: String(reason).trim().slice(0, 500) } : {}),
+      ...(receiptDocument?.transferReference ? { transferReference: receiptDocument.transferReference } : {}),
+      ...(duplicates.length ? { duplicateReferenceOverride: { reason: override.slice(0, 500), otherRequests: duplicates.map((d) => d.contactRequestId) } } : {}),
+      ...(matches.ambiguous.length ? { referenceReview: { note: reviewNote.slice(0, 500), matches: matches.ambiguous.map((m) => ({ source: m.source, id: m.contactRequestId || m.paymentId })) } } : {}),
     };
     await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_CONFIRMED", entityId: contactRequestId, organizationId: contactRequest.organizationId, ...(Object.keys(newValue).length ? { newValue } : {}) });
-    return { updated, receipt };
+    return { updated, receipt, addon };
   });
-  if (result.error || result.refusal) return result;
+  if (result.error || result.refusal || result.mismatch) return result;
   const { updated } = result;
   // Not awaited: a slow PDF or mail API never delays the staff response; the
   // reconciler retries whatever this does not finish.
@@ -1128,19 +1284,32 @@ export async function confirmContactRequestPayment(contactRequestId, userId, { r
   // Release E: payment confirmation closes "check payment" and can open
   // "process application".
   await refreshCaseTasks(contactRequestId);
+  if (result.addon) {
+    await refreshCaseTasks(result.addon.parent.id);
+    await notifyRequestCustomer(result.addon.parent, { title: `تم سداد: ${result.addon.label}`, message: result.addon.message, type: "SERVICE_ADDON_PAID" });
+    await queueRequestWhatsApp(result.addon.parent.id, "ADDON_PAID", result.addon.message, { ref: updated.id });
+    return { contactRequest: await prisma.contactRequest.findUnique({ where: { id: updated.id } }) };
+  }
   await notifyRequestCustomer(updated, {
     title: "تم قبول الدفع",
     message: `تم قبول دفعك لطلبك (${describeRequest(updated)}). طلبك الآن بانتظار بدء التنفيذ، وسنخبرك عند بدئه.`,
     type: "CONTACT_REQUEST_PAYMENT_CONFIRMED",
   });
-  sendWhatsAppMessage(updated.phoneNormalized, `تم تأكيد استلام تحويلك لطلبك (${describeRequest(updated)}). طلبك بانتظار بدء التنفيذ.`);
+  await queueRequestWhatsApp(updated.id, "PAYMENT_CONFIRMED", `تم تأكيد استلام تحويلك لطلبك (${describeRequest(updated)}). طلبك بانتظار بدء التنفيذ.`);
   return { contactRequest: updated };
+}
+
+// The receipt a confirmation accepts: the newest one still under review.
+function currentReceiptDocument(request) {
+  return (request?.documents || [])
+    .filter((d) => d.classification === "FINANCIAL_DOCUMENT" && d.status === "PENDING" && !d.supersededAt)
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0] || null;
 }
 
 // Staff reject the transfer receipt. Nothing is marked paid: the request goes
 // back to AWAITING_TRANSFER so the customer can send a correct receipt, and the
 // reason stays visible to them (paymentRejectionReason) until they do.
-export async function rejectContactRequestPayment(contactRequestId, userId, reason) {
+export async function rejectContactRequestPayment(contactRequestId, userId, reason, { notReceived = false } = {}) {
   const result = await withLockedRequest(contactRequestId, null, async (tx, contactRequest) => {
     const refusal = checkAction(ACTIONS.REJECT_PAYMENT, contactRequest);
     if (refusal) refuseWith(refusal);
@@ -1149,11 +1318,18 @@ export async function rejectContactRequestPayment(contactRequestId, userId, reas
       where: { id: contactRequestId },
       data: { paymentStatus: "AWAITING_TRANSFER", paymentRejectionReason: reason, paymentRejectedAt: now },
     });
+    // The money never arrived: the amount of this receipt is no longer kept,
+    // so a new payment follows the current exchange rate (payable-rate.js).
+    if (notReceived) {
+      for (const document of contactRequest.documents.filter((d) => d.classification === "FINANCIAL_DOCUMENT" && d.status === "PENDING" && d.paymentSettlement)) {
+        await tx.contactRequestDocument.update({ where: { id: document.id }, data: { paymentSettlement: { ...document.paymentSettlement, notReceived: true } } });
+      }
+    }
     await tx.contactRequestDocument.updateMany({
       where: { contactRequestId, classification: "FINANCIAL_DOCUMENT", status: "PENDING", supersededAt: null },
       data: { status: "REJECTED", reviewNote: reason, reviewedByUserId: userId, reviewedAt: now },
     });
-    await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_REJECTED", entityId: contactRequestId, organizationId: contactRequest.organizationId, newValue: { reason } });
+    await auditInTransaction(tx, { userId, action: "CONTACT_REQUEST_PAYMENT_REJECTED", entityId: contactRequestId, organizationId: contactRequest.organizationId, newValue: { reason, ...(notReceived ? { notReceived: true } : {}) } });
     return { updated };
   });
   if (result.error || result.refusal) return result;
@@ -1165,9 +1341,8 @@ export async function rejectContactRequestPayment(contactRequestId, userId, reas
     message: `لم تقبل الوكالة إيصال الدفع لطلبك (${describeRequest(updated)}). السبب: ${reason}. ارفع إيصالًا صحيحًا من صفحة الطلب.`,
     type: "CONTACT_REQUEST_PAYMENT_REJECTED",
   });
-  sendWhatsAppMessage(
-    updated.phoneNormalized,
-    `لم يتم قبول إيصال الدفع لطلبك (${describeRequest(updated)}).\nالسبب: ${reason}\nيرجى رفع إيصال صحيح عبر صفحة تتبع الطلب.`
+  await queueRequestWhatsApp(
+    updated.id, "PAYMENT_REJECTED", `لم يتم قبول إيصال الدفع لطلبك (${describeRequest(updated)}).\nالسبب: ${reason}\nيرجى رفع إيصال صحيح عبر صفحة تتبع الطلب.`
   );
   return { contactRequest: updated };
 }
@@ -1198,7 +1373,7 @@ export async function startContactRequestExecution(contactRequestId, organizatio
 
   await refreshCaseTasks(contactRequestId);
   await notifyRequestCustomer(updated, { title: "بدأ تنفيذ طلبك", message: `${progress.label} (${describeRequest(updated)}).`, type: "CONTACT_REQUEST_EXECUTION_STARTED" });
-  sendWhatsAppMessage(updated.phoneNormalized, `${progress.label} لطلبك (${describeRequest(updated)}).`);
+  await queueRequestWhatsApp(updated.id, "EXECUTION_STARTED", `${progress.label} لطلبك (${describeRequest(updated)}).`);
   const { documents, deliverables, travelers, offers, invoice, ...row } = updated;
   return { contactRequest: { ...row, progress } };
 }

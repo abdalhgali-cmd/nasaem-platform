@@ -3,7 +3,7 @@ export const siteConfig = {
   nameEn: "Nasaem Al-Haramain Travel & Tourism",
   shortName: "نسائم الحرمين",
   description:
-    "ابدأ طلب العمرة أو الموافقة الأمنية لمصر، وتابع حالة طلبك مباشرة مع نسائم الحرمين دون إنشاء حساب.",
+    "العمرة والتأشيرات والطيران والعبارات والفنادق وباقات السفر وتساهيل؛ ابدأ طلبك وتابع حالته مباشرة مع نسائم الحرمين.",
   url: "https://nasaem-alharamain.com",
   phone: "+249 91 103 4372",
   whatsapp: "249911034372",
@@ -27,6 +27,8 @@ export const mainNav: NavItem[] = [
   { label: "كل الخدمات", href: "/services" },
   { label: "العمرة", href: "/umrah" },
   { label: "الموافقة الأمنية لمصر", href: "/visas/egypt-security-approval" },
+  { label: "الفنادق", href: "/hotels" },
+  { label: "باقات السفر", href: "/packages" },
   { label: "تتبع الطلب", href: "/track" },
   { label: "تواصل معنا", href: "/contact" },
 ];

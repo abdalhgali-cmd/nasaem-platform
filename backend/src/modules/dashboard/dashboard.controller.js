@@ -12,7 +12,7 @@ export async function getDashboard(req, res, next) {
 
 export async function getOperations(req, res, next) {
   try {
-    const data = await getOperationsCenter(req.user.organizationId);
+    const data = await getOperationsCenter(req.user.organizationId, req.user.id);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     next(error);

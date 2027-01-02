@@ -54,7 +54,7 @@ export async function clearTrackingSession() {
 
 // Always carries an Authorization key so api.js never substitutes the
 // customer account token on tracking routes.
-async function trackingHeaders() {
+export async function trackingHeaders() {
   const token = await getTrackingToken();
   return { Authorization: token ? `Bearer ${token}` : "" };
 }
@@ -78,8 +78,8 @@ export async function markTransferSent(requestId) {
   return api(`/tracking/requests/${requestId}/mark-transfer-sent`, { method: "POST", headers: await trackingHeaders() });
 }
 
-export async function requestUmrahTickets(requestId) {
-  return api(`/tracking/requests/${requestId}/umrah/tickets`, { method: "POST", headers: await trackingHeaders() });
+export async function requestUmrahTickets(requestId, mode) {
+  return api(`/tracking/requests/${requestId}/umrah/tickets`, { method: "POST", headers: { ...(await trackingHeaders()), "Content-Type": "application/json" }, body: JSON.stringify(mode ? { mode } : {}) });
 }
 
 export async function selectOffer(requestId, offerId) {
@@ -91,6 +91,10 @@ export async function selectOffer(requestId, offerId) {
 export async function uploadPaymentReceipt(requestId, file, onProgress, settlement = {}) {
   const form = receiptFormData(file, { ...settlement, label: "إثبات الدفع" });
   return trackingUpload(`/tracking/requests/${requestId}/payment-receipt`, form, onProgress);
+}
+
+export async function confirmPaymentRate(requestId, body) {
+  return api(`/tracking/requests/${requestId}/payment-rate`, { method: "POST", headers: { ...(await trackingHeaders()), "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
 export async function uploadDocument(requestId, form, onProgress) {
@@ -113,6 +117,32 @@ export async function saveEgyptTravelPlan(requestId, { entryMode, bookingStatus,
 export async function recordFlightChoice(requestId, choice) {
   return api(`/tracking/requests/${requestId}/egypt/flight`, { method: "POST", headers: { ...(await trackingHeaders()), "Content-Type": "application/json" }, body: JSON.stringify({ choice }) });
 }
+
+async function trackingPost(requestId, path, body = {}) {
+  return api(`/tracking/requests/${requestId}/${path}`, { method: "POST", headers: { ...(await trackingHeaders()), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+// Egypt: the paid emergency circular ({ acceptedTotal, acceptedCurrency,
+// acceptFee }) or, when the time is too short, the agency's review ({ review }).
+export const requestEgyptEmergency = (requestId, body) => trackingPost(requestId, "egypt/emergency", body);
+export const requestApplicationTicket = (requestId, mode) => trackingPost(requestId, "application/ticket", { mode });
+// Family visit (backend family-visit.routes.js).
+export const familyVisit = (requestId, path, body) => trackingPost(requestId, `family-visit/${path}`, body);
+export async function uploadSupportingDocument(requestId, documentId, file) {
+  const form = new FormData();
+  form.set("file", file);
+  return trackingUpload(`/tracking/requests/${requestId}/family-visit/documents/${encodeURIComponent(documentId)}`, form);
+}
+// The flight reservation (backend flight-reservations/).
+export const flightAction = (requestId, path, body) => trackingPost(requestId, `flight/${path}`, body);
+export const flightAlternatives = async (requestId) => api(`/tracking/requests/${requestId}/flight/alternatives`, { headers: await trackingHeaders() });
+// Ticket changes and cancellations (backend ticket-cases/).
+export const ticketCase = (requestId, path, body) => trackingPost(requestId, `ticket-cases${path}`, body);
+// «تسريع الطلب» (backend request-expedite/).
+export const requestExpedite = (requestId) => trackingPost(requestId, "expedite");
+// Change requests (backend service-changes/).
+export const requestChange = (requestId, body) => trackingPost(requestId, "changes", body);
+export const cancelChange = (requestId, changeId) => trackingPost(requestId, `changes/${encodeURIComponent(changeId)}/cancel`);
 
 async function trackingUpload(path, form, onProgress) {
   return apiUpload(path, form, onProgress, await trackingHeaders());

@@ -1,5 +1,19 @@
+import { recordDelivery } from "../egypt-clearance/delivery-review.js";
+import { listHandoffs, updateHandoff } from "./shift-handoff.js";
+import { confirmRateHandler, postReconciliation, postResolution } from "../payment-settlement/payment-settlement.controller.js";
+import { mountStaffFamilyVisit } from "../family-visit/family-visit.routes.js";
+import { mountStaffFlight } from "../flight-reservations/flight-reservations.routes.js";
+import { mountStaffTicketCases } from "../ticket-cases/ticket-cases.routes.js";
+import { mountStaffFerryBooking } from "../ferries/ferry-desk.routes.js";
+import { getStaffApplication } from "../application-forms/application-requests.js";
+import { changeHandlers, patchChange } from "../service-changes/service-changes.controller.js";
 import { postClaim } from "./contact-request-claim.js";
+import { mountStaffExpedite } from "../request-expedite/request-expedite.routes.js";
 import { patchPilgrimVisaState } from "../umrah/umrah-visa-state.js";
+import { postGuarantorExtraction, putStaffGuarantors } from "../umrah/umrah-guarantors.controller.js";
+import { postRefund } from "../umrah/umrah-refunds.js";
+import { getDocumentHistory, patchPilgrimVisaDetails, patchTravelerNote } from "../umrah/umrah-visa-details.js";
+import { getTravelPlan, putTravelPlan } from "../umrah/umrah-travel-plan.js";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 
@@ -71,6 +85,10 @@ import { uploadContactRequestDocument } from "../../middleware/upload.middleware
 import { getPaymentAccess, postPaymentAccessReceipt } from "../contact-request-payment-access/payment-access.controller.js";
 
 const router = Router();
+router.post("/:id/approval-delivery", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), recordDelivery);
+router.get("/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), listHandoffs);
+router.get("/:id/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), listHandoffs);
+router.post("/:id/shift-handoffs", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), updateHandoff);
 
 function handleDeliverableUpload(req, res, next) {
   uploadContactRequestDeliverable(req, res, (error) => {
@@ -116,9 +134,11 @@ router.post("/", publicContactLimiter, attachOptionalCustomer, handleIntakeDocum
 // The payment step right after submission (request-scoped token from the
 // creation response, header X-Payment-Access): amount, the agency's account
 // in that currency, and the transfer receipt. See payment-access.service.js.
+// Twelve calls per submission allowed: 60 per client per 15 minutes in
+// production; only test/development may raise it (public-contact-limit.js).
 const paymentAccessLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 60,
+  limit: 12 * resolvePublicContactLimit(),
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, message: "Too many requests. Please try again later." },
@@ -130,6 +150,7 @@ function handleReceiptUpload(req, res, next) {
   });
 }
 router.get("/:id/payment-access", paymentAccessLimiter, getPaymentAccess);
+router.post("/:id/payment-access/rate", paymentAccessLimiter, confirmRateHandler("access"));
 router.post("/:id/payment-access/receipt", paymentAccessLimiter, requireFeatureEnabled("CUSTOMER_UPLOAD"), handleReceiptUpload, postPaymentAccessReceipt);
 
 // Staff: customer message delivery records for a case + manual retry.
@@ -185,6 +206,13 @@ router.get(
   getTimeline
 );
 // Smart Case Operations — Release E (case tasks).
+// Change requests on this case (service-changes/).
+const changes = changeHandlers("staff");
+router.get("/:id/application", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getStaffApplication);
+router.patch("/:id/travelers/:travelerId/note", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchTravelerNote);
+router.get("/:id/changes", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, changes.list);
+router.post("/:id/changes", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, changes.submit);
+router.patch("/:id/changes/:changeId", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchChange);
 router.get(
   "/:id/tasks",
   requireAuth,
@@ -240,6 +268,19 @@ router.post("/:id/claim", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPL
 // Umrah: one pilgrim's visa processing state (umrah-visa-state.js). Same roles
 // as the other case work; the workflow policy adds the execution gate.
 router.patch("/:id/travelers/:travelerId/visa-state", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchPilgrimVisaState);
+// Umrah guarantors and the pilgrim assignment (umrah-guarantors.js): same roles.
+router.put("/:id/umrah/guarantors", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putStaffGuarantors);
+router.post("/:id/umrah/guarantors/:guarantorId/extract", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, postGuarantorExtraction);
+// Refunds of a confirmed payment (umrah/umrah-refunds.js): administrators only —
+// not the accountant who confirms payments, not the employee who works the case.
+router.post("/:id/refunds", requireAuth, requireRole("SUPER_ADMIN", "ADMIN"), requireContactRequestOrganization, postRefund);
+// Umrah: a pilgrim's visa number and issue date; a document's versions and reviews.
+router.patch("/:id/travelers/:travelerId/visa-details", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, patchPilgrimVisaDetails);
+router.get("/:id/documents/:documentId/history", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getDocumentHistory);
+// Umrah flight/sea travel details (umrah-travel-plan.js); visa-only requests have none.
+router.get("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, getTravelPlan);
+router.put("/:id/umrah/travel-plan", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization, putTravelPlan);
+mountStaffExpedite(router);
 router.patch(
   "/:id/assign",
   requireAuth,
@@ -293,6 +334,8 @@ router.post(
   requireFeatureEnabled("PAYMENTS"),
   confirmPayment
 );
+router.post("/:id/reconciliations", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), requireContactRequestOrganization, postReconciliation);
+router.post("/:id/reconciliations/:reconciliationId/resolve", requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "ACCOUNTANT"), requireContactRequestOrganization, postResolution);
 router.post(
   "/:id/reject-payment",
   requireAuth,
@@ -427,5 +470,10 @@ router.get(
   requireContactRequestOrganization,
   downloadDeliverableFile
 );
+
+mountStaffFamilyVisit(router, { guard: [requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization], uploadDeliverable: handleDeliverableUpload });
+mountStaffTicketCases(router, { inOrganization: requireContactRequestOrganization, uploadTicket: handleDeliverableUpload, uploadEvidence: handleReceiptUpload });
+mountStaffFlight(router, { guard: [requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization], uploadTicket: handleDeliverableUpload });
+mountStaffFerryBooking(router, { guard: [requireAuth, requireRole("SUPER_ADMIN", "ADMIN", "EMPLOYEE"), requireContactRequestOrganization] });
 
 export default router;

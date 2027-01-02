@@ -1,19 +1,29 @@
 "use client";
 
 import * as React from "react";
-import { Check, CheckCircle2, Circle, CircleDot, Copy, Download, Loader2, LogOut, MessageCircle, PhoneCall, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Check, CheckCircle2, Circle, CircleDot, Copy, Download, Loader2, LogOut, MessageCircle, PhoneCall, Plane, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
+import { NO_ACTION_NOW, REQUEST_GROUPS, formatRequestUpdatedAt, groupRequests, requestTurn } from "@/lib/request-list-view";
+import { arabicNumber } from "@/lib/step-rail";
 import { siteConfig } from "@/lib/site-config";
 import { LegalDisclosure } from "@/components/legal-disclosure";
 import { customerErrorMessage } from "@/lib/network-error";
 import {
   BankTransferPayment,
+  type PaymentRate,
   normalizeSettlementOptions,
   type LegacyPaymentAccount,
   type SettlementOption,
 } from "@/components/sections/payment-transfer";
+import { OfficialInvoiceButton } from "@/components/sections/official-invoice-button";
 import { UmrahJourneySection, type UmrahJourney } from "@/components/sections/umrah-journey-section";
+import { ExpediteRequest, type Expedite } from "@/components/sections/expedite-request";
+import { SupportChatButton } from "@/components/sections/support-chat";
+import { FlightReservationCard, type FlightReservation } from "@/components/sections/flight-reservation-card";
+import { TicketCasesSection, type TicketCases } from "@/components/sections/ticket-cases-section";
+import { ApplicationSection, type ApplicationView } from "@/components/sections/application-section";
 import { EgyptJourneySection, egyptDeliverableIds, type EgyptOverview } from "@/components/sections/egypt-journey-section";
 
 type TrackedRequestStatus = "NEW" | "CONTACTED" | "CLOSED";
@@ -75,6 +85,9 @@ type ChecklistItem = {
   reviewNote?: string | null;
   travelerId?: string | null;
   travelerName?: string | null;
+  // Umrah: a per-guarantor file (residence permit) names its guarantor.
+  guarantorId?: string | null;
+  guarantorName?: string | null;
   answer?: string | null;
 };
 
@@ -152,6 +165,7 @@ type TrackedRequest = {
     // «رحلتي إلى الحرمين» (Umrah only; backend umrah-journey.js).
     umrah?: UmrahJourney | null;
   };
+  updatedAt?: string;
   createdAt: string;
   invoice: TrackedInvoice | null;
   offers: TrackedOffer[];
@@ -163,8 +177,15 @@ type TrackedRequest = {
   // How the payment may be settled (backend payment-settlement.service.js);
   // absent on older servers, empty once the payment is no longer open.
   paymentSettlementOptions?: SettlementOption[];
+  paymentRate?: PaymentRate | null;
+  // The official invoice of the confirmed payment, for every service.
+  officialInvoice?: { number: string; ready: boolean } | null;
   // Egypt security approval: timeline and typed files (egyptOverview).
   egypt?: EgyptOverview | null;
+  application?: ApplicationView | null;
+  ticketCases?: TicketCases | null;
+  flight?: FlightReservation | null;
+  expedite?: Expedite | null;
   documents: TrackedDocument[];
   checklist?: ChecklistItem[];
   nextActions?: NextAction[];
@@ -213,27 +234,28 @@ function formatMoney(amount: string, currency: string) {
   return `${Number(amount).toLocaleString("en-US")} ${currency}`;
 }
 
-function getRequestNextAction(req: TrackedRequest) {
+// [is it the customer's turn, what to say]: requests without the server's own list of actions.
+function getRequestNextAction(req: TrackedRequest): [boolean, string] {
   if (req.status === "CLOSED") {
-    return req.outcome === "COMPLETED"
+    return [false, req.outcome === "COMPLETED"
       ? "لا يوجد إجراء مطلوب منك حاليًا. طلبك مكتمل."
-      : "لا يوجد إجراء مطلوب منك حاليًا. يمكنك التواصل معنا إذا احتجت إلى مساعدة.";
+      : "لا يوجد إجراء مطلوب منك حاليًا. يمكنك التواصل معنا إذا احتجت إلى مساعدة."];
   }
-  if (req.deliverables.length > 0) return "ملفاتك النهائية جاهزة للتحميل.";
+  if (req.deliverables.length > 0) return [true, "ملفاتك النهائية جاهزة للتحميل."];
   if (req.documents.some((doc) => doc.status === "REJECTED")) {
-    return "أعد رفع المستند المرفوض بعد مراجعة الملاحظة الموضحة أدناه.";
+    return [true, "أعد رفع المستند المرفوض بعد مراجعة الملاحظة الموضحة أدناه."];
   }
-  if (req.paymentStatus === "UNDER_REVIEW") return "انتظر مراجعة إثبات التحويل من فريقنا.";
+  if (req.paymentStatus === "UNDER_REVIEW") return [false, "انتظر مراجعة إثبات التحويل من فريقنا."];
   if (req.paymentStatus === "CONFIRMED" && req.deliverables.length === 0) {
-    return req.progress?.stage === "IN_EXECUTION"
+    return [false, req.progress?.stage === "IN_EXECUTION"
       ? `${req.progress.label}. لا يلزمك أي إجراء الآن؛ سنشعرك عند رفع الملف النهائي.`
-      : "تم قبول الدفع، وطلبك بانتظار بدء التنفيذ. لا يلزمك أي إجراء الآن.";
+      : "تم قبول الدفع، وطلبك بانتظار بدء التنفيذ. لا يلزمك أي إجراء الآن."];
   }
-  if (req.paymentStatus === "AWAITING_TRANSFER") return "حوّل المبلغ ثم اضغط «تم تحويل المبلغ».";
-  if (req.invoice?.status === "PENDING") return "راجع السعر المقترح ثم اختر الموافقة أو الرفض.";
-  if (req.offers.length > 0 && !req.selectedOfferId) return "راجع العروض واختر العرض المناسب لك.";
-  if (req.documents.some((doc) => doc.status === "PENDING")) return "انتظر مراجعة المستندات المرفوعة.";
-  return "لا يوجد إجراء مطلوب منك حاليًا. سنخبرك عند الحاجة.";
+  if (req.paymentStatus === "AWAITING_TRANSFER") return [true, "حوّل المبلغ ثم اضغط «تم تحويل المبلغ»."];
+  if (req.invoice?.status === "PENDING") return [true, "راجع السعر المقترح ثم اختر الموافقة أو الرفض."];
+  if (req.offers.length > 0 && !req.selectedOfferId) return [true, "راجع العروض واختر العرض المناسب لك."];
+  if (req.documents.some((doc) => doc.status === "PENDING")) return [false, "انتظر مراجعة المستندات المرفوعة."];
+  return [false, "لا يوجد إجراء مطلوب منك حاليًا. سنخبرك عند الحاجة."];
 }
 
 type TimelineStepState = "done" | "current" | "upcoming";
@@ -696,7 +718,7 @@ function RequestPaymentStep({
       <div className="mt-4 rounded-xl border border-sky-500/30 bg-sky-500/5 p-4 text-sm" role="status" data-testid="payment-under-review">
         <span className="font-bold text-foreground">بانتظار مراجعة الدفع</span>
         <p className="mt-1 text-xs text-muted-foreground">
-          وصلنا إثبات التحويل وهو قيد المراجعة لدى المحاسب. لا يُعتبر الطلب مدفوعًا حتى يؤكد فريقنا استلام المبلغ.
+          وصلنا إشعار التحويل، وهو قيد المراجعة لدى المحاسب. لا تحوّل مرة أخرى. لا يُعتبر الطلب مدفوعًا حتى يؤكد فريقنا استلام المبلغ.
         </p>
       </div>
     );
@@ -742,6 +764,8 @@ function RequestPaymentStep({
           currency={due.currency}
           amountSdg={due.amountSdg}
           options={options}
+          rate={req.paymentRate}
+          rateUrl={`${API_URL}/tracking/requests/${req.id}/payment-rate`}
           invoiceVersion={req.invoice?.version}
           canUpload={mayDo(req, "UPLOAD_RECEIPT")}
           submitLabel="رفع الإيصال للمراجعة"
@@ -796,37 +820,31 @@ const CHECKLIST_STATE_LABEL: Record<ChecklistState, string> = {
 // never asked to do work that isn't theirs.
 function RequestActionPanel({ req }: { req: TrackedRequest }) {
   const actions = req.nextActions ?? [];
-
-  // Requests that predate the checklist (and plain contact-form
-  // submissions) carry no actions at all — they keep the original
-  // single-line hint rather than rendering an empty box.
-  if (actions.length === 0) {
-    return (
-      <div className="mt-1 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm text-foreground">
-        <span className="font-bold">الخطوة التالية</span>
-        <p className="mt-1 text-muted-foreground">{getRequestNextAction(req)}</p>
-      </div>
-    );
-  }
-
+  // Whose turn it is comes first, in words: nothing here is guessed.
+  const [mine, text] = getRequestNextAction(req);
+  const turn = requestTurn(req);
+  const waiting = actions.length ? turn.kind !== "action" : !mine;
+  const updated = formatRequestUpdatedAt(req.updatedAt);
+  const target = turn.kind === "action" ? req.progress?.steps?.find((step) => step.state === "current")?.key : undefined;
+  const go = target ? progressStepAction(target, req) : null;
   return (
-    <div className="mt-1 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm text-foreground">
-      <span className="font-bold">
-        {actions.length === 1 ? "الخطوة التالية" : `الخطوات المطلوبة منك (${actions.length})`}
-      </span>
-      <ul className="mt-2 flex flex-col gap-2">
-        {actions.map((action, index) => (
-          <li key={`${action.code}-${action.requirementId ?? index}`} className="flex items-start gap-2">
-            <CircleDot className="mt-0.5 size-4 shrink-0 text-accent" />
-            <div>
-              <p className="font-semibold text-foreground">{action.label}</p>
-              {action.reason ? (
-                <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">{action.reason}</p>
-              ) : null}
-            </div>
-          </li>
-        ))}
-      </ul>
+    <div className={`mt-3 grid gap-2 rounded-2xl p-4 text-foreground ${waiting ? "border border-border bg-section" : "border-2 border-accent bg-accent/5"}`} data-testid="request-turn" data-turn={waiting ? "waiting" : "action"}>
+      <span className="text-sm font-bold text-muted-foreground">{actions.length > 1 ? `الخطوات المطلوبة منك (${actions.length})` : "الخطوة التالية"}</span>
+      {actions.length ? (
+        <ul className="flex flex-col gap-2">
+          {actions.map((action, index) => (
+            <li key={`${action.code}-${action.requirementId ?? index}`} className="flex items-start gap-2">
+              <CircleDot className="mt-1.5 size-4 shrink-0 text-accent" />
+              <div>
+                <p className="font-bold text-foreground">{action.label}</p>
+                {action.reason ? <p className="mt-0.5 text-sm text-red-700 dark:text-red-400">{action.reason}</p> : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : waiting ? <><b className="text-lg text-navy">{NO_ACTION_NOW}</b><p className="text-sm text-muted-foreground">{text}</p></> : <b className="text-lg text-navy">{text}</b>}
+      {updated ? <p className="text-xs text-muted-foreground">آخر تحديث: {updated}</p> : null}
+      {go ? <Button asChild size="lg" className="w-full rounded-xl sm:w-fit"><a href={`#${go.section}-${req.id}`}>{go.label}</a></Button> : null}
     </div>
   );
 }
@@ -850,12 +868,12 @@ function RequestChecklistPanel({ req }: { req: TrackedRequest }) {
       </div>
       <ul className="mt-2 flex flex-col gap-2">
         {checklist.map((item) => (
-          <li key={`${item.requirementId}:${item.travelerId ?? ""}`} className="rounded-lg border border-border/70 p-2 text-xs">
+          <li key={`${item.requirementId}:${item.travelerId ?? ""}:${item.guarantorId ?? ""}`} className="rounded-lg border border-border/70 p-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-foreground">
                 {item.label}
-                {item.travelerName ? (
-                  <span className="font-normal text-muted-foreground"> — {item.travelerName}</span>
+                {item.travelerName || item.guarantorName ? (
+                  <span className="font-normal text-muted-foreground"> — {item.travelerName || item.guarantorName}</span>
                 ) : null}
                 {!item.required ? (
                   <span className="font-normal text-muted-foreground"> (اختياري)</span>
@@ -905,7 +923,8 @@ function RequestDocumentsPanel({
     (item) => item.kind === "DOCUMENT" && (item.state === "MISSING" || item.state === "REJECTED")
   );
   const canUploadHere = mayDo(req, "UPLOAD_DOCUMENT");
-  const checklistKey = (item: ChecklistItem) => `${item.requirementId}::${item.travelerId ?? "case"}`;
+  const checklistKey = (item: ChecklistItem) =>
+    item.guarantorId ? `${item.requirementId}::g:${item.guarantorId}` : `${item.requirementId}::${item.travelerId ?? "case"}`;
 
   React.useEffect(() => {
     if (outstanding.length === 0) return;
@@ -941,6 +960,7 @@ function RequestDocumentsPanel({
       if (selected) {
         formData.append("requirementId", selected.requirementId);
         if (selected.travelerId) formData.append("travelerId", selected.travelerId);
+        if (selected.guarantorId) formData.append("guarantorId", selected.guarantorId);
       }
       formData.append("file", file);
 
@@ -1031,7 +1051,7 @@ function RequestDocumentsPanel({
               {outstanding.map((item) => (
                 <option key={checklistKey(item)} value={checklistKey(item)}>
                   {item.label}
-                  {item.travelerName ? ` — ${item.travelerName}` : ""}
+                  {item.travelerName || item.guarantorName ? ` — ${item.travelerName || item.guarantorName}` : ""}
                   {item.state === "REJECTED" ? " (إعادة رفع)" : ""}
                 </option>
               ))}
@@ -1351,7 +1371,7 @@ export function TrackingPanel() {
 
   if (stage === "checking") {
     return (
-      <div className="flex justify-center py-20">
+      <div className="flex justify-center py-12">
         <Loader2 className="size-8 animate-spin text-primary" />
       </div>
     );
@@ -1369,6 +1389,7 @@ export function TrackingPanel() {
   }
 
   if (stage === "requests") {
+    const grouped = groupRequests(requests);
     return (
       <div className="mx-auto max-w-2xl">
         <div className="mb-6 flex items-center justify-between">
@@ -1379,13 +1400,17 @@ export function TrackingPanel() {
           </Button>
         </div>
 
+        <Button asChild size="lg" variant="outline" className="mb-4 w-full rounded-xl"><Link href="/trips"><Plane className="size-5" aria-hidden="true" />رحلاتي ووثائقي</Link></Button>
+        <SupportChatButton channel="tracking" label="محادثة عامة مع الوكالة" />
         {requests.length === 0 ? (
           <p className="rounded-2xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
             لا توجد طلبات مرتبطة بهذا الرقم بعد.
           </p>
         ) : (
           <ul className="flex flex-col gap-4">
-            {requests.map((req) => (
+            {REQUEST_GROUPS.flatMap(({ key, title }) => {
+              const rows = (grouped as Record<string, TrackedRequest[]>)[key];
+              return rows.length ? [<li key={key} className="pt-2" data-group={key}><h3 className="text-lg font-extrabold text-navy">{title} <span className="font-semibold text-muted-foreground">({arabicNumber(rows.length)})</span></h3></li>, ...rows.map((req) => (
               <li
                 key={req.id}
                 className="rounded-2xl border border-border bg-card p-5 shadow-sm"
@@ -1405,10 +1430,12 @@ export function TrackingPanel() {
                   <UmrahJourneySection requestId={req.id} journey={req.progress.umrah} onActionComplete={refreshRequests} />
                 ) : (
                   <>
-                    <RequestProgress req={req} />
                     <RequestActionPanel req={req} />
+                    <RequestProgress req={req} />
                   </>
                 )}
+                <ExpediteRequest requestId={req.id} expedite={req.expedite} channel="tracking" onActionComplete={refreshRequests} />
+                <SupportChatButton channel="tracking" requestId={req.id} label="محادثة بخصوص هذا الطلب" />
                 <p className="mt-2 text-sm text-muted-foreground">{req.message}</p>
                 {req.status === "CLOSED" && req.outcomeNote ? (
                   <p className="mt-1 text-sm text-muted-foreground">{req.outcomeNote}</p>
@@ -1423,6 +1450,9 @@ export function TrackingPanel() {
                     onActionComplete={refreshRequests}
                   />
                 ) : null}
+                {req.application ? <ApplicationSection requestId={req.id} application={req.application} closed={req.status === "CLOSED"} onActionComplete={refreshRequests} /> : null}
+                {req.flight ? <FlightReservationCard requestId={req.id} flight={req.flight} onActionComplete={refreshRequests} /> : null}
+                {req.ticketCases ? <TicketCasesSection requestId={req.id} data={req.ticketCases} onActionComplete={refreshRequests} /> : null}
                 <div id={`deliverables-${req.id}`} className="scroll-mt-24">
                   {req.progress?.umrah ? null : <RequestDeliverablesPanel req={req} />}
                 </div>
@@ -1432,6 +1462,7 @@ export function TrackingPanel() {
                 </div>
                 <div id={`payment-${req.id}`} className="scroll-mt-24">
                   <RequestPaymentStep req={req} onActionComplete={refreshRequests} />
+                  {req.egypt ? null : <OfficialInvoiceButton requestId={req.id} invoice={req.officialInvoice} channel="tracking" />}
                 </div>
                 <div id={`documents-${req.id}`} className="scroll-mt-24">
                   <RequestChecklistPanel req={req} />
@@ -1452,7 +1483,8 @@ export function TrackingPanel() {
                   </a>
                 </div>
               </li>
-            ))}
+              ))] : [];
+            })}
           </ul>
         )}
       </div>

@@ -11,5 +11,5 @@ export const metadata: Metadata = {
 // The unified administration dashboard (owner decision 2026-11-01): /admin is
 // the one staff entry point, and staff land here after signing in.
 export default function AdminHomePage() {
-  return <AdminShell><OperationsCenter /><div className="mx-auto max-w-7xl px-4 pb-10 sm:px-6 lg:px-8"><CustomerQuickLookup /></div></AdminShell>;
+  return <AdminShell><OperationsCenter /><div id="desk-customer" className="scroll-mt-24 mx-auto max-w-7xl px-4 pb-10 sm:px-6 lg:px-8"><CustomerQuickLookup /></div></AdminShell>;
 }

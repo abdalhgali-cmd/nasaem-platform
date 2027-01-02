@@ -28,7 +28,7 @@ const servicePrinciples = [
 
 export function Testimonials() {
   return (
-    <section className="py-24">
+    <section className="py-12">
       <Container>
         <SectionHeading
           eyebrow="تجربة واضحة"

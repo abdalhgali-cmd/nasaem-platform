@@ -87,6 +87,19 @@ export function validateEgyptRoute(entryMode, { departureCity, arrivalAirport, e
   return [];
 }
 
+// «موافقة + تذكرة»: a flight by air, a bus over land. The trip is then asked
+// for once, here.
+export function egyptTicketWanted(entryMode, values = {}) {
+  return entryMode === "AIR" ? values.flightChoice === "REQUEST" : entryMode === "BORDER" && Boolean(values.busTicket);
+}
+export function validateEgyptTicket(entryMode, values = {}) {
+  if (!egyptTicketWanted(entryMode, values)) return [];
+  const problems = [];
+  if (entryMode === "BORDER" && !String(values.busCity || "").trim()) problems.push("أدخل مدينة المغادرة للباص.");
+  if (!values.ticketDate) problems.push("حدّد تاريخ السفر لحجز التذكرة، أو ألغِ اختيار الحجز.");
+  return problems;
+}
+
 // The three steps of an Egypt application: entry method → details and
 // passports → payment. `current` is 1, 2 or 3.
 export function egyptStepsHtml(current, esc = (value) => value) {

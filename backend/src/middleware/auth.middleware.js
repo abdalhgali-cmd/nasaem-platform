@@ -77,6 +77,7 @@ async function loadUser(userId) {
       select: {
         ...baseSelect,
         sessionVersion: true,
+        financeAccess: true,
         organizationId: true,
         organization: { select: { id: true, slug: true, name: true, active: true } },
       },
@@ -150,6 +151,12 @@ export async function requireAuth(req, res, next) {
   return next();
 }
 
+// The roles a staff member acts with: their own, plus ACCOUNTANT for an
+// EMPLOYEE given the independent financial authorization (users: financeAccess).
+export function staffRoles(user) {
+  return user?.role === "EMPLOYEE" && user.financeAccess ? ["EMPLOYEE", "ACCOUNTANT"] : [user?.role];
+}
+
 export function requireRole(...allowedRoles) {
   const guard = (req, res, next) => {
     if (!req.user) {
@@ -160,7 +167,10 @@ export function requireRole(...allowedRoles) {
       });
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
+    // The first of the user's roles this route accepts: an employee with the
+    // financial authorization acts as the accountant only on finance routes.
+    req.actingRole = staffRoles(req.user).find((role) => allowedRoles.includes(role));
+    if (!req.actingRole) {
       return res.status(403).json({
         success: false,
         message: "Forbidden",

@@ -159,3 +159,13 @@ export function validateUmrahContacts({ guarantorPhone, extraContactName, extraC
   if ((name || phone) && !isContactPhone(phone)) messages.push("أدخل رقم هاتف صحيحًا لجهة الاتصال الإضافية أو اترك الحقلين فارغين.");
   return messages;
 }
+
+// Package dates and duration (set by the agency). No seat counter: requests
+// are never held or refused on a seat count (owner decision 2026-12-14).
+export function umrahTripFacts(pkg) {
+  const day = (value) => (value ? String(value).slice(0, 10) : "");
+  const facts = [];
+  if (Number(pkg?.durationDays) > 0) facts.push(`المدة: ${pkg.durationDays} يومًا`);
+  if (pkg?.departureDate) facts.push(`المغادرة: ${day(pkg.departureDate)}${pkg.returnDate ? ` · العودة: ${day(pkg.returnDate)}` : ""}`);
+  return { facts };
+}

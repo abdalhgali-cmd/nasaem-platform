@@ -4,9 +4,11 @@ import { registerScreen, initRouter, go, goToTab, back, stackDepth, currentTab, 
 import * as auth from "./auth.js";
 
 import { renderWelcomeScreen, renderLoginScreen, renderRegisterScreen, renderForgotPasswordScreen, renderResetPasswordScreen, setOnAuthenticated } from "./screens/auth-screens.js";
-import { renderHomeScreen } from "./screens/home.js";
+import { renderHomeScreen, resumeDraft } from "./screens/home.js";
+import { renderHelpScreen } from "./screens/help.js";
+import { adoptGuestDraft, removeOldDrafts, setDraftOwner } from "./drafts.js";
 import { renderSmartGuideScreen } from "./screens/smart-guide.js";
-import { renderServicesScreen, renderVisasHubScreen, renderServiceDetailScreen } from "./screens/services.js";
+import { renderServicesScreen, renderVisasHubScreen, renderPackagesHubScreen, renderServiceDetailScreen } from "./screens/services.js";
 import { renderUmrahScreen } from "./screens/umrah.js";
 import { renderFlightsScreen } from "./screens/flights.js";
 import { renderFerriesScreen } from "./screens/ferries.js";
@@ -16,10 +18,13 @@ import { renderSaudiFamilyVisitScreen } from "./screens/saudi-family-visit.js";
 import { renderRequestSubmittedScreen } from "./screens/intake.js";
 import { renderRequestPaymentScreen } from "./screens/request-payment.js";
 import { renderRequestsTabScreen, renderRequestDetailScreen, renderOrderDetailScreen, renderTrackedRequestDetailScreen, renderGuestTrackingScreen } from "./screens/requests.js";
+import { renderSupportScreen } from "./screens/support.js";
 import { renderNotificationsScreen } from "./screens/notifications.js";
 import { renderAccountScreen, renderEditProfileScreen, renderChangePasswordScreen, renderMyDocumentsScreen, setOnLoggedOut, setOnReplayOnboarding } from "./screens/account.js";
 import { renderSecurityScreen } from "./screens/security.js";
+import { renderVisaServicesScreen } from "./screens/visa-services.js";
 import { renderOnboardingScreen, isOnboardingDone, markOnboardingDone } from "./screens/onboarding.js";
+import { renderSavedTravelersScreen, renderTravelFilesScreen, renderTripDetailScreen, renderTripsScreen } from "./screens/trips.js";
 import { renderAboutScreen } from "./screens/about.js";
 import { renderLegalScreen } from "./screens/legal.js";
 import { renderServiceInfoScreen } from "./screens/service-info.js";
@@ -33,6 +38,7 @@ const screenEl = document.getElementById("screen");
 const navEl = document.getElementById("bottomNav");
 
 function registerAllScreens() {
+  registerScreen("visaServices", renderVisaServicesScreen);
   registerScreen("onboarding", renderOnboardingScreen, { chrome: false });
   registerScreen("welcome", (ctx) => renderWelcomeScreen({
     ...ctx,
@@ -45,7 +51,7 @@ function registerAllScreens() {
   }), { chrome: false });
   registerScreen("about", renderAboutScreen);
   registerScreen("legal", renderLegalScreen);
-  registerScreen("login", renderLoginScreen);
+  registerScreen("login", renderLoginScreen, { chrome: false });
   registerScreen("register", renderRegisterScreen);
   registerScreen("forgotPassword", renderForgotPasswordScreen);
   registerScreen("resetPassword", renderResetPasswordScreen);
@@ -54,6 +60,7 @@ function registerAllScreens() {
   registerScreen("smartGuide", renderSmartGuideScreen);
   registerScreen("services", renderServicesScreen);
   registerScreen("visasHub", renderVisasHubScreen);
+  registerScreen("packagesHub", renderPackagesHubScreen);
   registerScreen("serviceInfo", renderServiceInfoScreen);
   registerScreen("serviceDetail", renderServiceDetailScreen);
   registerScreen("umrah", renderUmrahScreen);
@@ -65,10 +72,16 @@ function registerAllScreens() {
   registerScreen("requestSubmitted", renderRequestSubmittedScreen);
   registerScreen("requestPayment", renderRequestPaymentScreen);
 
+  registerScreen("help", renderHelpScreen);
   registerScreen("requests", renderRequestsTabScreen);
+  registerScreen("trips", renderTripsScreen);
+  registerScreen("tripDetail", renderTripDetailScreen);
+  registerScreen("travelFiles", renderTravelFilesScreen);
+  registerScreen("savedTravelers", renderSavedTravelersScreen);
   registerScreen("requestDetail", renderRequestDetailScreen);
   registerScreen("orderDetail", renderOrderDetailScreen);
 
+  registerScreen("support", renderSupportScreen);
   registerScreen("notifications", renderNotificationsScreen);
 
   registerScreen("account", renderAccountScreen);
@@ -84,7 +97,7 @@ function registerAllScreens() {
 // The app is usable without an account: every launch ends on the public
 // shell (Home, Services, Requests, Account). An account session, if one is
 // stored, is checked in the background and only unlocks account content.
-const TAB_TITLES = { home: "", services: "الخدمات", requests: "طلباتي", account: "حسابي" };
+const TAB_TITLES = { home: "", requests: "طلباتي", help: "المساعدة", account: "حسابي" };
 const ACCOUNT_DEPENDENT_TABS = new Set(["home", "requests", "account"]);
 const SESSION_ENDED_NOTICE = "انتهت جلسة حسابك. يمكنك متابعة التصفح، وسجّل الدخول متى شئت لعرض حسابك.";
 
@@ -148,8 +161,8 @@ function wireAccountStateRefresh() {
 // from here wins over any default applied while the bridge started.
 function applySystemBarStyle() {
   const plugins = window.Capacitor?.Plugins || {};
-  plugins.SystemBars?.setStyle?.({ style: "DARK" })?.catch?.(() => {});
-  plugins.StatusBar?.setStyle?.({ style: "DARK" })?.catch?.(() => {});
+  plugins.SystemBars?.setStyle?.({ style: "LIGHT" })?.catch?.(() => {});
+  plugins.StatusBar?.setStyle?.({ style: "LIGHT" })?.catch?.(() => {});
 }
 
 function wireBottomNav() {
@@ -242,6 +255,9 @@ function wireConnectivity() {
 }
 
 async function boot() {
+  removeOldDrafts();
+  // Drafts belong to whoever is signed in; registered before any screen redraws.
+  auth.onAccountStateChange(() => setDraftOwner(auth.isAccountUnlocked() ? auth.getCustomer()?.id : null));
   registerAllScreens();
   showEnvironmentBadge(CONFIG);
   initRouter({ screenElement: screenEl, navElement: navEl, emptyStackHandler: () => {} });
@@ -254,7 +270,16 @@ async function boot() {
 
   // Signing in / creating an account lands on the account tab; signing out
   // returns to the public home. Neither is ever required to use the app.
-  setOnAuthenticated(() => { markOnboardingDone(); enterShell("account"); });
+  // A request being filled in when the customer chose to sign in goes on where it was.
+  setOnAuthenticated(async (returnTo) => {
+    markOnboardingDone();
+    if (returnTo && (await adoptGuestDraft(returnTo, auth.getCustomer()?.id))) {
+      await enterShell("home");
+      resumeDraft({ item: returnTo });
+      return;
+    }
+    enterShell("account");
+  });
   setOnLoggedOut(() => enterShell("home"));
   setOnReplayOnboarding(() => showOnboarding({ replay: true }));
   auth.setOnSessionEnded(() => toast(SESSION_ENDED_NOTICE));

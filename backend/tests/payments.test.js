@@ -1,4 +1,5 @@
 import "./env.js";
+import { createStaffUser, staffClient } from "./helpers/staff.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
@@ -90,5 +91,17 @@ describe("payments", () => {
       paymentMethod: "cash",
     });
     assert.equal(res.status, 404);
+  });
+  test("pending payment requires an independent reviewer even for the manager", async () => {
+    const order = await createOrder(100);
+    const res = await agent.post("/api/payments").send({ orderId: order.id, amount: 60, paymentMethod: "bank", pendingReview: true });
+    assert.equal(res.status, 201);
+    const path = "/api/payments/" + res.body.data.id;
+    await agent.post(path + "/confirm").expect(403);
+    await agent.post(path + "/reject").send({ reason: "مراجعة" }).expect(403);
+    const reviewer = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
+    await reviewer.post(path + "/confirm").expect(200);
+    await reviewer.post(path + "/confirm").expect(409);
+    assert.equal((await agent.get("/api/orders/" + order.id)).body.data.paymentStatus, "PARTIAL");
   });
 });

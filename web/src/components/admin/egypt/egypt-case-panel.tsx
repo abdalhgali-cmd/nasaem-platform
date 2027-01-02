@@ -7,6 +7,7 @@ import { egyptSignal, formatDateTime } from "@/components/admin/operations/ops-m
 import { Notice, SignalBadge, btn, cx } from "@/components/admin/operations/ops-ui";
 import {
   CIRCULAR_AR,
+  EMERGENCY_AR,
   ENTRY_AR,
   FLIGHT_CHOICE_AR,
   PRIORITY_AR,
@@ -21,6 +22,7 @@ import {
   type Deliverable,
   type EgyptWorkspace,
 } from "./egypt-model";
+import { CaseChanges } from "./case-changes";
 
 // The Egypt security-approval workspace inside a case, the Next.js counterpart
 // of the back-office panel (backend/public/assets/egypt-view.js). It reads
@@ -139,6 +141,7 @@ export function EgyptCasePanel({ caseId, travelers, onChanged }: { caseId: strin
     const data = new FormData();
     data.append("issuedOn", String(f.get("issuedOn")));
     data.append("file", file);
+    if (f.get("validUntil")) data.append("validUntil", String(f.get("validUntil")));
     if (ids.length) data.append("travelerIds", JSON.stringify(ids));
     act("approval", () => send(`${base}/egypt/approval`, { method: "POST", body: data }), "تم تسجيل إصدار الموافقة وإبلاغ العميل.", form);
   }
@@ -219,14 +222,25 @@ export function EgyptCasePanel({ caseId, travelers, onChanged }: { caseId: strin
         </div>
       ) : null}
 
+      {ws.emergency && EMERGENCY_AR[ws.emergency.state] ? (
+        <Notice tone="info"><span data-testid="egypt-emergency" data-state={ws.emergency.state}>التعميم الطارئ: {EMERGENCY_AR[ws.emergency.state]}{ws.hoursLeft !== null && ws.hoursLeft !== undefined ? ` · بقي ${ws.hoursLeft} ساعة على السفر` : ""}{ws.emergency.targetAt ? ` · المستهدف ${formatDateTime(ws.emergency.targetAt)}` : ""}</span></Notice>
+      ) : null}
+      <CaseChanges key={`changes-${reload}`} caseId={caseId} onChanged={() => { setReload((n) => n + 1); onChanged(); }} describe={(change) => {
+        const from = change.original?.entryDate as string | undefined;
+        const hours = change.original?.hoursLeft as number | undefined;
+        return <>{from ? <>من <bdi dir="ltr">{from}</bdi> </> : null}إلى <bdi dir="ltr" className="font-bold">{String(change.requested?.entryDate ?? "")}</bdi>{typeof hours === "number" ? ` · ${hours} ساعة قبل أقرب موعد عند الطلب` : ""}{change.requested?.ticketDocumentId ? " · مرفقة تذكرة جديدة" : ""}</>;
+      }} />
+
       {/* Re-mounted after each action so the forms show the saved values. */}
       <div key={reload} className="grid gap-4">
         <Section title="الموافقة الأمنية" icon={<ShieldCheck className="size-4 text-[var(--nh-nile)]" aria-hidden="true" />} testId="egypt-approval">
           <Versions requestId={caseId} files={ws.approvals} travelers={travelers} showIssued />
+          {ws.validity ? <p className={cx("text-xs", ws.validity.expired || ws.validity.travelAfterExpiry ? "font-bold text-[var(--nh-warning-ink)]" : "text-muted-foreground")} data-testid="egypt-validity">الصلاحية المشتراة: {ws.validity.months} شهر{ws.validity.endsOn ? <> · تنتهي <bdi dir="ltr">{ws.validity.endsOn}</bdi></> : null}{ws.validity.travelAfterExpiry ? " · تاريخ السفر بعد انتهاء الصلاحية" : ""}</p> : null}
           {open ? (
             <form onSubmit={onApproval} className="space-y-3 rounded-[10px] border border-dashed border-border p-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className={label}>تاريخ الإصدار<input name="issuedOn" type="date" max={today} defaultValue={today} required className={field} /></label>
+                <label className={label}>صالحة حتى (إن كُتب على المستند)<input name="validUntil" type="date" min={today} className={field} /></label>
                 <label className={label}>صورة/ملف الموافقة<input name="file" type="file" accept=".pdf,image/jpeg,image/png,image/webp" required className={cx(field, "py-1.5")} /></label>
               </div>
               {travelers.length > 1 ? (

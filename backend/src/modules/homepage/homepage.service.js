@@ -1,4 +1,5 @@
 import prisma from "../../config/database.js";
+import { publicBanners } from "./homepage-banners.js";
 import { HOMEPAGE_HERO_SETTING_KEYS } from "./homepage.constants.js";
 
 export async function getHeroContent() {
@@ -85,6 +86,6 @@ export async function setSectionImageKey(id, imageKey) {
 }
 
 export async function getPublicHomepage() {
-  const [hero, sections] = await Promise.all([getHeroContent(), listSections({ includeHidden: false })]);
-  return { hero, sections };
+  const [hero, sections, banners] = await Promise.all([getHeroContent(), listSections({ includeHidden: false }), publicBanners()]);
+  return { hero, sections, banners };
 }

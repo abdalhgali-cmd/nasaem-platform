@@ -39,6 +39,13 @@ function book(overrides = {}) {
 }
 
 describe("flight booking total covers every seated passenger (AUDIT-00 G-01)", () => {
+  test("a repeated inventory segment is refused without creating an order", async () => {
+    const before = await prisma.order.count();
+    const { res } = await book({ flightId: undefined, flightIds: [flightId, flightId], amount: PRICE * 2 });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, "DUPLICATE_FLIGHT_SEGMENT");
+    assert.equal(await prisma.order.count(), before);
+  });
   const BIRTH = { ADULT: "1990-01-01", CHILD: "2018-05-01", INFANT: "2026-06-01" };
   const pax = (passengerType, n = 1, birthDate = BIRTH[passengerType] || "1990-01-01") => Array.from({ length: n }, () => ({ firstName: "SYN", lastName: "PAX", nationality: "SD", birthDate, passportNo: `SP${uniqueSuffix()}`, passengerType }));
 

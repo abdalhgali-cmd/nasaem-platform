@@ -85,7 +85,7 @@ export async function deleteRequirement(id) {
 
 // Narrow, public-safe shape — no internal metadata — used both by the
 // public checklist endpoints and by createContactRequest's snapshot.
-const PUBLIC_REQUIREMENT_SELECT = {
+export const PUBLIC_REQUIREMENT_SELECT = {
   id: true,
   name: true,
   nameEn: true,

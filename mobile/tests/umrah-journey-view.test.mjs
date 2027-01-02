@@ -14,7 +14,7 @@ function journey(overrides = {}) {
     packageKind: "AIR",
     packageLabel: "عمرة بالطيران",
     pilgrimCount: 2,
-    status: "جارٍ إصدار التأشيرة",
+    status: "في انتظار صدور التأشيرة",
     updatedAt: "2026-11-02T10:00:00.000Z",
     servicesIncluded: true,
     visasIssued: 1,
@@ -31,11 +31,11 @@ function journey(overrides = {}) {
 }
 
 test("optional tickets: only server-authorized actions are offered; an existing inquiry cannot be sent again", () => {
-  assert.doesNotMatch(umrahJourneyHtml(journey(), esc, icon), /umrahTicketsBtn/);
+  assert.doesNotMatch(umrahJourneyHtml(journey(), esc, icon), /umrah-tickets-btn/);
   assert.match(umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "SEA" } }), esc, icon), /طلب حجز تذاكر البحر/);
   const sent = umrahJourneyHtml(journey({ ticketBooking: { available: false, inquiryId: "inquiry-1", mode: "AIR" } }), esc, icon);
   assert.match(sent, /inquiry-1/);
-  assert.doesNotMatch(sent, /umrahTicketsBtn/);
+  assert.doesNotMatch(sent, /umrah-tickets-btn/);
 });
 
 test("the four sections: facts, seven stages, what happens now, the action", () => {
@@ -114,4 +114,35 @@ test("the Umrah screen offers only the three approved package types", async () =
   assert.equal(isApprovedUmrahPackage({ category: "UMRAH_PACKAGE", features: ["KIND: SEA"] }), true);
   assert.equal(isApprovedUmrahPackage({ category: "UMRAH_PACKAGE", code: "SVC-UMRAH-GROUP", features: [] }), false, "an older package without a type");
   assert.equal(isApprovedUmrahPackage({ category: "family", features: ["KIND: AIR"] }), false);
+});
+
+test("travel plan: shown for flight/sea (escaped), a placeholder until added, nothing for visa-only", () => {
+  const plan = { carrier: "طيران <تجربة>", tripNumber: "TS 1", departureCity: null, departurePlace: null, departureAt: "2027-02-01T08:00:00.000Z", returnAt: null,
+    makkahHotel: "فندق مكة", madinahHotel: null, transport: null, meetingPoint: "مكتب الوكالة", instructions: "احضر مبكرًا", contactNumbers: "+249 1" };
+  const html = umrahJourneyHtml(journey({ travelPlan: plan }), esc, icon);
+  assert.match(html, /id="umrahTravelPlan"/);
+  assert.match(html, /طيران &lt;تجربة&gt;/);
+  assert.match(html, /فندق مكة/);
+  assert.match(html, /احضر مبكرًا/);
+  assert.doesNotMatch(html, /فندق المدينة/, "empty rows are left out");
+  assert.match(umrahJourneyHtml(journey({ travelPlan: null }), esc, icon), /ستضيف الوكالة تفاصيل الرحلة/);
+  assert.doesNotMatch(umrahJourneyHtml(journey({ packageKind: "VISA_ONLY" }), esc, icon), /umrahTravelPlan/);
+});
+
+test("the group's program is shown in order, with the last change and a safe map link only", async () => {
+  const { groupProgramHtml } = await import("../www/js/umrah-journey-view.js");
+  const event = { kind: "GATHERING", title: "التجمع <x>", startsAt: "2027-01-10T05:00:00.000Z", place: "المطار", mapUrl: "javascript:alert(1)", notes: null };
+  const group = { name: "فوج", events: [event, { ...event, title: "العمرة", mapUrl: "https://maps.app.goo.gl/a" }], departureAt: "2027-01-10T08:00:00.000Z", returnAt: null, lastChange: { reason: "تأخر الناقل", postponed: true, previousDepartureAt: "2027-01-03T08:00:00.000Z" } };
+  const html = groupProgramHtml(group, esc);
+  assert.ok(html.indexOf("التجمع") < html.indexOf("العمرة"));
+  assert.match(html, /أُجّل موعد الفوج/);
+  assert.doesNotMatch(html, /javascript:|<x>/);
+  assert.match(html, /https:\/\/maps\.app\.goo\.gl\/a/);
+  assert.equal(groupProgramHtml(undefined, esc), "");
+});
+
+test("both ticket choices are offered when both services are open", () => {
+  const html = umrahJourneyHtml(journey({ ticketBooking: { available: true, mode: "AIR", modes: ["AIR", "SEA"] } }), esc, icon);
+  assert.match(html, /data-ticket-mode="AIR"/);
+  assert.match(html, /data-ticket-mode="SEA"/);
 });

@@ -1,19 +1,31 @@
+import { expediteView, withExpedite } from "../request-expedite/request-expedite.service.js";
+import { createHash } from "node:crypto";
 import { deriveRequestProgress } from "../contact-request-progress/request-progress.js";
 import { allowedActions, publishedDeliverables } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE } from "../contact-request-workflow/workflow-lock.js";
-import { egyptOverview } from "../egypt-clearance/egypt-approval-rules.js";
+import {  } from "../egypt-clearance/egypt-approval-rules.js";
 import { buildCustomerChecklist, buildCustomerNextActions } from "../contact-request-tracking/customer-checklist.js";
 import { isPaymentOpen } from "../contact-request-tracking/contact-request-tracking.service.js";
-import { loadSettlementOptions, payableOf } from "../payment-settlement/payment-settlement.service.js";
+import { CUSTOMER_GROUP_SELECT } from "../umrah-groups/umrah-group-schedule.js";
+import { publicPrice } from "../payment-settlement/public-price.js";
+import { loadSettlement, payableOf } from "../payment-settlement/payment-settlement.service.js";
 import prisma from "../../config/database.js";
 import { buildPaginationMeta } from "../../utils/pagination.js";
 import { getSystemActorId } from "../../utils/systemActor.js";
 import { createOrder } from "../orders/orders.service.js";
 import { getContactRequestDeliverableFile } from "../contact-request-deliverables/contact-request-deliverables.service.js";
-import { createNotification } from "../../utils/notifications.js";
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
+import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
+import { flightView } from "../flight-reservations/flight-reservations.service.js";
+import { ticketCasesView, withTicketCases } from "../ticket-cases/ticket-cases.service.js";
+import { egyptCustomerView, withEgyptOptions } from "../egypt-clearance/egypt-emergency.js";
 import { withUmrahTicketServices } from "../umrah/umrah-ticket-services.js";
+import { catalogPricing } from "../contact-request-pricing/fixed-price.js";
+import { newApplicationRefusal } from "../service-scope/intake-scope.js";
+import { guarantorView } from "../umrah/umrah-guarantors.js";
+import { isFeatureEnabled } from "../feature-flags/feature-flags.service.js";
+import { SERVICE_CATEGORY_FEATURE_FLAGS } from "../feature-flags/feature-flags.constants.js";
 
 const ACTIVE_ORDER_STATUSES = ["NEW", "UNDER_REVIEW", "WAITING_DOCUMENTS", "PAYMENT_PENDING", "PROCESSING", "APPROVED"];
 
@@ -150,43 +162,89 @@ export async function listMyCoupons(customerId) {
   return { available, used, expired };
 }
 
-export async function createSelfOrder(customerId, { serviceId, visaTypeId, quantity, couponCode }) {
-  const service = await prisma.service.findUnique({ where: { id: serviceId } });
-  if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
-
-  let unitPrice = service.basePrice;
-  let currency = service.currency;
-
-  if (visaTypeId) {
-    const visaType = await prisma.visaType.findUnique({ where: { id: visaTypeId } });
-    if (!visaType || !visaType.active || visaType.serviceId !== serviceId) {
-      return { error: "VISA_TYPE_NOT_FOUND" };
-    }
-    unitPrice = visaType.basePrice;
-    currency = visaType.currency;
-  }
-
-  const actorUserId = await getSystemActorId();
-
+export async function createSelfOrder(customerId, { serviceId, visaTypeId, quantity = 1, couponCode, submissionKey, acceptedTotal, acceptedCurrency }) {
+  const normalizedCoupon = couponCode?.trim().toUpperCase() || null;
+  const fingerprint = createHash("sha256").update(JSON.stringify({
+    serviceId, visaTypeId: visaTypeId || null, quantity, couponCode: normalizedCoupon,
+    acceptedTotal: acceptedTotal ?? null, acceptedCurrency: acceptedCurrency ?? null,
+  })).digest("hex");
   try {
-    const order = await createOrder(
-      {
+    return await prisma.$transaction(async (tx) => {
+      // Serialize this customer's submissions across workers. A retry checks
+      // the durable identity before reading today's catalog or using a coupon.
+      await tx.$queryRaw`SELECT id FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
+      if (submissionKey) {
+        const previous = await tx.order.findUnique({
+          where: { customerId_selfSubmissionKey: { customerId, selfSubmissionKey: submissionKey } },
+          include: { items: { include: { service: true } }, history: true },
+        });
+        if (previous) {
+          if (previous.selfSubmissionFingerprint !== fingerprint) return { error: "IDEMPOTENCY_CONFLICT" };
+          return { order: previous, replayed: true };
+        }
+      }
+
+      // FOR SHARE conflicts with ordinary catalog UPDATEs, including price,
+      // currency, mode and active changes. Read only AFTER acquiring each lock;
+      // hold both selected rows through order/coupon/notification commit.
+      await tx.$queryRaw`SELECT id FROM "Service" WHERE id = ${serviceId} FOR SHARE`;
+      if (visaTypeId) await tx.$queryRaw`SELECT id FROM "VisaType" WHERE id = ${visaTypeId} FOR SHARE`;
+      // The existing scope policy governs NEW orders. An owned committed
+      // attempt can still be recovered after the service has been withdrawn.
+      const scopeRefusal = await newApplicationRefusal({ serviceId, visaTypeId }, { db: tx });
+      if (scopeRefusal) return scopeRefusal;
+      const service = await tx.service.findUnique({ where: { id: serviceId } });
+      if (!service || !service.active) return { error: "SERVICE_NOT_FOUND" };
+      // Same category gate as contact-request intake (HOTEL_SEARCH, SECURITY_APPROVAL),
+      // also under PUBLIC_INTAKE_SCOPE=ALL: a switched-off capability never gets a new order.
+      const flagKey = SERVICE_CATEGORY_FEATURE_FLAGS[service.category];
+      if (flagKey) {
+        // Ported from #223: hold the switch too, so turning a capability off
+        // cannot race with a checkout that has already passed the check.
+        await tx.$queryRaw`SELECT key FROM "FeatureFlag" WHERE key = ${flagKey} FOR SHARE`;
+        if (!(await isFeatureEnabled(flagKey, tx))) return { error: "FEATURE_DISABLED" };
+      }
+      let priceItem = service;
+      if (visaTypeId) {
+        const visa = await tx.visaType.findUnique({ where: { id: visaTypeId } });
+        if (!visa || !visa.active || visa.serviceId !== serviceId) return { error: "VISA_TYPE_NOT_FOUND" };
+        priceItem = visa;
+      }
+
+      // Narrow port of #215 / 4ab206f7: a QUOTE amount is never a checkout
+      // price, even when nonzero. The selected linked visa owns its pricing.
+      const pricing = catalogPricing(priceItem);
+      if (pricing.mode !== "FIXED") return { error: "SERVICE_REQUIRES_INTAKE", details: {
+        serviceId: service.id, code: service.code, category: service.category, pricingMode: "QUOTE",
+        ...(visaTypeId ? { visaTypeId } : {}),
+      } };
+      if (!submissionKey) return { error: "SUBMISSION_KEY_REQUIRED" };
+      const total = Math.round(pricing.unitPrice * quantity * 100) / 100;
+      const details = { pricingMode: "FIXED", total, currency: pricing.currency, unitPrice: pricing.unitPrice };
+      if (acceptedTotal == null || !acceptedCurrency) return { error: "PRICE_CONFIRMATION_REQUIRED", details };
+      if (acceptedTotal !== total || acceptedCurrency !== pricing.currency) return { error: "PRICE_CHANGED", details };
+
+      const actorUserId = await getSystemActorId(tx);
+      const order = await createOrder({
         customerId,
-        currency,
-        items: [{ serviceId, quantity, unitPrice: Number(unitPrice), discount: 0 }],
-        couponCode: couponCode || null,
+        currency: pricing.currency,
+        items: [{ serviceId, quantity, unitPrice: pricing.unitPrice, discount: 0 }],
+        couponCode: normalizedCoupon,
         visaTypeId: visaTypeId || null,
-      },
-      actorUserId
-    );
-    await createNotification({
-      customerId,
-      title: "تم إنشاء طلبك",
-      message: `تم إنشاء الطلب ${order.orderNumber} ويمكنك متابعة حالته من حسابك.`,
-      type: "ORDER_CREATED",
-      orderId: order.id,
+        selfSubmissionKey: submissionKey,
+        selfSubmissionFingerprint: fingerprint,
+      }, actorUserId, null, tx);
+      // Persist confirmation atomically. An ambiguous response/retry must not
+      // duplicate it or leave a committed order without its confirmation.
+      await tx.notification.create({ data: {
+        customerId,
+        title: "تم إنشاء طلبك",
+        message: `تم إنشاء الطلب ${order.orderNumber} ويمكنك متابعة حالته من حسابك.`,
+        type: "ORDER_CREATED",
+        orderId: order.id,
+      } });
+      return { order, replayed: false };
     });
-    return { order };
   } catch (error) {
     if (error.statusCode === 400) return { error: "COUPON_ERROR", message: error.message };
     throw error;
@@ -196,19 +254,27 @@ export async function createSelfOrder(customerId, { serviceId, visaTypeId, quant
 export { COUPON_ERROR_MESSAGES };
 
 const CUSTOMER_REQUEST_INCLUDE = {
-  serviceRef: { select: { id: true, name: true, category: true, features: true } },
+  serviceRef: { select: { id: true, code: true, name: true, category: true, features: true } },
+  ferrySchedule: WORKFLOW_INCLUDE.ferrySchedule,
+  flightReservation: true,
   visaType: { select: { id: true, code: true, name: true, country: true, category: true } },
-  invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
+  invoice: { select: { id: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, description: true, lines: true, status: true, version: true, createdAt: true, updatedAt: true, decidedAt: true } },
   offers: { select: { id: true, carrier: true, description: true, amount: true, currency: true, exchangeRateToSdg: true, amountSdg: true, createdAt: true }, orderBy: { createdAt: "desc" } },
-  documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
-  travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
+  documents: { select: { id: true, label: true, fileName: true, mimeType: true, sizeBytes: true, status: true, reviewNote: true, travelerId: true, guarantorId: true, requirementId: true, supersededAt: true, classification: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+  travelers: { select: { id: true, fullName: true, isPrimary: true, sortOrder: true, guarantorId: true, visaState: true, visaStateReason: true, visaFollowUpAt: true, visaNumber: true, visaIssuedAt: true }, orderBy: { sortOrder: "asc" } },
+  guarantors: { select: { id: true, fullName: true, phone: true, iqamaNumber: true, iqamaExpiry: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
+  refunds: { select: { amount: true, currency: true, createdAt: true }, orderBy: { createdAt: "asc" } },
+  supportingDocuments: { orderBy: { createdAt: "asc" } },
+  biometricAppointments: { orderBy: { createdAt: "desc" } },
+  umrahTravelPlan: true,
+  umrahGroup: { select: CUSTOMER_GROUP_SELECT },
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).
-  deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+  deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, validUntil: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, ticketNumber: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   // Egypt approval: the linked flight inquiry's tickets and the paid receipt.
   linkedRequests: WORKFLOW_INCLUDE.linkedRequests,
-  paymentReceipt: { select: { receiptNo: true, pdfStatus: true } },
+  paymentReceipt: { select: { receiptNo: true, pdfStatus: true, amount: true, currency: true } },
 };
 
 function getRequestNextAction(request) {
@@ -241,17 +307,23 @@ function toCustomerRequest(request) {
     paymentStatus: request.paymentStatus,
     paymentRejection: request.paymentStatus === "AWAITING_TRANSFER" && request.paymentRejectionReason ? { reason: request.paymentRejectionReason, at: request.paymentRejectedAt } : null,
     travelers: request.travelers,
+    guarantors: (request.guarantors || []).map((g) => guarantorView(g, request.travelers || [])),
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
     latestUpdateAt: request.updatedAt,
     nextAction: getRequestNextAction(request),
     notes: request.outcomeNote || null,
-    invoice: request.invoice,
-    offers: request.offers,
+    invoice: publicPrice(request.invoice),
+    offers: (request.offers || []).map(publicPrice),
+    officialInvoice: request.paymentReceipt ? { number: request.paymentReceipt.receiptNo, ready: request.paymentReceipt.pdfStatus === "READY" } : null,
     selectedOfferId: request.selectedOfferId,
     documents: request.documents,
     deliverables: publishedDeliverables(request),
-    egypt: egyptOverview(request, { receipt: request.paymentReceipt }),
+    application: applicationView(request),
+      ticketCases: ticketCasesView(request),
+      flight: flightView(request),
+    expedite: expediteView(request, progress),
+      egypt: egyptCustomerView(request, { receipt: request.paymentReceipt }),
   };
 }
 
@@ -261,27 +333,53 @@ export async function listMyRequests(customerId, { page, limit, skip }) {
     prisma.contactRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip, take: limit, include: CUSTOMER_REQUEST_INCLUDE }),
     prisma.contactRequest.count({ where }),
   ]);
-  return { data: (await withUmrahTicketServices(requests)).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
+  return { data: (await withExpedite(await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices(requests)))))).map(toCustomerRequest), meta: buildPaginationMeta(page, limit, total) };
 }
+
+// The request history a customer sees, in their words.
+const CUSTOMER_TIMELINE = Object.freeze({
+  CONTACT_REQUEST_RECEIVED: "تم استلام طلبك",
+  CONTACT_REQUEST_STATUS_CHANGED: "تم تحديث حالة الطلب",
+  CONTACT_REQUEST_DOCUMENT_UPLOADED: "تم رفع مستند",
+  CONTACT_REQUEST_DOCUMENT_REVIEWED: "تمت مراجعة مستند",
+  CONTACT_REQUEST_INVOICE_SET: "تم إرسال السعر من الوكالة",
+  CONTACT_REQUEST_INVOICE_APPROVED: "تمت الموافقة على السعر",
+  CONTACT_REQUEST_INVOICE_REJECTED: "تم رفض السعر",
+  CONTACT_REQUEST_OFFER_ADDED: "تمت إضافة عرض جديد",
+  CONTACT_REQUEST_OFFER_SELECTED: "تم اختيار عرض",
+  CONTACT_REQUEST_PAYMENT_RECEIPT_UPLOADED: "تم رفع إثبات الدفع",
+  CONTACT_REQUEST_PAYMENT_CONFIRMED: "تم تأكيد الدفع",
+  CONTACT_REQUEST_PAYMENT_REJECTED: "تم رفض إيصال الدفع",
+  CONTACT_REQUEST_EXECUTION_STARTED: "بدأ تنفيذ طلبك",
+  CONTACT_REQUEST_TRANSFER_MARKED_SENT: "تم إعلام الوكالة بالتحويل",
+  CONTACT_REQUEST_DELIVERABLE_UPLOADED: "تم رفع ملف نهائي",
+  CONTACT_REQUEST_AUTO_COMPLETED: "تم إكمال الطلب",
+  EGYPT_CLEARANCE_TRAVEL_PLAN_UPDATED: "تم حفظ بيانات السفر",
+  REQUEST_EXPEDITE_REQUESTED: "طلبت تسريع الطلب",
+});
 
 export async function getMyRequestById(customerId, requestId) {
   const request = await prisma.contactRequest.findFirst({ where: { id: requestId, customerId }, include: CUSTOMER_REQUEST_INCLUDE });
   if (!request) return null;
   const timeline = await prisma.activityLog.findMany({
-    where: { entity: "ContactRequest", entityId: requestId },
+    // Only what happened for the customer: assignments, priorities, notes and
+    // other internal actions are never sent.
+    where: { entity: "ContactRequest", entityId: requestId, action: { in: Object.keys(CUSTOMER_TIMELINE) } },
     orderBy: { createdAt: "asc" },
     select: { action: true, createdAt: true },
   });
   // How an open payment may be settled (same options as phone tracking).
-  const paymentSettlementOptions = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request) ? await loadSettlementOptions(prisma, payableOf(request)) : [];
-  const [withServices] = await withUmrahTicketServices([request]);
-  return { ...toCustomerRequest(withServices), timeline, paymentSettlementOptions };
+  const settlement = request.paymentStatus === "AWAITING_TRANSFER" && isPaymentOpen(request)
+    ? await loadSettlement(prisma, payableOf(request), await prisma.contactRequestDocument.findMany({ where: { contactRequestId: requestId, classification: "FINANCIAL_DOCUMENT" }, select: { classification: true, paymentSettlement: true } }))
+    : { options: [], rate: null };
+  const [withServices] = await withExpedite(await withApplicationContext(await withTicketCases(await withEgyptOptions(await withUmrahTicketServices([request])))));
+  return { ...toCustomerRequest(withServices), timeline: timeline.map((entry) => ({ ...entry, label: CUSTOMER_TIMELINE[entry.action] })), paymentSettlementOptions: settlement.options, paymentRate: settlement.rate };
 }
 
-export async function uploadMyRequestDocument(customerId, requestId, { label, file, requirementId, travelerId, quality }) {
+export async function uploadMyRequestDocument(customerId, requestId, { label, file, requirementId, travelerId, guarantorId, quality }) {
   const request = await prisma.contactRequest.findFirst({ where: { id: requestId, customerId }, select: { id: true } });
   if (!request) return { error: "NOT_FOUND" };
-  return createContactRequestDocument(requestId, { label, file, requirementId, travelerId, quality });
+  return createContactRequestDocument(requestId, { label, file, requirementId, travelerId, guarantorId, quality });
 }
 
 export async function getMyRequestDeliverableFile(customerId, requestId, deliverableId) {

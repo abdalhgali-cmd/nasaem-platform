@@ -10,11 +10,13 @@ import { getFinancialReport } from "../src/modules/finance/finance.service.js";
 // Financial acceptance scenarios. Each test gets its own order in its own
 // organization, so reports can be compared exactly.
 let organization;
+let reviewer;
 let accountant;
 let employee;
 
 before(async () => {
   organization = await createOrganization("finance");
+  reviewer = await createStaffUser({ role: "ACCOUNTANT", organizationId: organization.id });
   accountant = await createStaffUser({ role: "ACCOUNTANT", organizationId: organization.id });
   employee = await createStaffUser({ role: "EMPLOYEE", organizationId: organization.id });
 });
@@ -110,7 +112,7 @@ describe("pending vs confirmed money, over-payment", () => {
     assert.equal(s.netPaid, "400.00");
     assert.equal(s.pending, "300.00");
 
-    const confirm = await staffClient(accountant).post(`/api/payments/${pending.body.data.id}/confirm`);
+    const confirm = await staffClient(reviewer).post(`/api/payments/${pending.body.data.id}/confirm`);
     assert.equal(confirm.status, 200);
     s = await settlementOf(order.id);
     assert.equal(s.netPaid, "700.00");
@@ -134,7 +136,7 @@ describe("pending vs confirmed money, over-payment", () => {
     const order = await newOrder();
     const pending = await pay(order.id, { amount: 800, pendingReview: true });
     await pay(order.id, { amount: 500 });
-    const confirm = await staffClient(accountant).post(`/api/payments/${pending.body.data.id}/confirm`);
+    const confirm = await staffClient(reviewer).post(`/api/payments/${pending.body.data.id}/confirm`);
     assert.equal(confirm.status, 409);
     assert.equal((await settlementOf(order.id)).netPaid, "500.00");
   });

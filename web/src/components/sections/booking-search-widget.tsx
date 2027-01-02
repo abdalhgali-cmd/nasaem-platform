@@ -2,11 +2,17 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   CheckCircle2,
+  CalendarCheck,
+  FileCheck2,
+  Hotel,
+  LayoutGrid,
   LoaderCircle,
+  PackageOpen,
+  Plane,
+  Ship,
   Sparkles,
   Stamp,
   type LucideIcon,
@@ -14,24 +20,31 @@ import {
 import { Button } from "@/components/ui/button";
 import { API_URL } from "@/lib/api-url";
 import { formatPrice, hasPublishedPrice } from "@/lib/price";
-import { resolveServiceHref } from "@/lib/service-routes";
+import { isTravelPackage, isUmrahService, resolveServiceHref } from "@/lib/service-routes";
 import type { PublicCatalog, PublicService, PublicVisaType } from "@/lib/services";
 import { cn } from "@/lib/utils";
 
-type PathKey = "umrah" | "security";
+type PathKey = "umrah" | "security" | "visas" | "flights" | "ferries" | "hotels" | "packages" | "tasheel" | "other";
 type CatalogItem = (PublicService | PublicVisaType) & { kind: "service" | "visaType" };
 type PublicRequirement = { id: string; name: string; required: boolean; type?: string };
 
 const paths: { key: PathKey; label: string; icon: LucideIcon }[] = [
   { key: "umrah", label: "العمرة", icon: Sparkles },
   { key: "security", label: "الموافقة الأمنية", icon: Stamp },
+  { key: "visas", label: "التأشيرات", icon: FileCheck2 },
+  { key: "flights", label: "الطيران", icon: Plane },
+  { key: "ferries", label: "العبارات", icon: Ship },
+  { key: "hotels", label: "الفنادق", icon: Hotel },
+  { key: "packages", label: "باقات السفر", icon: PackageOpen },
+  { key: "tasheel", label: "تساهيل", icon: CalendarCheck },
+  { key: "other", label: "خدمات أخرى", icon: LayoutGrid },
 ];
 
 function withKinds(catalog: PublicCatalog) {
   return {
-    services: catalog.services.map((item) => ({ ...item, kind: "service" as const })),
-    visaTypes: catalog.visaTypes.map((item) => ({ ...item, kind: "visaType" as const })),
-    packages: catalog.packages.map((item) => ({ ...item, kind: "service" as const })),
+    services: catalog.services.filter(item => item.active !== false).map((item) => ({ ...item, kind: "service" as const })),
+    visaTypes: catalog.visaTypes.filter(item => item.active !== false).map((item) => ({ ...item, kind: "visaType" as const })),
+    packages: catalog.packages.filter(item => item.active !== false).map((item) => ({ ...item, kind: "service" as const })),
   };
 }
 
@@ -45,7 +58,20 @@ function itemsForPath(path: PathKey, catalog: PublicCatalog): CatalogItem[] {
     const variants = visaTypes.filter((item) => item.code.startsWith("VISA-EGYPT-CLEARANCE-"));
     return variants.length ? variants : visaTypes.filter((item) => item.code === "VISA-EGYPT-CLEARANCE");
   }
-  return [];
+  if (path === "packages") {
+    return Array.from(new Map([...packages, ...services].filter(isTravelPackage).map(item => [item.id, item])).values());
+  }
+  if (path === "visas") {
+    const visaOptions = visaTypes.filter(item => !isUmrahService(item) && !item.code.startsWith("VISA-EGYPT-CLEARANCE"));
+    return [...visaOptions, ...services.filter(item => /visa|family_visit/.test(item.category.toLowerCase()) && !visaTypes.some(visa => visa.serviceId === item.id))];
+  }
+  if (path === "tasheel") return services.filter(item => item.category.toLowerCase() === "tasheel" || item.code === "SVC-TASHEEL");
+  if (["flights", "ferries", "hotels"].includes(path)) return services.filter(item => resolveServiceHref(item) === `/${path}`);
+  return services.filter(item =>
+    !isUmrahService(item) && !isTravelPackage(item) &&
+    !["/flights", "/ferries", "/hotels", "/visas/egypt-security-approval", "/services/tasheel", "/visas/saudi-family-visit"].includes(resolveServiceHref(item)) &&
+    !/visa|family_visit/.test(item.category.toLowerCase()) && !visaTypes.some(visa => visa.serviceId === item.id)
+  );
 }
 
 function itemHref(item: CatalogItem) {
@@ -53,7 +79,6 @@ function itemHref(item: CatalogItem) {
 }
 
 export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: { initialCatalog: PublicCatalog; pricesApproved?: boolean }) {
-  const reduceMotion = useReducedMotion();
   const [catalog, setCatalog] = React.useState(initialCatalog);
   const [path, setPath] = React.useState<PathKey>("umrah");
   const [selectedCode, setSelectedCode] = React.useState("");
@@ -75,7 +100,9 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
     return () => { active = false; };
   }, []);
 
-  const choices = React.useMemo(() => itemsForPath(path, catalog), [catalog, path]);
+  const availablePaths = React.useMemo(() => paths.filter(item => itemsForPath(item.key, catalog).length > 0), [catalog]);
+  const currentPath = availablePaths.find(item => item.key === path)?.key ?? availablePaths[0]?.key ?? path;
+  const choices = React.useMemo(() => itemsForPath(currentPath, catalog), [catalog, currentPath]);
   // Opens on a fixed-price option only once prices are approved and that
   // option's price is published; otherwise on the catalog's first option.
   const preferred = pricesApproved ? choices.find((item) => item.pricingMode === "FIXED" && hasPublishedPrice(item.basePrice)) : undefined;
@@ -111,24 +138,24 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
   const requirementsFailed = requirementResult.key === requirementKey && requirementResult.failed === true;
 
   return (
-    <div id="start-request" className="bg-glass w-full max-w-5xl scroll-mt-24 rounded-[2rem] border border-white/20 p-3 text-right shadow-2xl shadow-primary/20 sm:p-5">
+    <div className="w-full rounded-3xl border border-border bg-card p-3 text-start sm:p-5">
       <div className="px-2 pb-4 sm:px-3">
-        <p className="text-lg font-extrabold text-foreground">ابدأ طلبك من هنا</p>
-        <p className="mt-1 text-sm text-muted-foreground">الأسعار والمستندات تأتي من كتالوج نسائم الحرمين مباشرة.</p>
+        <h2 className="text-xl font-extrabold text-navy sm:text-2xl">اعرف السعر والمستندات قبل أن تبدأ</h2>
+        <p className="mt-1 text-sm text-muted-foreground">اختر الخدمة لترى سعرها المنشور وما تحتاج إلى تجهيزه.</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="اختيار مسار الخدمة">
-        {paths.map(({ key, label, icon: Icon }) => (
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-2 sm:grid-cols-4" role="tablist" aria-label="اختيار مسار الخدمة">
+        {availablePaths.map(({ key, label, icon: Icon }) => (
           <button
             key={key}
             type="button"
             role="tab"
-            aria-selected={path === key}
+            aria-selected={currentPath === key}
             aria-controls="service-selection-panel"
             onClick={() => { setPath(key); setSelectedCode(""); }}
             className={cn(
               "flex min-h-14 items-center justify-center gap-2 rounded-2xl border px-3 py-3 text-sm font-bold transition",
-              path === key
+              currentPath === key
                 ? "border-primary bg-primary text-primary-foreground shadow-md dark:bg-button"
                 : "border-border bg-background text-foreground hover:border-primary/40 hover:bg-primary/5"
             )}
@@ -139,14 +166,11 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
         ))}
       </div>
 
-      <motion.div
+      <div
         id="service-selection-panel"
         role="tabpanel"
-        key={path}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: reduceMotion ? 0 : 0.2 }}
-        className="mt-3 rounded-3xl border border-border bg-card p-4 sm:p-6"
+        key={currentPath}
+        className="nx-step-in mt-3 rounded-2xl border border-border p-4 sm:p-6"
       >
         {!selected ? (
           <div className="py-8 text-center">
@@ -169,20 +193,20 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
                 </label>
               ) : null}
 
-              <div className={cn("flex items-start justify-between gap-4", choices.length > 1 && "mt-5")}>
+              <div className={cn("flex flex-wrap items-start justify-between gap-4", choices.length > 1 && "mt-5")}>
                 <div>
-                  <h2 className="text-xl font-extrabold text-foreground">{selected.name}</h2>
+                  <h3 className="text-xl font-extrabold text-foreground">{selected.name}</h3>
                   {selected.description ? <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted-foreground">{selected.description}</p> : null}
                 </div>
-                <div className="shrink-0 rounded-2xl bg-primary/5 px-3 py-2 text-left">
-                  <span className="block text-[11px] font-bold text-muted-foreground">السعر</span>
+                <div className="max-w-full rounded-2xl bg-primary/5 px-3 py-2 text-left">
+                  <span className="block text-xs font-bold text-muted-foreground">السعر</span>
                   <strong className={cn("mt-0.5 block text-sm", fixedPriceUnavailable ? "text-destructive" : "text-primary dark:text-secondary")} dir="ltr">
                     {selected.pricingMode === "FIXED"
                       ? (fixedPriceUnavailable ? "غير متاح للحجز" : formatPrice(selected.basePrice, selected.currency))
                       : "بعد مراجعة الطلب"}
                   </strong>
                   {selected.pricingMode === "FIXED" && selected.priceUnit === "PER_TRAVELER" ? (
-                    <span className="mt-0.5 block text-[11px] text-muted-foreground">لكل مسافر</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">لكل مسافر</span>
                   ) : null}
                 </div>
               </div>
@@ -221,7 +245,7 @@ export function BookingSearchWidget({ initialCatalog, pricesApproved = false }: 
             </div>
           </div>
         )}
-      </motion.div>
+      </div>
     </div>
   );
 }

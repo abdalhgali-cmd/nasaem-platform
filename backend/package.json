@@ -17,12 +17,14 @@
     "release:rollback-check": "node src/scripts/rollback-check.js",
     "egypt:configure": "node src/scripts/configure-egypt-pricing.js",
     "sync:static-admin": "node ../scripts/sync-static-admin.mjs",
-    "release:readiness": "node src/scripts/release-readiness.js"
+    "release:readiness": "node src/scripts/release-readiness.js",
+    "admin:account": "node src/scripts/admin-account.js"
   },
   "prisma": {
     "seed": "node prisma/seed.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@prisma/client": "^6.0.0",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.1",

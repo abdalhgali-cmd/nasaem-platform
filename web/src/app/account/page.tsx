@@ -17,7 +17,7 @@ export default function AccountPage() {
         title="لوحة حسابك"
         description="طلباتك، مستنداتك، كوبوناتك وبياناتك الشخصية في مكان واحد."
       />
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <AccountDashboard />
         </Container>

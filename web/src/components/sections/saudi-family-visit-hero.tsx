@@ -88,7 +88,7 @@ export function SaudiFamilyVisitHero({
       />
       <div aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-l from-[#006C35] via-white to-[#006C35]" />
 
-      <Container className="relative flex min-h-[680px] items-center py-14 sm:min-h-[720px] sm:py-16 lg:min-h-[650px]">
+      <Container className="relative flex min-h-[680px] items-center py-14 sm:min-h-[720px] sm:py-9 lg:min-h-[650px]">
         <div className="grid w-full items-center gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(340px,0.95fr)]">
           <FadeIn className="order-2 lg:order-1">
             <div className="mx-auto max-w-xl rounded-[2rem] border border-white/15 bg-[#0b3d24]/74 p-5 shadow-2xl shadow-black/20 backdrop-blur-md sm:p-7 lg:mx-0">
@@ -165,7 +165,7 @@ export function SaudiFamilyVisitHero({
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center lg:justify-start">
-              <Button asChild variant="gold" size="lg" className="min-w-44 shadow-lg shadow-black/15">
+              <Button asChild variant="gold" size="lg" className="shadow-lg sm:min-w-44 shadow-black/15">
                 <a href="#book">ابدأ طلب الزيارة</a>
               </Button>
               <Button

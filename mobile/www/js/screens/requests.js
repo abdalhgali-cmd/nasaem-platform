@@ -1,20 +1,28 @@
 import { api, apiUpload, ApiError, getToken } from "../api.js";
 import { CONFIG } from "../config.js";
-import { esc, money, toast, skeletonList, emptyState, errorState, setLoading } from "../ui.js";
+import { esc, money, toast, skeletonList, emptyState, errorState, setLoading, confirmDialog } from "../ui.js";
 import { icon } from "../icons.js";
-import { go } from "../router.js";
+import { go, goToTab } from "../router.js";
+import { openFile } from "../open-file.js";
 import * as tracking from "../tracking.js";
 import { showOtpSupport } from "../otp-support.js";
 import { getCustomer, isAccountUnlocked, getSessionState, SessionState } from "../auth.js";
 import { pricingOf, paymentActions, formatAmount, sdgEquivalent, sdgUnavailable, SDG_UNAVAILABLE_NOTICE } from "../payment-view.js";
 import { bindProgressTrack, journeyBlockHtml, progressBlockHtml, runProgressAction } from "../progress-view.js";
 import { bindUmrahJourney, umrahJourneyHtml } from "../umrah-journey-view.js";
-import { canUpload, actionCount, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
+import { canUpload, actionCount, checklistRowKey, groupChecklist, stateLabel, uploadLabel } from "../checklist-view.js";
 import { validateFile } from "../intake-core.js";
-import { bindCopyButtons, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
+import { bindCopyButtons, bindRateNotice, rateBlocksPayment, rateNoticeHtml, bindReceiptPicker, isAlreadySubmitted, needsRefresh, noSettlementAccountHtml, normalizeSettlementOptions, paymentSafetyHtml, receiptPickerHtml, selectedSettlementAccount, settlementOptionsHtml } from "../payment-receipt.js";
+import { applicationHtml, biometricFormHtml, flightAlternativesHtml, flightReservationHtml, timeLeft, ticketCaseFormHtml, ticketCasesHtml } from "../application-view.js";
+import { expediteHtml } from "../support-view.js";
 import { egyptVariantEntryMode, isEgyptClearanceItem } from "../egypt-view.js";
 import { egyptFilesHtml, egyptPrepHtml, isEgyptOverview } from "../egypt-journey.js";
-import { formatRequestUpdatedAt, requestListState } from "../request-list-view.js";
+import { REQUEST_GROUPS, formatRequestUpdatedAt, groupRequests, requestTurn } from "../request-list-view.js";
+import { listDrafts } from "../drafts.js";
+import { arabicNumber } from "../step-rail.js";
+import { serviceArt } from "../service-art.js";
+import { EIGHT_SERVICES } from "../service-finder.js";
+import { resumeDraft } from "./home.js";
 
 // ContactRequest.status (the case lifecycle a staff member works) only has
 // these three values — everything a customer actually cares about day to
@@ -59,10 +67,11 @@ const TIMELINE_ACTION_AR = {
   CONTACT_REQUEST_DELIVERABLE_UPLOADED: "تم رفع ملف نهائي",
   CONTACT_REQUEST_AUTO_COMPLETED: "تم إكمال الطلب",
   EGYPT_CLEARANCE_TRAVEL_PLAN_UPDATED: "تم حفظ بيانات السفر",
+  REQUEST_EXPEDITE_REQUESTED: "طلبت تسريع الطلب",
 };
 
 function timelineLabel(action) {
-  return TIMELINE_ACTION_AR[action] || action;
+  return TIMELINE_ACTION_AR[action] || "تحديث على الطلب";
 }
 
 function requestStatusLabel(request) {
@@ -82,20 +91,55 @@ export async function renderRequestsTabScreen(ctx) {
   return renderGuestTrackingScreen(ctx);
 }
 
+const nameOf = (request) => request.serviceRef?.name || request.service?.name || request.visaType?.name || (typeof request.service === "string" ? request.service : "") || "طلب خدمة";
+const artFor = (code, size = 40) => serviceArt(EIGHT_SERVICES.find((service) => service.codes.some((candidate) => String(code || "").toUpperCase().startsWith(candidate)))?.key, size);
+
+// Unsent drafts of this phone, then the requests by whose turn it is. The two
+// never look alike: a draft is dashed and says it was not sent.
+function requestGroupsHtml(requests) {
+  const drafts = listDrafts();
+  const groups = groupRequests(requests);
+  const row = (request) => {
+    const turn = requestTurn(request);
+    const updated = formatRequestUpdatedAt(request.latestUpdateAt || request.updatedAt || request.createdAt);
+    return `
+      <li><button class="nx-task request-row" data-id="${esc(request.id)}" data-kind="${turn.kind === "action" ? "action" : "waiting"}">
+        <span class="nx-task-art">${artFor(request.visaType?.code || request.serviceRef?.code || request.service?.code)}</span>
+        <span class="nx-task-copy"><small>${esc(nameOf(request))}</small><b>${esc(turn.title)}</b>
+          ${turn.detail || turn.reason ? `<span>${esc(turn.reason || turn.detail)}</span>` : ""}
+          ${turn.more ? `<span>و${arabicNumber(turn.more)} بنود أخرى</span>` : ""}
+          ${updated ? `<span class="request-updated-at">آخر تحديث: ${esc(updated)}</span>` : ""}</span>
+        ${icon("chevron-start", { size: 20 })}
+      </button></li>`;
+  };
+  const section = (key, title, rows) => (rows.length ? `<section class="nx-stack" data-group="${key}" aria-label="${esc(title)}"><h2>${esc(title)} <span>(${arabicNumber(rows.length)})</span></h2><ul class="nx-task-list">${rows.join("")}</ul></section>` : "");
+  return [
+    section("drafts", "مسودات لم تُرسل", drafts.map((draft, index) => `<li><button class="nx-task" data-kind="draft" data-draft="${index}"><span class="nx-task-art">${artFor(draft.item.code)}</span><span class="nx-task-copy"><small>لم يُرسل بعد</small><b>أكمل طلب ${esc(draft.item.name)}</b>${draft.stepTitle ? `<span>بقيت: ${esc(draft.stepTitle)}</span>` : ""}</span>${icon("chevron-start", { size: 20 })}</button></li>`)),
+    ...REQUEST_GROUPS.map(({ key, title }) => section(key, title, groups[key].map(row))),
+  ].join("");
+}
+function bindRequestGroups(root, screen) {
+  const drafts = listDrafts();
+  root.querySelectorAll("[data-draft]").forEach((button) => button.addEventListener("click", () => resumeDraft(drafts[Number(button.dataset.draft)])));
+  root.querySelectorAll(".request-row").forEach((button) => button.addEventListener("click", () => go(screen, { requestId: button.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" })));
+}
+
+// The journeys and the issued files behind these requests.
+const travelLinksHtml = () => `<div class="nx-links"><button type="button" class="secondary" data-open-screen="trips">${icon("plane", { size: 22 })}رحلاتي</button><button type="button" class="secondary" data-open-screen="travelFiles">${icon("file-check", { size: 22 })}وثائقي</button></div>`;
+function bindTravelLinks(root) {
+  root.querySelectorAll("[data-open-screen]").forEach((button) => button.addEventListener("click", () => go(button.dataset.openScreen, {}, { title: button.textContent.trim(), tab: "requests" })));
+}
+
 export async function renderMyRequestsScreen({ bodyEl }) {
   bodyEl.innerHTML = `
-    <p class="mode-banner">${icon("user", { size: 16 })}<span>طلباتي — الحالة المباشرة من الوكالة</span></p>
-    <div class="requests-live-bar"><span><i aria-hidden="true"></i> متصل بلوحة الإدارة</span><button type="button" class="link-btn" id="refreshRequestsBtn">تحديث الآن</button></div>
-    <div class="segmented" id="requestsFilter">
-      <button class="segmented-btn active" data-filter="current">الحالية</button>
-      <button class="segmented-btn" data-filter="past">السابقة</button>
-    </div>
-    <div id="requestsList" class="list">${skeletonList(4)}</div>
+    ${travelLinksHtml()}
+    <div id="requestsList" class="nx-requests">${skeletonList(4)}</div>
+    <button class="link-btn" id="refreshRequestsBtn">${icon("refresh", { size: 18 })} تحديث الآن</button>
     <button class="link-btn track-other-btn" id="trackOtherBtn">تتبع طلب أُرسل برقم هاتف آخر</button>
   `;
+  bindTravelLinks(bodyEl);
   bodyEl.querySelector("#trackOtherBtn").addEventListener("click", () => go("guestTracking", {}, { title: "تتبع برقم الهاتف", tab: "requests" }));
 
-  let all = [];
   const listEl = bodyEl.querySelector("#requestsList");
   let loading = false;
 
@@ -104,54 +148,26 @@ export async function renderMyRequestsScreen({ bodyEl }) {
     loading = true;
     try {
       const res = await api("/customer/requests?limit=100");
-      all = res.data || [];
-      renderFilter(bodyEl.querySelector(".segmented-btn.active").dataset.filter);
+      const html = requestGroupsHtml(res.data || []);
+      if (html) {
+        listEl.innerHTML = html;
+        bindRequestGroups(listEl, "requestDetail");
+      } else {
+        listEl.innerHTML = emptyState({
+          icon: "requests", title: "لا توجد طلبات بعد", hint: "اختر خدمتك من الرئيسية، وسيظهر كل تحديث هنا.",
+          action: '<button type="button" class="primary" id="emptyStartRequestBtn">ابدأ طلبًا جديدًا</button>',
+        });
+        listEl.querySelector("#emptyStartRequestBtn").addEventListener("click", () => goToTab("home", "home", { title: "" }));
+      }
       if (!quiet) toast("تم تحديث طلباتك");
     } catch (error) {
-      if (!quiet) listEl.innerHTML = errorState(error.message, { onRetry: load, title: "تعذر تحديث طلباتك", hint: "طلباتك المحفوظة لم تتغير. تحقق من الاتصال ثم أعد المحاولة." });
+      // What is already on screen stays; only a first load shows the failure.
+      if (!quiet || !listEl.querySelector(".request-row")) listEl.innerHTML = errorState(error.message, { onRetry: load, title: "تعذر تحديث طلباتك", hint: "طلباتك المحفوظة لم تتغير. تحقق من الاتصال ثم أعد المحاولة." });
     } finally {
       loading = false;
     }
   }
 
-  function renderFilter(filter) {
-    const items = all.filter((request) => (filter === "current" ? request.status !== "CLOSED" : request.status === "CLOSED"));
-    if (!items.length) {
-      listEl.innerHTML = emptyState({
-        icon: "requests",
-        title: filter === "current" ? "لا توجد طلبات حالية" : "لا توجد طلبات سابقة",
-        hint: filter === "current" ? "اختر العمرة أو الموافقة الأمنية لمصر، وسيظهر كل تحديث هنا." : "ستظهر هنا الطلبات المكتملة أو المغلقة.",
-        action: filter === "current" ? '<button type="button" class="primary" id="emptyStartRequestBtn">ابدأ طلبًا جديدًا</button>' : "",
-      });
-      listEl.querySelector("#emptyStartRequestBtn")?.addEventListener("click", () => goToTab("services", "services", { title: "ابدأ طلب" }));
-      return;
-    }
-    listEl.innerHTML = items.map((request) => {
-      const live = requestListState(request);
-      const updated = formatRequestUpdatedAt(live.updatedAt);
-      return `
-      <button class="list-item request-row" data-id="${esc(request.id)}">
-        <div class="list-item-icon">${icon("requests", { size: 20 })}</div>
-        <div class="list-item-body">
-          <strong>${esc(request.service?.name || request.visaType?.name || "طلب خدمة")}</strong>
-          <p class="request-live-status">${esc(live.status)}</p>
-          <small class="request-next-copy">التالي: ${esc(live.nextAction)}</small>
-          ${updated ? `<small class="request-updated-at">آخر تحديث: ${esc(updated)}</small>` : ""}
-        </div>
-        <span class="status-pill">${esc(requestStatusLabel(request))}</span>
-      </button>`;
-    }).join("");
-    listEl.querySelectorAll(".request-row").forEach((row) => {
-      row.addEventListener("click", () => go("requestDetail", { requestId: row.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" }));
-    });
-  }
-
-  bodyEl.querySelector("#requestsFilter").addEventListener("click", (event) => {
-    const btn = event.target.closest(".segmented-btn");
-    if (!btn) return;
-    bodyEl.querySelectorAll(".segmented-btn").forEach((b) => b.classList.toggle("active", b === btn));
-    renderFilter(btn.dataset.filter);
-  });
   bodyEl.querySelector("#refreshRequestsBtn").addEventListener("click", () => load());
 
   await load({ quiet: true });
@@ -187,32 +203,19 @@ export async function renderGuestTrackingScreen({ bodyEl }) {
           <span>الرقم: <b dir="ltr">${esc(phone || "")}</b></span>
           <span><button class="link-btn" id="refreshTrackedBtn">تحديث</button><button class="link-btn" id="changePhoneBtn">تغيير الرقم</button></span>
         </div>
-        <div class="list" id="trackedList">
-          ${requests.length ? requests.map((request) => {
-            const live = requestListState(request);
-            const updated = formatRequestUpdatedAt(live.updatedAt);
-            return `
-            <button class="list-item request-row" data-id="${esc(request.id)}">
-              <div class="list-item-icon">${icon("requests", { size: 20 })}</div>
-              <div class="list-item-body">
-                <strong>${esc(request.serviceRef?.name || request.visaType?.name || request.service || "طلب خدمة")}</strong>
-                <p class="request-live-status">${esc(live.status)}</p>
-                <small class="request-next-copy">التالي: ${esc(live.nextAction)}</small>
-                ${updated ? `<small class="request-updated-at">آخر تحديث: ${esc(updated)}</small>` : ""}
-                <small dir="ltr">${esc(request.id)}</small>
-              </div>
-            </button>`;
-          }).join("") : emptyState({ icon: "requests", title: "لا توجد طلبات بهذا الرقم", hint: "تأكد أن الرقم هو نفسه المستخدم في الطلب." })}
+        ${travelLinksHtml()}
+        <div class="nx-requests" id="trackedList">
+          ${requestGroupsHtml(requests)}
+          ${requests.length ? "" : emptyState({ icon: "requests", title: "لا توجد طلبات بهذا الرقم", hint: "تأكد أن الرقم هو نفسه المستخدم في الطلب." })}
         </div>`;
+      bindTravelLinks(container);
       container.querySelector("#changePhoneBtn").addEventListener("click", async () => {
         clearTimeout(trackingRefreshTimer);
         await tracking.clearTrackingSession();
         showPhoneStep();
       });
       container.querySelector("#refreshTrackedBtn").addEventListener("click", showList);
-      container.querySelectorAll(".request-row").forEach((row) => {
-        row.addEventListener("click", () => go("trackedRequestDetail", { requestId: row.dataset.id }, { title: "تفاصيل الطلب", tab: "requests" }));
-      });
+      bindRequestGroups(container, "trackedRequestDetail");
       clearTimeout(trackingRefreshTimer);
       trackingRefreshTimer = setTimeout(() => {
         if (bodyEl.isConnected) showList();
@@ -239,7 +242,9 @@ export async function renderGuestTrackingScreen({ bodyEl }) {
           <button type="submit" class="primary" id="sendCodeBtn">إرسال رمز التحقق</button>
         </form>
         <div id="otpSupportSlot"></div>
-      </section>`;
+      </section>
+      <div class="nx-requests">${requestGroupsHtml([])}</div>`;
+    bindRequestGroups(container, "trackedRequestDetail");
     const form = container.querySelector("#trackPhoneForm");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -470,22 +475,20 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
 
     bodyEl.innerHTML = `
       <div class="request-summary">
-        <span class="status-pill">${esc(requestStatusLabel(request))}</span>
+        <span class="status-pill">${esc(umrah?.status || request.progress?.label || requestStatusLabel(request))}</span>
         <h2>${esc(request.service?.name || request.visaType?.name || "طلب خدمة")}</h2>
-        ${umrah ? "" : `<div class="request-next-action" role="status">
-          <small>المطلوب منك الآن</small>
-          <strong>${esc(request.nextAction || (request.status === "CLOSED" ? "الطلب مغلق ولا يلزمك إجراء." : "لا يلزمك إجراء الآن — فريق الوكالة يتابع الطلب."))}</strong>
-        </div>`}
+        ${umrah ? "" : turnHtml(request)}
       </div>
 
       ${umrah ? umrahJourneyHtml(umrah, esc, icon, { detailsHtml: progressBlockHtml(request.progress, esc, request) }) : journeyBlockHtml(request.progress, esc, request)}
 
-      ${pricing || payState.label ? `
+      ${pricing || payState.label || request.officialInvoice ? `
         <div class="detail-block quote-block" id="quoteBlock">
           <h4>${pricing ? "السعر والدفع" : "الدفع"}</h4>
           ${pricing ? `<strong class="quote-amount">${esc(price)}</strong>${pricing.label ? `<small>${esc(pricing.label)}</small>` : ""}${sdgLine ? `<small class="quote-sdg">${esc(sdgLine)}</small>` : sdgUnavailable(pricing) ? `<small class="quote-sdg-unavailable">${esc(SDG_UNAVAILABLE_NOTICE)}</small>` : ""}${request.invoice?.description ? `<p>${esc(request.invoice.description)}</p>` : ""}` : ""}
           ${payState.label ? `<div class="pay-state pay-state-${esc(payState.tone)}" role="status"><b>${esc(payState.label)}</b><span>${esc(payState.detail)}</span></div>` : ""}
           ${canApprove ? `<button class="primary" id="approveBtn">موافق على السعر</button><button class="secondary" id="rejectBtn">رفض العرض</button>` : ""}
+          ${request.officialInvoice && !egypt ? `<button class="secondary" id="officialInvoiceBtn">${icon("download", { size: 16 })} تنزيل الفاتورة <bdi>${esc(request.officialInvoice.number)}</bdi></button>` : ""}
           ${canPay ? `<button class="primary" id="paymentInfoBtn">عرض بيانات الدفع</button><button class="secondary" id="uploadReceiptBtn">رفع إثبات الدفع</button>` : ""}
         </div>` : ""}
 
@@ -517,6 +520,12 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${egypt ? egyptFilesHtml(request, esc, icon) : ""}
       ${egypt ? egyptPrepHtml(request, esc, { canEditPlan: isEgyptClearance, canChooseFlight: mayDo("REQUEST_FLIGHT_BOOKING") }) : ""}
 
+      ${applicationHtml(request.application, esc, { closed: request.status === "CLOSED" })}
+      ${flightReservationHtml(request.flight, esc)}
+      ${ticketCasesHtml(request.ticketCases, esc)}
+      ${expediteHtml(request.expedite, esc)}
+      <button type="button" class="secondary" id="requestSupportBtn">${icon("chat", { size: 16 })} محادثة بخصوص هذا الطلب</button>
+
       ${!egypt && !umrah && request.deliverables?.length ? `
         <div class="detail-block" id="deliverablesBlock">
           <h4>الملفات النهائية</h4>
@@ -531,28 +540,29 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       ${request.timeline?.length ? `
         <details class="detail-block request-history">
           <summary>سجل الطلب</summary>
-          ${request.timeline.map((entry) => `<div class="timeline-row">${icon("check-circle", { size: 14 })}<span>${esc(timelineLabel(entry.action))}</span></div>`).join("")}
+          ${request.timeline.filter((entry) => TIMELINE_ACTION_AR[entry.action]).map((entry) => `<div class="timeline-row">${icon("check-circle", { size: 14 })}<span>${esc(timelineLabel(entry.action))}</span></div>`).join("")}
         </details>` : ""}
     `;
 
     const panel = bodyEl.querySelector("#trackingActionPanel");
-    bodyEl.querySelector("#umrahTicketsBtn")?.addEventListener("click", async (event) => {
+    bodyEl.querySelectorAll(".umrah-tickets-btn").forEach((ticketButton) => ticketButton.addEventListener("click", async (event) => {
       const button = event.currentTarget;
+      const mode = button.dataset.ticketMode;
       if (button.disabled) return;
       button.disabled = true;
       const done = () => { toast("أُرسل طلب حجز التذاكر إلى الوكالة"); load(); };
       if (viaTracking) {
         button.disabled = false;
-        return ensureTrackingAndRun(panel, () => tracking.requestUmrahTickets(request.id), { onDone: done });
+        return ensureTrackingAndRun(panel, () => tracking.requestUmrahTickets(request.id, mode), { onDone: done });
       }
       try {
-        await api(`/customer/requests/${request.id}/umrah/tickets`, { method: "POST" });
+        await api(`/customer/requests/${request.id}/umrah/tickets`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
         done();
       } catch (error) {
         toast(error.message, { tone: "error" });
         button.disabled = false;
       }
-    });
+    }));
     bindProgressTrack(bodyEl, { request, progress: request.progress, esc });
     if (umrah) bindUmrahJourney(bodyEl, runProgressAction);
 
@@ -570,6 +580,35 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
       showPaymentStep(panel, { request, currency: pricing?.currency, price, onUploaded: load, ...reopenPayment });
     }
     bodyEl.querySelector("#egyptTravelBtn")?.addEventListener("click", () => showEgyptTravelPlan(panel, request.id, load, egyptVariantEntryMode(request.visaType), request));
+    const run = (action, message) => ensureTrackingAndRun(panel, action, { onDone: () => { toast(message); load(); } });
+    bodyEl.querySelectorAll("[data-application-ticket]").forEach((btn) => btn.addEventListener("click", () => run(() => tracking.requestApplicationTicket(request.id, btn.dataset.applicationTicket), "أُرسل طلب التذكرة إلى الوكالة")));
+    bodyEl.querySelector("#requestSupportBtn")?.addEventListener("click", () => go("support", { requestId: request.id, source: viaTracking ? "tracking" : "account" }, { title: "المحادثة", tab: "requests" }));
+    bodyEl.querySelector("#expediteBtn")?.addEventListener("click", async (event) => {
+      const done = () => { toast("وصل طلب التسريع إلى الموظف المسؤول"); load(); };
+      if (viaTracking) return run(() => tracking.requestExpedite(request.id), "وصل طلب التسريع إلى الموظف المسؤول");
+      event.currentTarget.disabled = true;
+      try {
+        await api(`/customer/requests/${encodeURIComponent(request.id)}/expedite`, { method: "POST", body: "{}" });
+        done();
+      } catch (error) {
+        toast(error.message, { tone: "error" });
+        load();
+      }
+      return undefined;
+    });
+    if (request.flight) bindFlight(bodyEl, panel, request, run);
+    if (request.ticketCases) bindTicketCases(bodyEl, panel, request, run);
+    if (request.application?.familyVisit) bindFamilyVisit(bodyEl, panel, request, run);
+    bodyEl.querySelector("#applicationDateBtn")?.addEventListener("click", () => showApplicationDateChange(panel, request, load));
+    const emergencyBtn = bodyEl.querySelector("#egyptEmergencyBtn");
+    bodyEl.querySelector("#egyptEmergencyAgree")?.addEventListener("change", (event) => { emergencyBtn.disabled = !event.currentTarget.checked; });
+    emergencyBtn?.addEventListener("click", () => {
+      const { price } = request.egypt.emergency;
+      ensureTrackingAndRun(panel, () => tracking.requestEgyptEmergency(request.id, { acceptedTotal: price.total, acceptedCurrency: price.currency, acceptFee: true }), { onDone: () => { toast("سُجّل اختيارك. أكمل السداد من طلب التعميم الطارئ في طلباتي"); load(); } });
+    });
+    bodyEl.querySelector("#egyptReviewBtn")?.addEventListener("click", () => ensureTrackingAndRun(panel, () => tracking.requestEgyptEmergency(request.id, { review: true }), { onDone: () => { toast("أُرسل طلب المراجعة إلى الوكالة"); load(); } }));
+    bodyEl.querySelector("#egyptChangeBtn")?.addEventListener("click", () => showEgyptCircularChange(panel, request, load));
+    bodyEl.querySelectorAll("[data-cancel-change]").forEach((btn) => btn.addEventListener("click", () => ensureTrackingAndRun(panel, () => tracking.cancelChange(request.id, btn.dataset.cancelChange), { onDone: () => { toast("أُلغي طلب التغيير"); load(); } })));
     bodyEl.querySelectorAll("[data-flight-choice]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const choice = btn.dataset.flightChoice;
@@ -580,6 +619,9 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
           .catch((error) => toast(error.message, { tone: "error" }));
       });
     });
+    bodyEl.querySelector("#officialInvoiceBtn")?.addEventListener("click", () => (viaTracking
+      ? downloadTrackedPath(`/tracking/requests/${request.id}/payment-receipt/file`)
+      : downloadAccountPath(`/customer/requests/${request.id}/payment-receipt/file`)));
     bodyEl.querySelectorAll(".egypt-file-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const kind = btn.dataset.egyptFile;
@@ -590,7 +632,7 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
     });
     bodyEl.querySelectorAll("[data-upload-item]").forEach((input) => {
       input.addEventListener("change", () => {
-        const item = request.checklist.find((entry) => `${entry.requirementId}::${entry.travelerId || ""}` === input.dataset.uploadItem);
+        const item = request.checklist.find((entry) => checklistRowKey(entry) === input.dataset.uploadItem);
         const file = input.files?.[0];
         if (item && file) uploadChecklistDocument({ panel, request, item, file, viaTracking, reload: load, row: input.closest(".check-row") });
       });
@@ -612,6 +654,19 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
   // with its reason, once (not on every refresh).
   if (params.focus === "rejectedDocument") focusRejectedDocument(bodyEl, params.focusRow);
   startStatusRefresh(bodyEl, (stillIdle) => load({ quiet: true, applyIf: stillIdle }));
+}
+
+function turnHtml(request) {
+  const turn = requestTurn(request);
+  const updated = formatRequestUpdatedAt(request.latestUpdateAt || request.updatedAt);
+  return `<div class="nx-turn" data-kind="${turn.kind}" role="status">
+      <small>${turn.kind === "action" ? "المطلوب منك الآن" : turn.kind === "done" ? "انتهى الطلب" : "حالة الطلب"}</small>
+      <strong>${esc(turn.title)}</strong>
+      ${turn.reason ? `<span class="field-error">${esc(turn.reason)}</span>` : ""}
+      ${turn.actions.length > 1 ? `<ul>${turn.actions.slice(1).map((action) => `<li>${esc(action.label)}</li>`).join("")}</ul>` : ""}
+      ${turn.kind !== "action" && (turn.detail || request.nextAction) ? `<span>${esc(turn.detail || request.nextAction)}</span>` : ""}
+      ${updated ? `<span class="request-updated-at">آخر تحديث: ${esc(updated)}</span>` : ""}
+    </div>`;
 }
 
 export function focusRejectedDocument(root, targetRow = null) {
@@ -644,16 +699,16 @@ function checklistBlock(request) {
         <div class="check-group">
           <h5>${esc(group.title)}</h5>
           ${group.items.map((item) => `
-            <div class="check-row check-${esc(String(item.state).toLowerCase())}" data-row="${esc(item.requirementId)}::${esc(item.travelerId || "")}" data-kind="${esc(item.kind || "DOCUMENT")}" data-required="${item.required ? "1" : "0"}">
+            <div class="check-row check-${esc(String(item.state).toLowerCase())}" data-row="${esc(checklistRowKey(item))}" data-kind="${esc(item.kind || "DOCUMENT")}" data-required="${item.required ? "1" : "0"}">
               <div class="check-main">
-                <span>${esc(item.label)}${item.required ? "" : " <small>(اختياري)</small>"}</span>
+                <span>${esc(item.label)}${item.guarantorName ? ` — ${esc(item.guarantorName)}` : ""}${item.required ? "" : " <small>(اختياري)</small>"}</span>
                 ${item.kind === "ANSWER" && item.answer ? `<small>${esc(item.answer)}</small>` : ""}
                 ${item.state === "REJECTED" && item.reviewNote ? `<p class="field-error">السبب: ${esc(item.reviewNote)}</p>` : ""}
                 <p class="field-error check-error" hidden></p>
               </div>
               <div class="check-side">
                 <b class="doc-status doc-status-${esc(String(item.state).toLowerCase())}">${esc(stateLabel(item.state))}</b>
-                ${canUpload(item, request) ? `<label class="chip-btn">${icon("upload", { size: 15 })}<span>${item.state === "REJECTED" ? "رفع بديل" : "رفع"}</span><input type="file" class="sr-only" accept="image/*,.pdf" data-upload-item="${esc(item.requirementId)}::${esc(item.travelerId || "")}"></label>` : ""}
+                ${canUpload(item, request) ? `<label class="chip-btn">${icon("upload", { size: 15 })}<span>${item.state === "REJECTED" ? "رفع بديل" : "رفع"}</span><input type="file" class="sr-only" accept="image/*,.pdf" data-upload-item="${esc(checklistRowKey(item))}"></label>` : ""}
               </div>
             </div>`).join("")}
         </div>`).join("")}
@@ -678,6 +733,7 @@ async function uploadChecklistDocument({ panel, request, item, file, viaTracking
   form.append("label", uploadLabel(item));
   form.append("requirementId", item.requirementId);
   if (item.travelerId) form.append("travelerId", item.travelerId);
+  if (item.guarantorId) form.append("guarantorId", item.guarantorId);
   const done = () => {
     toast("تم رفع المستند وهو الآن قيد المراجعة");
     reload();
@@ -710,7 +766,8 @@ async function showPaymentStep(panel, { request, currency, price, onUploaded, ke
   const payable = request.invoice || (request.offers || []).find((offer) => offer.id === request.selectedOfferId) || {};
   let options = Array.isArray(request.paymentSettlementOptions) && request.paymentSettlementOptions.length ? request.paymentSettlementOptions : null;
   let loadError = null;
-  if (!options) {
+  const rate = request.paymentRate || null;
+  if (!options && !rateBlocksPayment(rate)) {
     // Older server, or a view without the options: the invoice-currency accounts.
     try {
       const res = await tracking.getPaymentAccounts(currency);
@@ -720,11 +777,13 @@ async function showPaymentStep(panel, { request, currency, price, onUploaded, ke
       options = [];
     }
   }
+  options = options || [];
   panel.innerHTML = `
     <div class="detail-block payment-step" data-testid="tracking-payment-step">
       <h4>الدفع بالتحويل البنكي</h4>
       ${paymentSafetyHtml()}
       ${price ? `<p class="payment-amount">قيمة الفاتورة: <strong>${esc(price)}</strong></p>` : ""}
+      ${rateNoticeHtml(rate, esc)}
       ${loadError
         ? errorState(loadError.message, { onRetry: () => showPaymentStep(panel, { request, currency, price, onUploaded, keptReceipt, notice }) })
         : options.length
@@ -735,9 +794,13 @@ async function showPaymentStep(panel, { request, currency, price, onUploaded, ke
                <button type="submit" class="primary" id="receiptSubmitBtn">إرسال إشعار التحويل</button>
                <small>بعد الرفع تصبح حالة الدفع «بانتظار مراجعة الدفع» حتى تؤكد الوكالة استلام المبلغ.</small>
              </form>`
-          : noSettlementAccountHtml(esc, payable.currency || currency)}
+          : rateBlocksPayment(rate) ? "" : noSettlementAccountHtml(esc, payable.currency || currency)}
     </div>`;
   bindCopyButtons(panel, toast);
+  bindRateNotice(panel, rate, {
+    confirm: (body) => tracking.confirmPaymentRate(requestId, body),
+    reload: (message) => onUploaded({ reopenPayment: { keptReceipt, notice: message || "" } }),
+  });
   const form = panel.querySelector("#receiptForm");
   if (!form) return;
   const picker = bindReceiptPicker(form, { esc, icon, validate: (file) => validateFile(file, null), initialFile: keptReceipt });
@@ -837,6 +900,159 @@ function flightDetailsOf(raw) {
     if (value) details[key] = value;
   }
   return details;
+}
+
+function bindFlight(bodyEl, panel, request, run) {
+  const clock = bodyEl.querySelector("#flightCountdown");
+  if (clock) {
+    // The server closes the payment at the deadline; this only shows the time.
+    const timer = setInterval(() => {
+      if (!clock.isConnected) return clearInterval(timer);
+      const left = timeLeft(clock.dataset.deadline);
+      if (left) clock.querySelector("bdi").textContent = left;
+      else { clock.textContent = "انتهت مهلة الدفع. حدّث الصفحة."; clearInterval(timer); }
+      return undefined;
+    }, 1000);
+  }
+  bodyEl.querySelector("#flightRevalidateBtn")?.addEventListener("click", () => run(() => tracking.flightAction(request.id, "revalidate", {}), "أُرسل طلب إعادة التحقق"));
+  bodyEl.querySelector("#flightReselectBtn")?.addEventListener("click", async () => {
+    try {
+      const { legs } = (await tracking.flightAlternatives(request.id)).data;
+      panel.innerHTML = flightAlternativesHtml(legs, esc);
+      panel.scrollIntoView?.({ block: "start" });
+      panel.querySelector("form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        const chosen = legs.map((leg, i) => { const [date, ...id] = event.target.elements[`leg${i}`].value.split("#"); return { from: leg.from, to: leg.to, date: date || leg.date, offerId: id.join("#") || null }; });
+        run(() => tracking.flightAction(request.id, "reselect", { legs: chosen }), "أُرسل طلب الحجز الجديد");
+      });
+    } catch (error) {
+      toast(error.message, { tone: "error" });
+    }
+  });
+}
+
+function bindTicketCases(bodyEl, panel, request, run) {
+  const data = request.ticketCases;
+  const post = (path, body, done) => run(() => tracking.ticketCase(request.id, path, body), done);
+  bodyEl.querySelectorAll("[data-case-withdraw]").forEach((btn) => btn.addEventListener("click", () => post(`/${btn.dataset.caseWithdraw}/withdraw`, {}, "سُحب الطلب")));
+  bodyEl.querySelectorAll("[data-case-decline]").forEach((btn) => btn.addEventListener("click", () => post(`/${btn.dataset.caseDecline}/answer`, { accept: false }, "وصل ردك إلى الوكالة")));
+  bodyEl.querySelectorAll("[data-case-answer]").forEach((form) => form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const { quote } = data.cases.find((c) => c.id === form.dataset.caseAnswer);
+    const value = (name) => form.elements[name].value.trim();
+    const bank = Number(quote.refundable) > 0 ? { bank: { beneficiary: value("beneficiary"), bankName: value("bankName"), accountNumber: value("accountNumber") } } : {};
+    post(`/${form.dataset.caseAnswer}/answer`, { accept: true, acceptedTotal: quote.total, acceptedRefund: quote.refundable, acceptedCurrency: quote.currency, ...bank }, Number(quote.total) > 0 ? "أكمل السداد من الطلب المرتبط في طلباتي" : "وصلت موافقتك إلى الوكالة");
+  }));
+  bodyEl.querySelectorAll("[data-case-ask]").forEach((btn) => btn.addEventListener("click", async () => {
+    const kind = btn.dataset.caseAsk;
+    // The sailings are a help: without them the customer writes the change.
+    const sailings = kind === "MODIFY" && data.service === "FERRY" ? await api("/ferries/public").then((res) => res.data?.sailings || []).catch(() => []) : [];
+    panel.innerHTML = ticketCaseFormHtml(kind, data, sailings, esc);
+    panel.scrollIntoView?.({ block: "start" });
+    const form = panel.querySelector("#ticketCaseForm");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const extra = (data.extras || []).find((row) => row.kind === kind);
+      if (extra) return post("", { kind, travelerIds: fields.getAll("traveler").map(String), data: Object.fromEntries(extra.fields.map((f) => [f.key, String(fields.get(`x.${f.key}`) || "").trim()]).filter(([, value]) => value)) }, "أُرسل الطلب إلى الوكالة");
+      const note = String(fields.get("note") || "").trim();
+      const [sailing, classKey] = String(fields.get("sailing") || "").split("|");
+      if (kind === "MODIFY" && !sailing && !note) return toast("اختر الرحلة الجديدة أو اكتب التعديل المطلوب.", { tone: "error" });
+      return post("", { kind, travelerIds: fields.getAll("traveler").map(String), ...(kind === "CANCEL" ? (note ? { reason: note } : {}) : { data: { ...(sailing ? { sailing, classKey } : {}), ...(note ? { note } : {}) } }) }, "أُرسل الطلب إلى الوكالة");
+    });
+  }));
+}
+
+function bindFamilyVisit(bodyEl, panel, request, run) {
+  const visit = request.application.familyVisit;
+  const post = (path, body) => tracking.familyVisit(request.id, path, body);
+  bodyEl.querySelectorAll("[data-supporting-upload]").forEach((input) => input.addEventListener("change", () => {
+    const file = input.files?.[0];
+    if (file) run(() => tracking.uploadSupportingDocument(request.id, input.dataset.supportingUpload, file), "رُفعت صورة المستند");
+  }));
+  bodyEl.querySelectorAll("[data-assistance]").forEach((btn) => btn.addEventListener("click", () => {
+    const { assistance, type, total, currency } = btn.dataset;
+    // The price is agreed to explicitly; without one the agency quotes first.
+    if (!confirmDialog(total ? `رسوم إضافية ${total} ${currency} منفصلة عن رسوم الزيارة. هل توافق؟` : "ترسل لك الوكالة السعر أولًا، ولا رسوم قبل موافقتك. هل تريد المتابعة؟")) return;
+    run(() => post(`documents/${assistance}/assistance`, { type, ...(total ? { acceptedTotal: total, acceptedCurrency: currency } : {}) }), "أُرسل طلبك إلى الوكالة");
+  }));
+  bodyEl.querySelectorAll("[data-proposal]").forEach((btn) => btn.addEventListener("click", () => run(() => post("appointment/answer", { accept: btn.dataset.proposal === "yes" }), "وصل ردك إلى الوكالة")));
+  bodyEl.querySelectorAll("[data-yellow-card]").forEach((btn) => btn.addEventListener("click", () => run(() => post("yellow-card", { available: btn.dataset.yellowCard === "yes" }), "حُفظت إجابتك")));
+  const noShow = bodyEl.querySelector("#noShowBtn");
+  bodyEl.querySelector("#noShowAgree")?.addEventListener("change", (event) => { noShow.disabled = !event.currentTarget.checked; });
+  noShow?.addEventListener("click", () => run(() => post("no-show-fee", { acceptedTotal: visit.noShowFee.total, acceptedCurrency: visit.noShowFee.currency, acceptFee: true }), "أكمل السداد من الطلب المرتبط في طلباتي"));
+  const openForm = (change) => {
+    panel.innerHTML = biometricFormHtml(visit, esc, { change, tomorrow: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) });
+    panel.scrollIntoView?.({ block: "start" });
+    const form = panel.querySelector("#biometricForm");
+    form.querySelectorAll("[data-suggested]").forEach((btn) => btn.addEventListener("click", () => { form.elements.preferredDate.value = btn.dataset.suggested; }));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = { centerId: form.elements.centerId.value, preferredDate: form.elements.preferredDate.value };
+      const fee = visit.changeFee;
+      run(() => (change ? tracking.requestChange(request.id, { kind: "BIOMETRIC_APPOINTMENT", data: { ...data, ...(fee ? { acceptedTotal: fee.total, acceptedCurrency: fee.currency } : {}) } }) : post("appointment", data)), change ? "أُرسل طلب التغيير" : "أُرسل طلب الموعد");
+    });
+  };
+  bodyEl.querySelector("#biometricRequestBtn")?.addEventListener("click", () => openForm(false));
+  bodyEl.querySelector("#biometricChangeBtn")?.addEventListener("click", () => openForm(true));
+}
+
+// Asks the agency to move the travel date of some travelers.
+function showApplicationDateChange(panel, request, onSaved) {
+  const { travelers } = request.application;
+  panel.innerHTML = `
+    <form id="applicationDateForm" class="form detail-block">
+      <h4>تغيير تاريخ السفر</h4>
+      <p class="field-hint">لا يتغير التاريخ قبل موافقة الوكالة.</p>
+      <label class="field"><span>تاريخ السفر الجديد *</span><input name="travelDate" type="date" min="${new Date().toISOString().slice(0, 10)}" required></label>
+      ${travelers.length > 1 ? travelers.map((t) => `<label class="confirm-check"><input type="checkbox" name="traveler" value="${esc(t.id)}" checked> <span>${esc(t.name)}</span></label>`).join("") : ""}
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
+  panel.scrollIntoView?.({ block: "start" });
+  const form = panel.querySelector("#applicationDateForm");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const raw = new FormData(form);
+    setLoading(form.querySelector("button"), true, "جارٍ الإرسال…");
+    await ensureTrackingAndRun(panel, () => tracking.requestChange(request.id, { kind: "APPLICATION_TRAVEL_DATE", data: { travelDate: raw.get("travelDate"), travelerIds: raw.getAll("traveler") } }), { onDone: () => { toast("أُرسل طلبك. ينتظر موافقة الوكالة"); onSaved(); } });
+  });
+}
+
+// Asks the agency to move a circular already submitted or issued. Nothing
+// moves until an employee approves (backend egypt-circular-change.js).
+function showEgyptCircularChange(panel, request, onSaved) {
+  const { circularChange: change, entryMode, circular } = request.egypt;
+  const today = new Date().toISOString().slice(0, 10);
+  panel.innerHTML = `
+    <form id="egyptChangeForm" class="form detail-block">
+      <h4>${esc(change.label)}</h4>
+      <p class="field-hint">التغيير مجاني قبل السفر بـ${esc(change.freeHours)} ساعة أو أكثر. لا يتغير موعدك الحالي قبل موافقة الوكالة${circular.status === "ISSUED" ? "، ويبقى تعميمك الحالي متاحًا حتى ذلك الحين" : ""}.</p>
+      <label class="field"><span>الموعد الجديد *</span><input name="entryDate" type="date" min="${today}" required></label>
+      ${entryMode === "BORDER" ? "" : `
+      <label class="field"><span>وقت الإقلاع</span><input name="departureTime" type="time"></label>
+      <label class="field"><span>التذكرة الجديدة (إن تغيّرت)</span><input name="file" type="file" accept="image/*,.pdf"></label>`}
+      <button type="submit" class="primary">إرسال الطلب</button>
+    </form>`;
+  panel.scrollIntoView?.({ block: "start" });
+  const form = panel.querySelector("#egyptChangeForm");
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const raw = new FormData(form);
+    const file = raw.get("file");
+    setLoading(form.querySelector("button"), true, "جارٍ الإرسال…");
+    await ensureTrackingAndRun(panel, async () => {
+      let ticketDocumentId;
+      if (file?.size) {
+        const upload = new FormData();
+        upload.set("label", "تذكرة الموعد الجديد — التعميم");
+        upload.set("file", file);
+        const saved = await tracking.uploadDocument(request.id, upload);
+        ticketDocumentId = saved?.id || saved?.data?.id;
+      }
+      const departureTime = raw.get("departureTime");
+      return tracking.requestChange(request.id, { kind: change.kind, data: { entryDate: raw.get("entryDate"), ...(ticketDocumentId ? { ticketDocumentId } : {}), ...(departureTime ? { departureTime } : {}) } });
+    }, { onDone: () => { toast("أُرسل طلبك. ينتظر موافقة الوكالة"); onSaved(); } });
+  });
 }
 
 function showEgyptTravelPlan(panel, requestId, onSaved, fixedEntryMode = null, request = null) {
@@ -965,7 +1181,7 @@ async function downloadDeliverable(requestId, deliverableId) {
 
 // Files are fetched with the customer's own session and opened locally;
 // their server address is never shared or public.
-async function downloadAccountPath(path) {
+async function downloadAccountPath(path, name = "ملف نسائم الحرمين") {
   try {
     const token = await getToken();
     const response = await fetch(`${CONFIG.apiBaseUrl}${path}`, {
@@ -974,8 +1190,7 @@ async function downloadAccountPath(path) {
     });
     if (!response.ok) throw new Error("تعذر فتح الملف");
     const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    window.open(url, "_blank");
+    await openFile(blob, name);
   } catch (error) {
     toast(error.message, { tone: "error" });
   }
@@ -985,10 +1200,10 @@ async function downloadTrackedDeliverable(requestId, deliverableId) {
   return downloadTrackedPath(`/tracking/requests/${requestId}/deliverables/${deliverableId}/file`);
 }
 
-async function downloadTrackedPath(path) {
+async function downloadTrackedPath(path, name = "ملف نسائم الحرمين") {
   try {
     const blob = await tracking.fetchTrackedFile(path);
-    window.open(URL.createObjectURL(blob), "_blank");
+    await openFile(blob, name);
   } catch (error) {
     toast(error.message, { tone: "error" });
   }

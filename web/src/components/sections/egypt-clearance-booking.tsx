@@ -61,7 +61,7 @@ export function EgyptClearanceBooking({ options }: { options: EgyptVariantOption
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary dark:text-secondary">
                   <Icon className="size-5" />
                 </span>
-                <span>
+                <span className="min-w-0">
                   <span className="block font-bold text-foreground">{option.name}</span>
                   <span className={`mt-1 block text-sm ${available ? "font-extrabold text-foreground" : "text-muted-foreground"}`} dir={available ? "ltr" : undefined} data-testid="egypt-variant-price">
                     {option.price ? priceLine(option.price) : EGYPT_UNAVAILABLE}

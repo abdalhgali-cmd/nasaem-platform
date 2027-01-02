@@ -4,6 +4,7 @@ import { Container } from "@/components/container";
 import { SectionHeading } from "@/components/section-heading";
 import { PageHero } from "@/components/sections/page-hero";
 import { FadeIn, Stagger } from "@/components/motion/fade-in";
+import { PHOTO_CREDITS } from "@/lib/photos";
 import { siteConfig } from "@/lib/site-config";
 import { buildPageMetadata } from "@/lib/seo";
 
@@ -37,7 +38,7 @@ export default function AboutPage() {
         description={`${siteConfig.name} تساعدك على تقديم طلبات السفر والتأشيرات والعمرة ومتابعتها من خلال مسار واضح وتواصل مباشر.`}
       />
 
-      <section className="py-24">
+      <section className="py-12">
         <Container className="grid items-center gap-14 lg:grid-cols-2">
           <FadeIn>
             <SectionHeading
@@ -64,7 +65,7 @@ export default function AboutPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="قيم الخدمة" title="ما الذي نحرص عليه؟" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -83,13 +84,19 @@ export default function AboutPage() {
         </Container>
       </section>
 
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <FadeIn className="mx-auto max-w-3xl rounded-3xl border border-border bg-card p-7 text-center shadow-sm">
             <MapPin className="mx-auto size-7 text-primary dark:text-secondary" />
             <h2 className="mt-4 text-xl font-black">تحتاج إلى مساعدة؟</h2>
             <p className="mt-2 text-sm leading-7 text-muted-foreground">تواصل معنا قبل إرسال بياناتك إذا كنت تحتاج إلى معرفة المستندات أو الخطوة المناسبة لطلبك.</p>
           </FadeIn>
+          <div className="mx-auto mt-8 max-w-3xl text-sm text-muted-foreground" data-testid="photo-credits">
+            <h2 className="font-bold text-foreground">حقوق الصور</h2>
+            <ul className="mt-1 grid gap-1">
+              {PHOTO_CREDITS.map((credit) => <li key={credit.source}>{credit.title}: <bdi>{credit.author}</bdi>، <a className="underline" href={credit.source} target="_blank" rel="noopener noreferrer">المصدر</a>، <a className="underline" href={credit.licenseUrl} target="_blank" rel="noopener noreferrer"><bdi>{credit.license}</bdi></a>. قُصّت الصورة وصُغّرت.</li>)}
+            </ul>
+          </div>
         </Container>
       </section>
     </>

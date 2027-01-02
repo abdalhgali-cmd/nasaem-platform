@@ -19,6 +19,9 @@ export const REMINDER_DAYS_BEFORE = 3;
 
 export const DELIVERABLE_KINDS = Object.freeze({ GENERAL: "GENERAL", APPROVAL: "APPROVAL", CIRCULAR: "CIRCULAR", TICKET: "TICKET" });
 export const FLIGHT_LINK_KIND = "EGYPT_FLIGHT";
+// The bus ticket of an overland approval: the same kind of linked inquiry.
+export const BUS_LINK_KIND = "EGYPT_BUS";
+export const TICKET_LINK_KINDS = Object.freeze([FLIGHT_LINK_KIND, BUS_LINK_KIND]);
 export const FLIGHT_CHOICES = Object.freeze(["REQUEST", "BOOKED", "LATER"]);
 
 export function isEgyptRequest(request) {
@@ -152,7 +155,7 @@ export function requestTravelDate(request) {
 }
 
 export function linkedFlightInquiry(request) {
-  return (request?.linkedRequests || []).find((linked) => linked.linkKind === FLIGHT_LINK_KIND) || null;
+  return (request?.linkedRequests || []).find((linked) => TICKET_LINK_KINDS.includes(linked.linkKind)) || null;
 }
 
 // Every ticket the customer can rely on, from any source: the customer's own
@@ -257,6 +260,7 @@ export function egyptOverview(request, { receipt = null } = {}) {
     },
     circular: {
       status: circular.status,
+      submittedAt: request.circularProcessingAt || null,
       issuedOn: circular.deliverables.map((d) => dateOnlyString(d.issuedOn)).filter(Boolean).sort().pop() || null,
       files: circular.deliverables.map(fileRef),
     },
@@ -266,7 +270,8 @@ export function egyptOverview(request, { receipt = null } = {}) {
       daysUntil: date ? calendarDaysUntil(date) : null,
       preparationComplete: preparation.complete,
       missing: preparation.missing,
-      customerCanEdit: request.status !== "CLOSED" && circular.status !== "ISSUED",
+      // Once submitted for a date, it moves only by an approved change request.
+      customerCanEdit: request.status !== "CLOSED" && circular.status === "NOT_STARTED",
     },
     flight: {
       choice: request.intakeData?.egyptFlight?.choice || null,

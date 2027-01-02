@@ -46,12 +46,12 @@
   --nh-focus: #3d4fd6;
 
   /* Navigation rail */
-  --nh-sidebar-bg: var(--nh-navy-950);
+  --nh-sidebar-bg: #10274b;
   --nh-sidebar-ink: #e9eef7;
-  --nh-sidebar-ink-muted: #a9aed6;
-  --nh-sidebar-hover: #1a1e4d;
-  --nh-sidebar-active: #262c66;
-  --nh-sidebar-line: #1f2452;
+  --nh-sidebar-ink-muted: #c1d1e8;
+  --nh-sidebar-hover: #183660;
+  --nh-sidebar-active: #214778;
+  --nh-sidebar-line: #2b476b;
 
   /* Status. Red (danger) only for a genuinely missed deadline; amber
      (warning) for inactivity, approaching dates and advisories. */
@@ -166,4 +166,42 @@
 /* Focus stays visible on the navy rail (the default ring is navy). */
 .nh-admin .nh-admin-rail :focus-visible {
   outline-color: var(--nh-gold-300);
+}
+
+/* Operations desk: keep emphasis consistent in light and dark mode. */
+.nh-admin .nh-choice[aria-pressed="true"] {
+  background: #10274b;
+  color: #fff;
+  border-color: #10274b;
+  box-shadow: inset 0 -3px var(--nh-gold-500);
+}
+.nh-admin .nh-desk-panel {
+  background: var(--color-card, var(--card));
+  border: 1px solid var(--nh-line-strong);
+  border-inline-start: 4px solid var(--nh-gold-500);
+  border-radius: 16px;
+  padding: clamp(14px, 2vw, 22px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nh-admin .nh-desk-card {
+  border-block-start: 3px solid var(--nh-sidebar-active);
+  overflow-wrap: anywhere;
+}
+.nh-admin .nh-desk-card[aria-expanded="true"] {
+  border-color: var(--nh-gold-500);
+}
+.nh-admin .nh-staff select { min-height: 44px; max-width: 100%; }
+@media (max-width: 1279px) {
+  .nh-admin .nh-staff table, .nh-admin .nh-staff tbody { display: block; min-width: 0; }
+  .nh-admin .nh-staff thead {
+    position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+  }
+  .nh-admin .nh-staff tbody tr {
+    display: grid; gap: 8px; padding-block: 16px; grid-template-columns: minmax(0,1fr);
+  }
+  .nh-admin .nh-staff td { padding: 0; overflow-wrap: anywhere; }
+  .nh-admin .nh-staff td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 12px; margin-block-end: 4px;
+  }
 }

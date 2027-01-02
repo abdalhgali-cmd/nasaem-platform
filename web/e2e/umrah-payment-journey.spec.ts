@@ -1,6 +1,7 @@
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { webCount, webNext, webNextUntil } from "./app-steps";
 import { loginAsSeededAdmin, readTrackingLoginCode } from "./helpers";
 
 // Umrah on the website against the real backend, as its own section:
@@ -14,10 +15,10 @@ const BACKEND = process.env.E2E_BACKEND_URL || "http://localhost:5000";
 const FIXTURE = path.join(__dirname, "fixtures", "sample-document.png");
 
 // Issue #99: the three package types, each from the package card to the
-// delivery: visa only («جارٍ إصدار التأشيرة»), flight and sea services
+// delivery: visa only («في انتظار صدور التأشيرة»), flight and sea services
 // («جارٍ إصدار التذاكر»). Two pilgrims, the guarantor's phone required.
 const KINDS = [
-  { kind: "VISA_ONLY", label: "تأشيرة فقط", included: "إصدار تأشيرة العمرة", execution: "جارٍ إصدار التأشيرة" },
+  { kind: "VISA_ONLY", label: "تأشيرة فقط", included: "إصدار تأشيرة العمرة", execution: "في انتظار صدور التأشيرة" },
   { kind: "AIR", label: "مع خدمات الطيران", included: "تذاكر الطيران", execution: "جارٍ إصدار التذاكر" },
   { kind: "SEA", label: "مع خدمات البحر", included: "تذاكر العبّارة", execution: "جارٍ إصدار التذاكر" },
 ] as const;
@@ -82,6 +83,14 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
   };
 
   await test.step("customer and staff complete the Umrah journey", async () => {
+    // A slow first draft create (seen on CI under load) must not let the next
+    // autosave create a second draft: the upload would land on one draft and
+    // the reload below would resume the other.
+    let draftCreates = 0;
+    await page.route(/\/api\/intake-drafts$/, async (route) => {
+      if (route.request().method() === "POST" && (draftCreates += 1) === 1) await new Promise((r) => setTimeout(r, 2_500));
+      await route.continue();
+    });
     await page.goto(`/umrah?package=${code}`);
     await expect(page.getByRole("heading", { name: "اختر الباقة", exact: true })).toBeVisible({ timeout: 15_000 });
     const card = page.locator("button").filter({ hasText: packageName });
@@ -92,28 +101,38 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await expect(card.getByTestId("package-included")).toContainText(type.included);
     await expect(card.getByTestId("package-excluded")).toContainText("السكن");
     await expect(card).not.toContainText("يبدأ من");
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 1 من 3: اختيار الباقة");
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ١ من ٦: اختيار الباقة");
     await page.getByRole("button", { name: "التالي" }).click();
 
-    // Step 2 of 3 on one page: the trip, applicant and guarantor, the pilgrims
-    // and their documents, with one «التالي» at the end.
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 2 من 3: المعتمرون والضامن");
-    await expect(page.getByRole("button", { name: "التالي" })).toHaveCount(1);
+    // Then one question a page: how many and when, the pilgrims, the applicant
+    // and guarantor, the pictures.
+    const next = page.getByRole("button", { name: "التالي" });
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٢ من ٦: العدد والموعد");
+    await expect(next).toHaveCount(1);
     await expect(page.getByRole("heading", { name: "متى ترغب في أداء العمرة؟" })).toBeVisible();
-    await page.locator('input[type="number"]').fill("2");
+    await webCount(page, 2);
     // Preferred travel date: provisional, required for flight/sea, optional for visa only.
     await expect(page.getByTestId("wizard-travel-date-note")).toHaveText("تاريخ مبدئي وليس حجزًا مؤكدًا.");
     const preferredDate = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
-    if (type.kind !== "VISA_ONLY") await page.getByTestId("wizard-travel-date").fill(preferredDate);
+    if (type.kind !== "VISA_ONLY") {
+      await expect(next, "the date is required").toBeDisabled();
+      await page.getByTestId("wizard-travel-date").fill(preferredDate);
+    }
+    await webNext(page);
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٣ من ٦: المعتمرون");
+    await page.getByPlaceholder("اسم المسافر 1").fill(customer);
+    await expect(next, "every pilgrim is named").toBeDisabled();
+    await page.getByPlaceholder("اسم المسافر 2").fill(`${customer} الثاني`);
+    await webNext(page);
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٤ من ٦: التواصل والضامن");
     await page.getByPlaceholder("اسمك الكامل").fill(customer);
     await page.getByPlaceholder("+249 9XX XXX XXX").fill(`+2499${stamp}`);
-    const next = page.getByRole("button", { name: "التالي" });
     await expect(next, "the guarantor's phone is required").toBeDisabled();
     await page.getByTestId("umrah-guarantor-phone").fill("+966 50 123 4567");
     await page.getByTestId("umrah-extra-contact-name").fill("قريب المعتمر");
     await page.getByTestId("umrah-extra-contact-phone").fill("0912345678");
-    await page.getByPlaceholder("اسم المسافر 1").fill(customer);
-    await page.getByPlaceholder("اسم المسافر 2").fill(`${customer} الثاني`);
+    await webNext(page);
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٥ من ٦: الجوازات والإقامة");
 
     // Documents from the admin checklist: passport + guarantor residence, no personal photo.
     await expect(page.getByText("إقامة الضامن").first()).toBeVisible();
@@ -146,6 +165,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
       if (i === 0) {
         await expect(page.locator('[data-testid="draft-doc"][data-status="error"]')).toHaveCount(1);
         await page.unroute("**/api/intake-drafts/current/documents");
+        expect(draftCreates, "one server draft for the whole wizard").toBe(1);
         await page.reload();
         await page.getByRole("button", { name: "متابعة الطلب", exact: true }).click();
         await expect(page.locator('[data-testid="draft-doc"][data-status="uploaded"]')).toHaveCount(1);
@@ -161,15 +181,14 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await page.getByRole("button", { name: "التالي" }).click();
 
     // Summary with the final price; going back, or «تعديل» on a card, keeps what was entered.
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 3 من 3: المراجعة والإرسال");
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ٦ من ٦: المراجعة والإرسال");
     await expect(page.getByTestId("fixed-total")).toHaveText("2,500 SAR");
     await expect(page.getByTestId("review-package")).toContainText(packageName);
     await page.getByRole("button", { name: "السابق" }).click();
     await page.getByRole("button", { name: "التالي" }).click();
     await page.getByRole("button", { name: "تعديل الباقة" }).click();
-    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة 1 من 3: اختيار الباقة");
-    await page.getByRole("button", { name: "التالي" }).click();
-    await page.getByRole("button", { name: "التالي" }).click();
+    await expect(page.getByTestId("wizard-step-label")).toHaveText("الخطوة ١ من ٦: اختيار الباقة");
+    await webNextUntil(page, "review");
     await expect(page.getByTestId("fixed-total")).toHaveText("2,500 SAR");
     await expect(page.getByText(customer).first()).toBeVisible();
     await expect(page.getByTestId("review-guarantor-phone")).toContainText("+966 50 123 4567");
@@ -194,6 +213,8 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await expect(step.getByTestId("payment-amount")).toHaveText("2,500 SAR", { timeout: 15_000 });
     await expect(step.getByTestId("payment-account").filter({ hasText: accountNumber })).toContainText("بنك العمرة للاختبار");
     await step.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
+    // The bank reference (optional, normalized by the server).
+    await step.getByTestId("payment-transfer-reference").fill(`trx-${stamp}`);
     await step.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
     const uploaded = page.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
     await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
@@ -209,6 +230,8 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     expect(found, "a double tap never creates a second request").toHaveLength(1);
     const detail = (await (await admin.get(`${BACKEND}/api/contact-requests/${found[0].id}`)).json()).data;
     expect(detail.serviceId).toBe(packageId);
+    const receiptDoc = (detail.documents as Array<{ classification: string; transferReference?: string | null }>).find((d) => d.classification === "FINANCIAL_DOCUMENT");
+    expect(receiptDoc?.transferReference, "the bank reference is stored normalized").toBe(`TRX${stamp}`);
     expect(detail.pricingMode).toBe("FIXED");
     expect(detail.paymentStatus).toBe("UNDER_REVIEW");
     expect(Number(detail.invoice.amount)).toBe(2500);
@@ -307,7 +330,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     }
     // Visa only: booking is optional and follows the visas; it never gates completion.
     await expect(booking).toBeVisible();
-    await booking.getByRole("button", { name: /طلب حجز تذاكر/ }).click();
+    await booking.getByRole("button", { name: /طلب حجز تذاكر/ }).first().click();
     await expect(booking).toContainText("أُرسل طلب الحجز إلى الوكالة");
     const linked = (await (await admin.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data.linkedRequests.filter((r: { linkKind: string }) => r.linkKind === "UMRAH_TICKET");
     expect(linked).toHaveLength(1);

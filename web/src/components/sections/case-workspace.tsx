@@ -8,13 +8,23 @@ import {
   ClipboardList,
   FileText,
   Loader2,
+  ArrowRight,
+  Maximize2,
+  Minimize2,
   RefreshCw,
+  Search,
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ShiftHandoff } from "@/components/admin/shift-handoff";
 import { API_URL } from "@/lib/api-url";
 import { CaseWorkflowPanel, PAYMENT_LABEL } from "@/components/sections/case-workflow-panel";
 import { EgyptCasePanel } from "@/components/admin/egypt/egypt-case-panel";
+import { FlightCase } from "@/components/admin/operations/flight-case";
+import { TicketCasesPanel } from "@/components/admin/operations/ticket-cases-panel";
+import { ApplicationCasePanel } from "@/components/admin/operations/application-case-panel";
+import { SavedFilters, readFiltersFromUrl, useSearchKey, writeUrl } from "@/components/admin/saved-filters";
+import { RequestConversations } from "@/components/admin/support-inbox";
 import { UmrahCasePanel, type UmrahCase } from "@/components/admin/umrah/umrah-case-panel";
 
 // Smart Case Operations — Release C (employee case workspace), with the
@@ -75,6 +85,23 @@ const SLA_CLASS: Record<string, string> = {
   DUE_TODAY: "bg-amber-500/10 text-amber-700",
   OVERDUE: "bg-red-500/10 text-red-700",
 };
+
+// What each queue asks of the employee now, and where in the case it is done.
+const CASE_TABS = ["overview", "egypt", "umrah", "application", "tickets", "flight", "workflow", "money", "travelers", "documents", "tasks", "provider", "chat", "notes", "activity"] as const;
+type CaseTab = (typeof CASE_TABS)[number];
+const QUEUE_STEP: Record<QueueKey, { text: string; tab: CaseTab }> = {
+  NEEDS_REVIEW: { text: "راجع المستندات المرفوعة", tab: "documents" },
+  MISSING_DOCUMENTS: { text: "اطلب المستندات الناقصة من العميل", tab: "documents" },
+  WAITING_CUSTOMER: { text: "بانتظار رد العميل. لا إجراء عليك الآن", tab: "overview" },
+  WAITING_PAYMENT: { text: "بانتظار تحويل العميل أو مراجعة إيصاله", tab: "money" },
+  READY_FOR_PROCESSING: { text: "حدّد السعر أو ابدأ المعالجة", tab: "money" },
+  WAITING_PROVIDER: { text: "تابع الجهة المنفّذة", tab: "provider" },
+  AWAITING_EXECUTION: { text: "ابدأ التنفيذ: السداد مؤكد", tab: "workflow" },
+  IN_EXECUTION: { text: "ارفع الملفات النهائية فور صدورها", tab: "workflow" },
+  RESULTS_READY: { text: "تأكد من اكتمال الملفات ثم أغلق الطلب", tab: "workflow" },
+  COMPLETED: { text: "الطلب مكتمل", tab: "activity" },
+};
+const FILTERS = { queue: "ALL", owner: "ALL", service: "ALL", payment: "ALL", from: "", to: "", search: "" };
 
 const DOCUMENT_STATUS_LABEL: Record<string, string> = {
   PENDING: "قيد المراجعة",
@@ -161,6 +188,7 @@ type CaseRow = {
   serviceRef: { name: string } | null;
   visaType: { name: string; country: string } | null;
   assignedUser: { id: string; fullName: string } | null;
+  expedites?: { id: string; stage: string; status: string; note: string | null; requestedAt: string; handledNote: string | null }[];
   travelers: Traveler[];
   documents: CaseDocument[];
   tasks: CaseTask[];
@@ -170,6 +198,7 @@ type CaseRow = {
   /** Umrah only (backend umrah-staff-queue.js): the next staff step; lower rank = sooner. */
   umrahQueue?: { nextAction: string; rank: number; preferredTravelDate?: string | null } | null;
   intakeData?: {
+    application?: { kind: string } | null;
     umrahContacts?: { guarantorPhone?: string; guarantorPhoneMissing?: boolean; extraContact?: { name?: string; phone?: string } } | null;
     /** Umrah: the customer's preferred travel date (provisional, not a booking). */
     umrahTravel?: { preferredDate?: string; preferredDateMissing?: boolean } | null;
@@ -194,6 +223,7 @@ const PAYMENT_CHIP_CLASS: Record<string, string> = {
 };
 
 type Warning = {
+  contactRequestId?: string;
   code: string;
   message: string;
   documentId?: string | null;
@@ -271,12 +301,15 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
   const [staff, setStaff] = React.useState<StaffUser[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
-  const [queueFilter, setQueueFilter] = React.useState<"ALL" | QueueKey>("ALL");
-  const [ownerFilter, setOwnerFilter] = React.useState("ALL");
-  const [serviceKindFilter, setServiceKindFilter] = React.useState("ALL");
-  const [paymentFilter, setPaymentFilter] = React.useState("ALL");
-  const [fromDate, setFromDate] = React.useState("");
-  const [toDate, setToDate] = React.useState("");
+  const [filters, setFilters] = React.useState<Record<string, string>>(FILTERS);
+  const [ready, setReady] = React.useState(false);
+  const { queue: queueFilter, owner: ownerFilter, service: serviceKindFilter, payment: paymentFilter, from: fromDate, to: toDate, search } = filters;
+  const [term, setTerm] = React.useState("");
+  const searchBox = React.useRef<HTMLInputElement>(null);
+  useSearchKey(searchBox);
+  // Whole width for the open case; the employee's choice is remembered.
+  const [wide, setWide] = React.useState(false);
+  const listTop = React.useRef(0);
   const [page, setPage] = React.useState(1);
   const [pagination, setPagination] = React.useState({ total: 0, totalPages: 1, truncated: false });
   const [selectedId, setSelectedId] = React.useState<string | null>(initialRequestId);
@@ -292,17 +325,46 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
   // user-initiated refresh (or an action inside a case) asks for a reload.
   const [reloadToken, setReloadToken] = React.useState(0);
 
+  const change = (patch: Record<string, string>) => {
+    setFilters((current) => ({ ...current, ...patch }));
+    if (Object.keys(patch).some((key) => key !== "queue")) { setPage(1); setLoading(true); }
+  };
+  React.useEffect(() => {
+    // The address and this browser's choice, read once after the page is drawn.
+    const start = readFiltersFromUrl(FILTERS);
+    setFilters(start);
+    setTerm(start.search);
+    try { setWide(window.localStorage.getItem("nasaem-admin-case-wide") === "1"); } catch { /* the default is fine */ }
+    setReady(true);
+  }, []);
+  React.useEffect(() => { if (ready) writeUrl({ ...filters, requestId: selectedId ?? "" }, FILTERS); }, [ready, filters, selectedId]);
+  React.useEffect(() => {
+    const next = term.trim();
+    if (next === search) return;
+    const timer = window.setTimeout(() => { setFilters((current) => ({ ...current, search: next })); setPage(1); setLoading(true); }, 400);
+    return () => window.clearTimeout(timer);
+  }, [term, search]);
+  function open(id: string | null) {
+    if (id && !selectedId) listTop.current = window.scrollY;
+    setSelectedId(id);
+    // Back to the list: the same place in it.
+    if (!id) requestAnimationFrame(() => window.scrollTo({ top: listTop.current, behavior: "instant" }));
+    else if (window.matchMedia("(max-width: 1023px)").matches) window.scrollTo({ top: 0, behavior: "instant" });
+  }
+
   const refresh = React.useCallback(() => {
     setLoading(true);
     setReloadToken((token) => token + 1);
   }, []);
 
   React.useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
 
     (async () => {
       try {
         const params = new URLSearchParams({ limit: "50", page: String(page) });
+        if (search) params.set("search", search);
         // Rank the complete matching set on the server before pagination.
         if (serviceKindFilter === "UMRAH") params.set("sort", "queue");
         if (ownerFilter !== "ALL") params.set("assignedUserId", ownerFilter);
@@ -332,7 +394,7 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
     return () => {
       cancelled = true;
     };
-  }, [ownerFilter, serviceKindFilter, paymentFilter, fromDate, toDate, reloadToken, page]);
+  }, [ready, search, ownerFilter, serviceKindFilter, paymentFilter, fromDate, toDate, reloadToken, page]);
 
   // Loaded once, and separately from the case list: the staff roster changes
   // far less often than the queues, and a failure to load it must only cost
@@ -383,20 +445,18 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
   const selected = linked;
 
   return (
-    <main className="min-h-screen bg-section py-8 sm:py-10">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-7">
+    <main className="min-h-screen bg-section py-5 sm:py-6">
+      <div className="mx-auto max-w-[110rem] px-4 sm:px-6 lg:px-8">
+        <div className="nh-desk-panel flex flex-wrap items-center justify-between gap-3 bg-card">
           <div>
-            <p className="text-xs font-bold text-muted-foreground">نسائم الحرمين</p>
-            <h1 className="mt-1 text-2xl font-black text-foreground sm:text-3xl">مساحة عمل الحالات</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-7 text-muted-foreground">
-              كل ما يخص الحالة في شاشة واحدة: الجاهزية، المسافرون، المستندات، المهام، والجهة المنفّذة.
-            </p>
+            <h1 className="text-2xl font-black text-foreground sm:text-3xl">مساحة عمل الحالات</h1>
+            {selectedId ? null : <p className="mt-1 max-w-2xl text-sm leading-7 text-muted-foreground">كل ما يخص الحالة في شاشة واحدة: الجاهزية، المسافرون، المستندات، المهام، والجهة المنفّذة.</p>}
           </div>
-          <Button type="button" variant="outline" onClick={refresh} disabled={loading}>
-            <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
-            تحديث
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {selectedId ? <Button type="button" variant="outline" size="sm" onClick={() => open(null)} data-testid="case-back"><ArrowRight className="size-4" />رجوع إلى القائمة</Button> : null}
+            {selectedId ? <Button type="button" variant="outline" size="sm" className="max-lg:hidden" aria-pressed={wide} onClick={() => setWide((now) => { try { window.localStorage.setItem("nasaem-admin-case-wide", now ? "0" : "1"); } catch { /* not kept */ } return !now; })}>{wide ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}{wide ? "إظهار القائمة" : "توسيع الملف"}</Button> : null}
+            <Button type="button" variant="outline" size="sm" onClick={refresh} disabled={loading}><RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />تحديث</Button>
+          </div>
         </div>
 
         {error ? (
@@ -405,23 +465,28 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
           </div>
         ) : null}
 
-        <QueueSummaryCards
+        {selectedId ? null : <QueueSummaryCards
           summary={summary}
-          active={queueFilter}
-          onSelect={(key) => setQueueFilter((current) => (current === key ? "ALL" : key))}
-        />
+          active={queueFilter as "ALL" | QueueKey}
+          onSelect={(key) => change({ queue: queueFilter === key ? "ALL" : key })}
+        />}
+        <div className="mt-3">{selectedId ? null : <SavedFilters page="cases" filters={filters} defaults={FILTERS} onApply={(next) => { setFilters(next); setTerm(""); setPage(1); setLoading(true); }} />}</div>
 
-        <section className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-          <div className="min-w-0 rounded-3xl border border-border bg-card p-4 shadow-sm">
+        <section className={`mt-4 grid gap-4 ${selectedId && wide ? "" : "lg:grid-cols-[minmax(0,21rem)_minmax(0,1fr)]"}`}>
+          <div className={`min-w-0 self-start rounded-2xl border border-border bg-card p-4 ${selectedId ? (wide ? "hidden" : "max-lg:hidden") : ""}`}>
+            <label className="relative mb-3 block"><span className="sr-only">بحث بالاسم أو الهاتف أو رقم الطلب</span>
+              <Search className="pointer-events-none absolute start-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
+              <input ref={searchBox} aria-label="اسم أو هاتف أو رقم الطلب" type="search" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="اسم أو هاتف أو رقم الطلب" aria-keyshortcuts="/" className="h-10 w-full rounded-lg border border-border bg-background ps-9 pe-9 text-sm outline-none focus:border-primary" />
+              <kbd aria-hidden="true" className="absolute end-2 top-2 grid size-6 place-items-center rounded border border-border text-xs text-muted-foreground max-lg:hidden">/</kbd></label>
             {/* Wraps on a phone: the heading and both filters never force sideways scrolling. */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="w-full text-sm font-black sm:w-auto">الحالات ({visible.length} من {pagination.total})</h2>
               <select
                 value={serviceKindFilter}
-                onChange={(e) => { setServiceKindFilter(e.target.value); setPage(1); setLoading(true); }}
+                onChange={(e) => { change({ service: e.target.value }); }}
                 aria-label="تصفية حسب الخدمة"
                 data-testid="case-service-filter"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs font-semibold outline-none sm:flex-none"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-sm font-semibold outline-none sm:flex-none"
               >
                 {SERVICE_KIND_FILTER_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -431,9 +496,9 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
               </select>
               <select
                 value={ownerFilter}
-                onChange={(e) => { setOwnerFilter(e.target.value); setPage(1); setLoading(true); }}
+                onChange={(e) => { change({ owner: e.target.value }); }}
                 aria-label="تصفية حسب الموظف"
-                className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs font-semibold outline-none sm:flex-none"
+                className="h-10 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-sm font-semibold outline-none sm:flex-none"
               >
                 <option value="ALL">كل الموظفين</option>
                 <option value="unassigned">بلا موظف</option>
@@ -447,10 +512,10 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
             <div className="mt-2 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
               <select
                 value={paymentFilter}
-                onChange={(e) => { setPaymentFilter(e.target.value); setPage(1); setLoading(true); }}
+                onChange={(e) => { change({ payment: e.target.value }); }}
                 aria-label="تصفية حسب حالة الدفع"
                 data-testid="case-payment-filter"
-                className="col-span-2 h-9 rounded-lg border border-border bg-background px-2 text-xs font-semibold outline-none sm:col-span-1 lg:col-span-2"
+                className="col-span-2 h-10 rounded-lg border border-border bg-background px-2 text-sm font-semibold outline-none sm:col-span-1 lg:col-span-2"
               >
                 <option value="ALL">كل حالات الدفع</option>
                 {Object.entries(PAYMENT_LABEL).map(([value, label]) => (
@@ -461,17 +526,17 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
               </select>
               <label className="flex flex-col gap-1 text-[11px] font-bold text-muted-foreground">
                 من تاريخ
-                <input type="date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setPage(1); setLoading(true); }} data-testid="case-from-date" className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground outline-none" />
+                <input type="date" value={fromDate} onChange={(e) => { change({ from: e.target.value }); }} data-testid="case-from-date" className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground outline-none" />
               </label>
               <label className="flex flex-col gap-1 text-[11px] font-bold text-muted-foreground">
                 إلى تاريخ
-                <input type="date" value={toDate} onChange={(e) => { setToDate(e.target.value); setPage(1); setLoading(true); }} data-testid="case-to-date" className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground outline-none" />
+                <input type="date" value={toDate} onChange={(e) => { change({ to: e.target.value }); }} data-testid="case-to-date" className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-foreground outline-none" />
               </label>
             </div>
 
             {queueFilter !== "ALL" ? <p role="status" className="mt-3 text-xs text-muted-foreground">تصنيف الجاهزية يرشّح الصفحة الحالية؛ تنقّل بين الصفحات لرؤية بقية الحالات. العدادات أعلاه تشمل جميع الطلبات.</p> : null}
             {pagination.truncated ? <p role="alert" className="mt-3 text-xs font-bold text-destructive">قائمة الأولوية مؤقتة أثناء تجهيز الفهرس؛ قد توجد طلبات أخرى خارج النتائج.</p> : null}
-            <ul className="mt-3 flex max-h-[36rem] flex-col gap-2 overflow-y-auto" aria-busy={loading}>
+            <ul className="mt-3 flex max-h-[70vh] flex-col gap-2 overflow-y-auto" aria-busy={loading}>
               {loading && cases.length === 0 ? (
                 <li className="py-8 text-center text-sm text-muted-foreground">جاري التحميل…</li>
               ) : null}
@@ -482,7 +547,8 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
                 <li key={row.id}>
                   <button
                     type="button"
-                    onClick={() => setSelectedId(row.id)}
+                    aria-current={selectedId === row.id ? "true" : undefined}
+                    onClick={() => open(row.id)}
                     className={`w-full rounded-xl border p-3 text-start transition ${
                       selectedId === row.id ? "border-primary bg-primary/5" : "border-border/70 hover:bg-muted/50"
                     }`}
@@ -516,9 +582,9 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
                         {row.assignedUser?.fullName ?? "بلا موظف"}
                       </span>
                     </div>
-                    {row.umrahQueue ? (
+                    {row.umrahQueue || QUEUE_STEP[row.readiness?.queue] ? (
                       <p className="mt-2 text-xs font-bold text-foreground" data-testid="case-next-action">
-                        الخطوة التالية: {row.umrahQueue.nextAction}
+                        الخطوة التالية: {row.umrahQueue?.nextAction ?? QUEUE_STEP[row.readiness.queue].text}
                       </p>
                     ) : null}
                     {row.umrahQueue?.preferredTravelDate ? (
@@ -555,7 +621,7 @@ export function CaseWorkspace({ initialRequestId = null, initialTab = null }: { 
               جارٍ تحميل تفاصيل الطلب...
             </div>
           ) : (
-            <div className="flex items-center justify-center rounded-3xl border border-dashed border-border bg-card p-10 text-sm text-muted-foreground">
+            <div className="flex min-h-40 items-center justify-center self-start rounded-2xl border border-dashed border-border bg-card p-10 text-sm text-muted-foreground max-lg:hidden">
               اختر حالة من القائمة لعرض تفاصيلها.
             </div>
           )}
@@ -576,16 +642,16 @@ function QueueSummaryCards({
 }) {
   return (
     <>
-      <section className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          { label: "حالات مفتوحة", value: summary?.open ?? 0 },
-          { label: "بلا موظف", value: summary?.unassigned ?? 0 },
-          { label: "متأخرة", value: summary?.overdue ?? 0 },
-          { label: "مكتملة", value: summary?.completed ?? 0 },
+          { label: "حالات مفتوحة", value: summary?.open },
+          { label: "بلا موظف", value: summary?.unassigned },
+          { label: "متأخرة", value: summary?.overdue },
+          { label: "مكتملة", value: summary?.completed },
         ].map((card) => (
-          <div key={card.label} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+          <div key={card.label} className="nh-desk-card rounded-2xl border border-border bg-card p-4 shadow-sm">
             <p className="text-xs font-bold text-muted-foreground">{card.label}</p>
-            <p className="mt-1 text-3xl font-black text-foreground">{card.value}</p>
+            <p className="mt-1 text-3xl font-black text-foreground">{card.value ?? <span className="text-sm font-bold text-muted-foreground">غير متاح</span>}</p>
           </div>
         ))}
       </section>
@@ -596,12 +662,13 @@ function QueueSummaryCards({
           <button
             key={key}
             type="button"
+            aria-pressed={active === key}
             onClick={() => onSelect(key)}
-            className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
+            className={`min-h-10 rounded-full border px-3 text-sm font-bold transition ${
               active === key ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground hover:bg-muted"
             }`}
           >
-            {QUEUE_LABEL[key]} ({summary?.queues?.[key] ?? 0})
+            {QUEUE_LABEL[key]} ({summary?.queues?.[key] ?? (summary ? 0 : "—")})
           </button>
         ))}
       </section>
@@ -626,9 +693,20 @@ function CaseDetail({
   // Umrah requests get an «العمرة» tab: the server's stage, steps, next step,
   // guarantor and per-pilgrim documents/final files in one place.
   const isUmrah = caseRow.progress?.serviceKind === "UMRAH";
-  const [tab, setTab] = React.useState<"overview" | "egypt" | "umrah" | "workflow" | "travelers" | "documents" | "tasks" | "provider" | "notes" | "activity">(
-    initialTab === "egypt" && isEgypt ? "egypt" : initialTab === "umrah" && isUmrah ? "umrah" : "overview"
-  );
+  // Services with a server-described form (country visas, family visit …).
+  const isApplication = Boolean(caseRow.intakeData?.application);
+  // A paid ferry or flight ticket may be changed or cancelled.
+  const isFlight = caseRow.progress?.serviceKind === "FLIGHT";
+  const isTicket = ["FERRY", "FLIGHT"].includes(caseRow.progress?.serviceKind ?? "") && caseRow.paymentStatus === "CONFIRMED";
+  // Any section can be linked to (?tab=money); one this service lacks opens the overview.
+  const own: Partial<Record<CaseTab, boolean>> = { egypt: isEgypt, umrah: isUmrah, application: isApplication, tickets: isTicket, flight: isFlight };
+  const [tab, setTab] = React.useState<CaseTab>(() => (CASE_TABS.includes(initialTab as CaseTab) && own[initialTab as CaseTab] !== false ? initialTab as CaseTab : "overview"));
+  // The address follows the open section, so a refresh stays where the employee is.
+  React.useEffect(() => {
+    const url = new URL(window.location.href);
+    if (tab === "overview") url.searchParams.delete("tab"); else url.searchParams.set("tab", tab);
+    window.history.replaceState(window.history.state, "", url);
+  }, [tab]);
   const [warnings, setWarnings] = React.useState<Warning[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [actionError, setActionError] = React.useState("");
@@ -664,21 +742,37 @@ function CaseDetail({
     }
   }
 
-  const tabs = [
-    { key: "overview" as const, label: "نظرة عامة" },
+  const tabs: { key: CaseTab; label: string }[] = [
+    { key: "overview", label: "نظرة عامة" },
     ...(isEgypt ? [{ key: "egypt" as const, label: "الموافقة الأمنية" }] : []),
     ...(isUmrah ? [{ key: "umrah" as const, label: "العمرة" }] : []),
-    { key: "workflow" as const, label: "سير العمل" },
-    { key: "travelers" as const, label: `المسافرون (${caseRow.travelers.length})` },
-    { key: "documents" as const, label: `المستندات (${caseRow.documents.filter((d) => !d.supersededAt).length})` },
-    { key: "tasks" as const, label: `المهام (${caseRow.tasks.length})` },
-    { key: "provider" as const, label: "الجهة المنفّذة" },
-    { key: "notes" as const, label: "ملاحظات داخلية" },
-    { key: "activity" as const, label: "السجل" },
+    ...(isApplication ? [{ key: "application" as const, label: "بيانات الخدمة" }] : []),
+    ...(isFlight ? [{ key: "flight" as const, label: "حجز الطيران" }] : []),
+    { key: "travelers", label: `المسافرون (${caseRow.travelers.length})` },
+    { key: "documents", label: `المستندات (${caseRow.documents.filter((d) => !d.supersededAt).length})` },
+    { key: "money", label: "السعر والدفع" },
+    { key: "workflow", label: "سير العمل" },
+    ...(isTicket ? [{ key: "tickets" as const, label: "بعد الحجز" }] : []),
+    { key: "tasks", label: `المهام (${caseRow.tasks.length})` },
+    { key: "chat", label: "محادثة العميل" },
+    { key: "notes", label: "ملاحظات داخلية" },
+    { key: "provider", label: "الجهة المنفّذة" },
+    { key: "activity", label: "السجل" },
   ];
 
+  const step = QUEUE_STEP[caseRow.readiness?.queue];
   return (
-    <div className="rounded-3xl border border-border bg-card p-5 shadow-sm">
+    <div className="min-w-0 rounded-2xl border border-border bg-card p-3 [overflow-wrap:anywhere] sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#10274b] px-4 py-3 text-white">
+        <div>
+          <p className="text-xs font-bold text-[#ffcf62]">ملف الطلب</p>
+          <p className="font-bold">{caseRow.serviceRef?.name || caseRow.visaType?.name || caseRow.progress?.serviceKindLabel || "طلب خدمة"}</p>
+        </div>
+        <div className="text-sm">
+          <p>المسؤول: {caseRow.assignedUser?.fullName || "بلا موظف"}</p>
+          <p>الدفع: {PAYMENT_LABEL[caseRow.paymentStatus] || "غير محدد"}</p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-black text-foreground">{caseRow.name}</h2>
@@ -724,6 +818,14 @@ function CaseDetail({
         </div>
       </div>
 
+      {step ? (
+        <div className="nh-desk-panel mt-4 flex flex-wrap items-center justify-between gap-3 bg-muted" data-testid="case-step">
+          <p><span className="block text-xs font-bold text-muted-foreground">الخطوة التالية</span><b className="text-lg">{caseRow.umrahQueue?.nextAction ?? step.text}</b>
+            <span className="block text-sm text-muted-foreground">المسؤول: {caseRow.assignedUser?.fullName ?? "بلا موظف"}{caseRow.dueAt ? ` · الموعد: ${formatDate(caseRow.dueAt)}` : ""}</span></p>
+          {tab !== step.tab ? <Button type="button" onClick={() => setTab(step.tab)}>افتح القسم</Button> : null}
+        </div>
+      ) : null}
+
       {warnings.length > 0 ? (
         <div className="mt-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-3">
           <p className="flex items-center gap-2 text-sm font-black text-amber-700">
@@ -734,6 +836,9 @@ function CaseDetail({
             {warnings.map((warning, index) => (
               <li key={`${warning.code}-${index}`}>
                 {warning.message}
+                {warning.code === "POSSIBLE_DUPLICATE_APPLICATION" && warning.contactRequestId && (
+                  <a className="ms-2 font-bold underline" href={"/admin/cases?requestId=" + encodeURIComponent(warning.contactRequestId)}>فتح الطلب الآخر</a>
+                )}
                 {warning.entered && warning.extracted ? (
                   <span className="text-muted-foreground" dir="ltr">
                     {" "}
@@ -755,13 +860,20 @@ function CaseDetail({
         </div>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap gap-2 border-b border-border pb-2">
+      <label className="mt-4 grid gap-2 text-sm font-bold lg:hidden">انتقل إلى قسم
+        <select value={tab} className="h-11 min-w-0 rounded-xl border border-border bg-background px-3"
+          onChange={event => setTab(event.target.value as CaseTab)}>
+          {tabs.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+        </select>
+      </label>
+      <div className="mt-3 flex gap-2 overflow-x-auto border-b border-border pb-3 lg:flex-wrap" role="group" aria-label="أقسام الملف">
         {tabs.map((item) => (
           <button
             key={item.key}
             type="button"
+            aria-pressed={tab === item.key}
             onClick={() => setTab(item.key)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+            className={`nh-choice min-h-11 shrink-0 whitespace-nowrap rounded-xl border border-border px-3 text-sm font-bold transition ${
               tab === item.key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"
             }`}
           >
@@ -771,10 +883,16 @@ function CaseDetail({
       </div>
 
       <div className="mt-4">
+        {tab === "overview" && caseRow.status !== "CLOSED" && <ShiftHandoff key={caseRow.id} requestId={caseRow.id} onChanged={onChanged} />}
         {tab === "overview" ? <OverviewTab caseRow={caseRow} staff={staff} busy={busy} run={run} /> : null}
         {tab === "umrah" && isUmrah ? <UmrahCasePanel caseRow={caseRow as unknown as UmrahCase} onOpenTab={setTab} /> : null}
         {tab === "egypt" && isEgypt ? <EgyptCasePanel caseId={caseRow.id} travelers={caseRow.travelers} onChanged={onChanged} /> : null}
+        {tab === "application" && isApplication ? <ApplicationCasePanel caseId={caseRow.id} canSetState={Boolean(caseRow.executionStartedAt)} onChanged={onChanged} /> : null}
+        {tab === "flight" && isFlight ? <FlightCase caseId={caseRow.id} onChanged={onChanged} /> : null}
+        {tab === "tickets" && isTicket ? <TicketCasesPanel requestId={caseRow.id} onChanged={onChanged} /> : null}
         {tab === "workflow" ? <CaseWorkflowPanel caseId={caseRow.id} onChanged={onChanged} /> : null}
+        {tab === "money" ? <CaseWorkflowPanel key="money" only="money" caseId={caseRow.id} onChanged={onChanged} /> : null}
+        {tab === "chat" ? <RequestConversations requestId={caseRow.id} /> : null}
         {tab === "travelers" ? <TravelersTab caseRow={caseRow} /> : null}
         {tab === "documents" ? <DocumentsTab caseRow={caseRow} busy={busy} run={run} /> : null}
         {tab === "tasks" ? <TasksTab caseRow={caseRow} busy={busy} run={run} /> : null}
@@ -799,6 +917,19 @@ function ReadinessRow({ done, label }: { done: boolean; label: string }) {
   );
 }
 
+// «تسريع الطلب» asked by the customer, free: what was done is recorded.
+function ExpediteNotice({ expedite, busy, onHandle }: { expedite: { requestedAt: string; note: string | null }; busy: boolean; onHandle: (note: string) => Promise<void> }) {
+  const [note, setNote] = React.useState("");
+  return (
+    <form className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 md:col-span-2" data-testid="expedite-notice" onSubmit={(e) => { e.preventDefault(); void onHandle(note.trim()); }}>
+      <p className="font-black">طلب العميل تسريع هذه المرحلة — {new Date(expedite.requestedAt).toLocaleString("ar-EG-u-nu-latn", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</p>
+      {expedite.note ? <p className="mt-1">{expedite.note}</p> : null}
+      <p className="mt-1 text-xs">أولوية داخلية مجانية، وليست الإجراء الطارئ المدفوع لمصر ولا السريع لأوغندا.</p>
+      <div className="mt-2 flex flex-wrap gap-2"><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} aria-label="ما تم بشأن طلب التسريع" placeholder="ما الذي تم؟" className="h-9 min-w-56 flex-1 rounded-lg border border-amber-300 bg-white px-3 text-sm" /><button type="submit" disabled={busy || note.trim().length < 3} className="h-9 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50">تمت المتابعة</button></div>
+    </form>
+  );
+}
+
 function OverviewTab({
   caseRow,
   staff,
@@ -811,9 +942,24 @@ function OverviewTab({
   run: (action: () => Promise<void>) => Promise<void>;
 }) {
   const readiness = caseRow.readiness;
+  // Moving a request from one employee to another asks why (audited).
+  const [move, setMove] = React.useState<string | null>(null);
+  const [reason, setReason] = React.useState("");
+  const assign = (assignedUserId: string | null, why?: string) => run(async () => {
+    await readJson(await fetch(`${API_URL}/contact-requests/${caseRow.id}/assign`, {
+      method: "PATCH",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assignedUserId, ...(why ? { reason: why } : {}) }),
+    }));
+  });
+  const expedite = caseRow.expedites?.find((e) => e.status === "OPEN");
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {expedite ? <ExpediteNotice expedite={expedite} busy={busy} onHandle={(note) => run(async () => {
+        await readJson(await fetch(`${API_URL}/contact-requests/${caseRow.id}/expedites/${expedite.id}/handle`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ note }) }));
+      })} /> : null}
       <div className="rounded-2xl border border-border/70 p-4">
         <h3 className="text-sm font-black">الجاهزية</h3>
         <ul className="mt-2 flex flex-col gap-2">
@@ -835,19 +981,14 @@ function OverviewTab({
           {caseRow.assignedUser?.fullName ?? "لم تُسند هذه الحالة لأي موظف بعد."}
         </p>
         <select
+          aria-label="الموظف المسؤول"
           value={caseRow.assignedUser?.id ?? ""}
           disabled={busy}
           onChange={(e) => {
             const assignedUserId = e.target.value || null;
-            void run(async () => {
-              const res = await fetch(`${API_URL}/contact-requests/${caseRow.id}/assign`, {
-                method: "PATCH",
-                credentials: "include",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ assignedUserId }),
-              });
-              await readJson(res);
-            });
+            const current = caseRow.assignedUser;
+            if (current && assignedUserId && current.id !== assignedUserId) return setMove(assignedUserId);
+            void assign(assignedUserId);
           }}
           className="mt-3 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm font-semibold outline-none"
         >
@@ -858,6 +999,12 @@ function OverviewTab({
             </option>
           ))}
         </select>
+        {move ? (
+          <form className="mt-3 grid gap-2 rounded-lg border border-border p-3" data-testid="reassign-reason" onSubmit={(e) => { e.preventDefault(); void assign(move, reason.trim()); setMove(null); setReason(""); }}>
+            <label className="grid gap-1 text-xs font-bold">سبب النقل إلى {staff.find((u) => u.id === move)?.fullName}<input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} className="h-10 rounded-lg border border-border bg-background px-3 text-sm font-normal" /></label>
+            <div className="flex gap-2"><button type="submit" disabled={busy || reason.trim().length < 3} className="h-9 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground disabled:opacity-50">نقل الطلب</button><button type="button" className="h-9 px-3 text-xs font-bold" onClick={() => { setMove(null); setReason(""); }}>إلغاء</button></div>
+          </form>
+        ) : null}
 
         <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
           <dt className="text-muted-foreground">الخدمة</dt>
@@ -1379,10 +1526,10 @@ function NotesTab({ caseId }: { caseId: string }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-xs text-muted-foreground">
+      <p className="rounded-xl border border-dashed border-amber-400 bg-amber-50 p-3 text-sm font-semibold text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
         ملاحظات داخلية للفريق فقط — لا تظهر للعميل أبدًا، ولا يمكن تعديلها أو حذفها بعد الإضافة.
       </p>
-      <div className="flex flex-col gap-2 rounded-xl border border-border/70 p-3">
+      <div className="flex flex-col gap-2 rounded-xl border border-dashed border-amber-400 p-3">
         <textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

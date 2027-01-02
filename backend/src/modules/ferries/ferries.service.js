@@ -1,4 +1,6 @@
 import prisma from "../../config/database.js";
+import { DIRECTIONS, FERRY_CLASSES, day } from "./ferry-catalog.js";
+import { bookableSailings } from "./ferry-sailings.js";
 
 // --- Operators ---
 
@@ -127,5 +129,10 @@ export async function getPublicDirectory() {
     }),
   ]);
 
-  return { operators, schedules };
+  // Sailings with a vessel are booked and paid directly (ferry-booking.js).
+  const sailings = (await bookableSailings()).map((s) => ({
+    id: s.id, direction: s.direction, directionLabel: DIRECTIONS[s.direction].label, date: day(s.travelDate), vessel: s.vessel.name, operator: s.operator.name, arriveBy: s.arriveBy, departureTime: s.departureTime, status: s.status,
+    classes: s.open.map(({ key, fare }) => ({ key, label: FERRY_CLASSES[key], fare: fare && { adult: String(fare.adult), child: fare.child === null ? null : String(fare.child), infant: fare.infant === null ? null : String(fare.infant), currency: fare.currency } })),
+  }));
+  return { operators, schedules, sailings };
 }

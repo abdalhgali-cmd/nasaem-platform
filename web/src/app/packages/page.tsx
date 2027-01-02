@@ -12,7 +12,7 @@ import { buildPageMetadata } from "@/lib/seo";
 export const metadata: Metadata = buildPageMetadata({
   path: "/packages",
   title: "باقات السفر",
-  description: "باقات سفر محدثة من كتالوج نسائم الحرمين الرسمي مع أسعار واضحة وخيارات تناسب احتياجاتك.",
+  description: "استعرض باقات السفر المنشورة وأرسل تفاصيل رحلتك ليراجع فريق نسائم الحرمين التوفر والسعر قبل التأكيد.",
 });
 
 const whyUs = [
@@ -34,10 +34,10 @@ export default async function PackagesPage({
         eyebrow="باقات السفر"
         breadcrumb="الباقات"
         title="باقات سفر محدثة تناسب احتياجاتك"
-        description="استعرض الباقات المعتمدة حاليًا، ثم اختر الباقة المناسبة أو اطلب تصميم باقة مخصصة."
+        description="اختر من الباقات المنشورة وأرسل وجهتك وتواريخك. يراجع الفريق التوفر والخدمات المشمولة والسعر قبل تأكيد الرحلة."
       />
 
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <SectionHeading eyebrow="باقاتنا المتاحة" title="اختر الباقة الأنسب لرحلتك" />
           <div className="mt-14">
@@ -46,7 +46,7 @@ export default async function PackagesPage({
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="لماذا NASAEM" title="نُخطط، أنت تستمتع فقط" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-3">
@@ -69,10 +69,10 @@ export default async function PackagesPage({
         </Container>
       </section>
 
-      <section id="book" className="scroll-mt-24 py-24">
+      <section id="book" className="scroll-mt-24 py-12">
         <Container>
-          <SectionHeading eyebrow="الحجز" title="ابدأ طلب الباقة" />
-          <div className="mt-12"><ServiceIntakeWizard service="package" initialServiceCode={selectedPackageCode} /></div>
+          <SectionHeading eyebrow="طلب الباقة" title="ابدأ طلب الباقة" />
+          <div className="mt-12"><ServiceIntakeWizard service="package" serviceCatalog="travel-packages" initialServiceCode={selectedPackageCode} /></div>
         </Container>
       </section>
     </>

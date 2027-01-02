@@ -12,6 +12,7 @@ import {
 import { Container } from "@/components/container";
 import { SectionHeading } from "@/components/section-heading";
 import { SaudiFamilyVisitHero } from "@/components/sections/saudi-family-visit-hero";
+import { ApplicationForm } from "@/components/sections/application-form";
 import { ServiceIntakeWizard } from "@/components/sections/service-intake-wizard";
 import { Faq, type FaqItem } from "@/components/sections/faq";
 import { RelatedServices } from "@/components/sections/related-services";
@@ -45,6 +46,7 @@ type PublicVisaType = {
   validity: string | null;
   entryType: string | null;
   serviceId: string | null;
+  applicationForm?: boolean;
 };
 
 type PublicService = { id: string } & ServiceHeroMedia;
@@ -121,7 +123,7 @@ async function getFamilyVisitFaq(): Promise<FaqItem[]> {
 const steps = [
   { title: "بياناتك", description: "أدخل اسمك ورقم هاتفك للتواصل بخصوص طلبك." },
   { title: "بيانات السفر", description: "أضف بيانات كل فرد من العائلة المسافرة." },
-  { title: "المستندات", description: "أرفق المستندات المطلوبة، أو أرسل الطلب وارفعها لاحقًا من صفحة التتبع." },
+  { title: "المستندات", description: "أرفق المستندات الأساسية، واستكمل مستندات القرابة لاحقًا من صفحة التتبع." },
   { title: "المراجعة والإرسال", description: "راجع بياناتك ثم أرسل الطلب لتصلك حالته وخطوته التالية أولًا بأول." },
 ];
 
@@ -202,7 +204,7 @@ export default async function SaudiFamilyVisitPage() {
         motionVideoUrl={heroMedia.motionVideoUrl}
       />
 
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <div className="grid gap-6 sm:grid-cols-3">
             <div className="rounded-3xl border border-accent/40 bg-accent/5 p-6 text-center">
@@ -235,7 +237,7 @@ export default async function SaudiFamilyVisitPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="خطوات بسيطة" title="كيف تقدّم طلبك؟" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -254,7 +256,7 @@ export default async function SaudiFamilyVisitPage() {
         </Container>
       </section>
 
-      <section className="py-24">
+      <section className="py-12">
         <Container>
           <SectionHeading
             eyebrow="المستندات المطلوبة"
@@ -294,7 +296,7 @@ export default async function SaudiFamilyVisitPage() {
         </Container>
       </section>
 
-      <section className="bg-section py-24">
+      <section className="bg-section py-12">
         <Container>
           <SectionHeading eyebrow="لماذا نسائم الحرمين" title="كيف نساعدك في هذا الطلب تحديدًا" />
           <Stagger className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -313,11 +315,11 @@ export default async function SaudiFamilyVisitPage() {
         </Container>
       </section>
 
-      <section id="book" className="scroll-mt-24 py-24">
+      <section id="book" className="scroll-mt-24 py-12">
         <Container>
           <SectionHeading eyebrow="ابدأ الآن" title="قدّم طلب الزيارة العائلية" />
           <div className="mt-12">
-            <ServiceIntakeWizard service="visa" initialServiceCode={VISA_CODE} />
+            {visaType?.applicationForm ? <ApplicationForm visaTypeId={visaType.id} serviceId={visaType.serviceId} serviceName={visaType.name} photo="place-family" /> : <ServiceIntakeWizard service="visa" initialServiceCode={VISA_CODE} />}
           </div>
         </Container>
       </section>
@@ -326,7 +328,7 @@ export default async function SaudiFamilyVisitPage() {
 
       <RelatedServices items={relatedVisaTypes} />
 
-      <section className="py-16">
+      <section className="py-9">
         <Container>
           <div className="rounded-3xl border border-border bg-card p-8 text-center shadow-sm">
             <h2 className="text-xl font-bold text-foreground">تحتاج مساعدة؟</h2>

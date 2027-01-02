@@ -24,6 +24,10 @@ type PackageService = {
   processingTime?: string | null;
   features?: string[] | null;
   imageKey?: string | null;
+  durationDays?: number | null;
+  departureDate?: string | null;
+  returnDate?: string | null;
+  terms?: string | null;
 } & Partial<PricingFields>;
 
 type PackageForm = PricingFields & {
@@ -40,6 +44,10 @@ type PackageForm = PricingFields & {
   kind: "" | UmrahPackageKind;
   included: string;
   excluded: string;
+  durationDays: string;
+  departureDate: string;
+  returnDate: string;
+  terms: string;
   active: boolean;
 };
 
@@ -57,6 +65,10 @@ const empty: PackageForm = {
   kind: "",
   included: "",
   excluded: "",
+  durationDays: "",
+  departureDate: "",
+  returnDate: "",
+  terms: "",
   active: true,
   ...emptyPricing,
 };
@@ -84,6 +96,10 @@ function formFromPackage(item: PackageService): PackageForm {
     kind: umrahPackageDetails(item.features).kind ?? "",
     included: splitFeatures(item.features, "INCLUDED"),
     excluded: splitFeatures(item.features, "EXCLUDED"),
+    durationDays: item.durationDays ? String(item.durationDays) : "",
+    departureDate: item.departureDate ? item.departureDate.slice(0, 10) : "",
+    returnDate: item.returnDate ? item.returnDate.slice(0, 10) : "",
+    terms: item.terms ?? "",
     active: item.active,
     ...pricingFrom(item),
   };
@@ -161,6 +177,11 @@ export function UmrahPackageManager() {
         pricingMode: form.pricingMode,
         priceUnit: form.priceUnit,
         paymentAfterDocumentReview: form.paymentAfterDocumentReview,
+        // Package facts (dates, duration, terms). Empty = not set.
+        durationDays: form.durationDays ? Number(form.durationDays) : null,
+        departureDate: form.departureDate || null,
+        returnDate: form.returnDate || null,
+        terms: form.terms || null,
       });
       const payload = editingId
         ? await adminRequest<{ data: PackageService }>(`/services/${editingId}`, { method: "PATCH", body })
@@ -230,10 +251,14 @@ export function UmrahPackageManager() {
       <label className="text-sm font-bold">عدد الليالي<input value={form.nights} onChange={(e) => setForm({ ...form, nights: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
       <label className="text-sm font-bold">النقل<input value={form.transport} onChange={(e) => setForm({ ...form, transport: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
       <label className="text-sm font-bold">التأشيرة<input value={form.visa} onChange={(e) => setForm({ ...form, visa: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
+      <label className="text-sm font-bold">عدد الأيام<input data-testid="umrah-package-duration-days" type="number" min="1" max="120" value={form.durationDays} onChange={(e) => setForm({ ...form, durationDays: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" /></label>
+      <label className="text-sm font-bold">تاريخ المغادرة<input data-testid="umrah-package-departure" type="date" value={form.departureDate} onChange={(e) => setForm({ ...form, departureDate: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" dir="ltr" /></label>
+      <label className="text-sm font-bold">تاريخ العودة<input data-testid="umrah-package-return" type="date" value={form.returnDate} onChange={(e) => setForm({ ...form, returnDate: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal" dir="ltr" /></label>
       <label className="text-sm font-bold">العملة<select value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })} className="mt-2 h-10 w-full rounded-xl border border-border bg-background px-3 font-normal"><option value="SAR">SAR</option><option value="USD">USD</option><option value="AED">AED</option><option value="EUR">EUR</option></select></label>
       <PricingModeFields value={pricingFrom(form)} onChange={(next) => setForm({ ...form, ...next })} />
       <label className="flex items-center gap-2 self-end text-sm font-bold"><input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />ظاهرة للعملاء</label>
       <label className="sm:col-span-2 lg:col-span-3 text-sm font-bold">الوصف<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="mt-2 min-h-20 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
+      <label className="sm:col-span-2 lg:col-span-3 text-sm font-bold">شروط الباقة<textarea data-testid="umrah-package-terms" value={form.terms} onChange={(e) => setForm({ ...form, terms: e.target.value })} className="mt-2 min-h-20 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
       <label className="text-sm font-bold">الخدمات المشمولة<textarea placeholder="سطر لكل خدمة" value={form.included} onChange={(e) => setForm({ ...form, included: e.target.value })} className="mt-2 min-h-24 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
       <label className="text-sm font-bold">الخدمات غير المشمولة<textarea placeholder="سطر لكل خدمة" value={form.excluded} onChange={(e) => setForm({ ...form, excluded: e.target.value })} className="mt-2 min-h-24 w-full rounded-xl border border-border bg-background p-3 font-normal" /></label>
       <div className="flex items-end gap-2"><Button type="submit" disabled={working}>{working ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}{editingId ? "حفظ التعديلات" : "حفظ الباقة"}</Button>{editingId ? <Button type="button" variant="outline" onClick={reset}>إلغاء</Button> : null}</div>

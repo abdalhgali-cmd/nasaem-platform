@@ -23,7 +23,7 @@ const JOURNEYS = [
   { name: "flights", service: "SVC-FLIGHT", kind: "FLIGHT", execution: "جارٍ إصدار تذكرة الطيران", testRequirement: true },
   { name: "ferries", service: "SVC-FERRY", kind: "FERRY", execution: "جارٍ إصدار تذكرة العبّارة", testRequirement: true },
   { name: "hotels", service: "SVC-HOTEL", kind: "HOTEL", execution: "جارٍ تأكيد حجز الفندق", testRequirement: true },
-  { name: "Umrah", service: "SVC-UMRAH", kind: "UMRAH", execution: "جارٍ إصدار التأشيرة" },
+  { name: "Umrah", service: "SVC-UMRAH", kind: "UMRAH", execution: "في انتظار صدور التأشيرة" },
   { name: "family visit", visaType: "VISA-FAMILY-VISIT", kind: "FAMILY_VISIT", execution: "جارٍ استخراج تأشيرة الزيارة العائلية" },
   { name: "Egypt clearance", visaType: "VISA-EGYPT-CLEARANCE", kind: "EGYPT_CLEARANCE", execution: "جارٍ استخراج الموافقة الأمنية", travelPlan: true },
   { name: "dynamically configured visa", dynamicVisa: true, kind: "VISA", execution: "جارٍ استخراج التأشيرة" },
@@ -32,7 +32,7 @@ const JOURNEYS = [
 function answerFor(requirement) {
   if (requirement.type === "NUMBER") return 1;
   if (requirement.type === "YES_NO") return false;
-  if (requirement.type === "DATE") return "2026-12-01";
+  if (requirement.type === "DATE") return new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
   if (requirement.type === "SELECT") {
     const first = (requirement.options || [])[0];
     return typeof first === "string" ? first : first?.value ?? first?.label;
@@ -186,6 +186,14 @@ describe("service journeys: request -> documents -> quote -> payment -> executio
       assert.equal((await tracked(id)).progress.stage, "QUOTE_PENDING");
       const tracker = await trackingAgent();
       assert.equal((await tracker.post(`/api/tracking/requests/${id}/invoice/approve`).send({ invoiceVersion: await quoteVersion(tracker, id) })).status, 200);
+      if (journey.kind === "FLIGHT") {
+        // Flights: an agreed price is not enough; payment opens with the reservation.
+        assert.equal((await tracked(id)).progress.stage, "AWAITING_RESERVATION");
+        const early = await tracker.post(`/api/tracking/requests/${id}/payment-receipt`).field("label", "إثبات الدفع").attach("file", PDF(), { filename: "receipt.pdf", contentType: "application/pdf" });
+        assert.equal(early.status, 409, JSON.stringify(early.body));
+        const reserved = await employee.post(`/api/contact-requests/${id}/flight/reserve`).send({ pnr: `J${Date.now().toString(36).toUpperCase().slice(-6)}`, deadline: new Date(Date.now() + 86_400_000).toISOString(), total: 250, currency: "USD", seatsConfirmed: true });
+        assert.equal(reserved.status, 200, JSON.stringify(reserved.body));
+      }
       assert.equal((await tracked(id)).progress.stage, "AWAITING_PAYMENT");
 
       // execution cannot be recorded before the payment is accepted

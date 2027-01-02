@@ -114,6 +114,9 @@ enum RequirementScope {
   CUSTOMER
   TRAVELER
   CASE
+  // Once per Umrah guarantor (the guarantor's residence permit): a request
+  // with several guarantors needs one file for each.
+  GUARANTOR
 }
 
 // The smallest operator set needed to express "only ask/require this if a
@@ -128,6 +131,9 @@ enum RequirementConditionOperator {
 }
 
 model Organization {
+  financeEntries FinanceEntry[]
+  treasuryEvents TreasuryEvent[]
+  financeControls FinanceControl[]
   id        String   @id @default(cuid())
   slug      String   @unique
   name      String
@@ -135,13 +141,14 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  branches        Branch[]
-  users           User[]
-  customers       Customer[]
-  orders          Order[]
-  contactRequests ContactRequest[]
-  activityLogs    ActivityLog[]
-  intakeDrafts    IntakeDraft[]
+  branches         Branch[]
+  users            User[]
+  customers        Customer[]
+  orders           Order[]
+  contactRequests  ContactRequest[]
+  activityLogs     ActivityLog[]
+  intakeDrafts     IntakeDraft[]
+  staffDepartments StaffDepartment[]
 }
 
 model Branch {
@@ -393,6 +400,9 @@ model ProviderSubmissionDocument {
 }
 
 model User {
+  financeEntries FinanceEntry[]
+  treasuryEvents TreasuryEvent[]
+  financeControls FinanceControl[]
   id             String     @id @default(cuid())
   employeeNo     String     @unique
   fullName       String
@@ -406,6 +416,13 @@ model User {
   // Bumped when the account is deactivated or its password changes; staff
   // tokens carry it as `sv` and stop working once it moves on.
   sessionVersion Int        @default(0)
+  // Independent financial authorization of an EMPLOYEE (super admin only,
+  // audited): the finance routes open to them as they do to an accountant.
+  financeAccess  Boolean    @default(false)
+  // Weekly working hours for assignment (staff-departments/work-schedule.js):
+  // { "0": [{ "from": "09:00", "to": "17:00" }], … } Khartoum time, 0 = Sunday.
+  // Null: no hours recorded, never "off duty".
+  workSchedule   Json?
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
@@ -433,6 +450,7 @@ model User {
   caseTasksCreated                   CaseTask[]                  @relation("CaseTaskCreatedBy")
   caseNotesAuthored                  CaseNote[]                  @relation("CaseNoteAuthor")
   revokedTokens                      RevokedStaffToken[]
+  departmentMemberships              StaffDepartmentMember[]
 
   @@index([role])
   @@index([status])
@@ -502,17 +520,18 @@ model Customer {
   @@index([phone])
   @@index([email])
   @@index([organizationId])
+  savedTravelers SavedTraveler[]
 }
 
 model Service {
-  id                         String   @id @default(cuid())
-  code                       String   @unique
+  id                         String    @id @default(cuid())
+  code                       String    @unique
   name                       String
   category                   String
   description                String?
-  basePrice                  Decimal  @db.Decimal(12, 2)
-  currency                   String   @default("SAR")
-  active                     Boolean  @default(true)
+  basePrice                  Decimal   @db.Decimal(12, 2)
+  currency                   String    @default("SAR")
+  active                     Boolean   @default(true)
   // Platform 3.0 Phase 3 (Dynamic Service Catalog) — admin-configurable
   // display metadata. iconKey/imageKey mirror HomepageSection's pattern
   // exactly: iconKey is validated against the shared ICON_KEYS allow-list
@@ -520,7 +539,7 @@ model Service {
   // (`service-image-<id>`) set only after a successful image upload.
   // features is a small array of short bullet strings, not a separate
   // table — nothing here needs its own identity, ordering or relations.
-  sortOrder                  Int      @default(0)
+  sortOrder                  Int       @default(0)
   iconKey                    String?
   imageKey                   String?
   features                   Json?
@@ -534,7 +553,7 @@ model Service {
   // motionVideoKey so an admin can enable motion without needing an upload.
   heroImageKey               String?
   heroImageMobileKey         String?
-  motionEnabled              Boolean  @default(false)
+  motionEnabled              Boolean   @default(false)
   motionVideoKey             String?
   // Platform 3.0 Phase 8 (Security Approvals) — same free-text rationale
   // as VisaType.processingTime: wording varies too much ("same day",
@@ -549,11 +568,23 @@ model Service {
   // paymentAfterDocumentReview: for FIXED, payment opens only once the
   // documents are approved, at the same accepted price.
   // Plain strings validated in code (services/visa-types validators).
-  pricingMode                String   @default("QUOTE")
-  priceUnit                  String   @default("PER_REQUEST")
-  paymentAfterDocumentReview Boolean  @default(false)
-  createdAt                  DateTime @default(now())
-  updatedAt                  DateTime @updatedAt
+  pricingMode                String    @default("QUOTE")
+  priceUnit                  String    @default("PER_REQUEST")
+  paymentAfterDocumentReview Boolean   @default(false)
+  // Umrah packages (owner brief 2026-12-13, phases 1 and 8): the trip's
+  // length, dates and terms shown on the package, and its seats. A flight/sea
+  // request reserves one seat per pilgrim at submission, under a conditional
+  // update, so a package is never oversold; a cancelled/rejected request
+  // gives its seats back. seatsTotal null = no seat limit.
+  durationDays               Int?
+  departureDate              DateTime?
+  returnDate                 DateTime?
+  terms                      String?
+  // Unused since 2026-12-14 (owner: no automatic seat holds); kept, not dropped.
+  seatsTotal                 Int?
+  seatsReserved              Int       @default(0)
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   orderItems      OrderItem[]
   workflows       Workflow[]
@@ -708,16 +739,20 @@ model Workflow {
 }
 
 model Order {
-  id             String              @id @default(cuid())
-  orderNumber    String              @unique
-  customerId     String
-  assignedUserId String?
-  branchId       String?
-  status         OrderStatus         @default(NEW)
-  paymentStatus  PaymentStatus       @default(UNPAID)
-  priority       String              @default("NORMAL")
-  totalAmount    Decimal             @db.Decimal(12, 2)
-  currency       String              @default("SAR")
+  id                        String              @id @default(cuid())
+  orderNumber               String              @unique
+  customerId                String
+  assignedUserId            String?
+  branchId                  String?
+  status                    OrderStatus         @default(NEW)
+  paymentStatus             PaymentStatus       @default(UNPAID)
+  priority                  String              @default("NORMAL")
+  totalAmount               Decimal             @db.Decimal(12, 2)
+  currency                  String              @default("SAR")
+  // Customer self-checkout only: durable retry identity, scoped to its owner.
+  // Staff and historical orders keep these nullable fields unset.
+  selfSubmissionKey         String?
+  selfSubmissionFingerprint String?
   // Coupon system (see backend/src/modules/coupons). All nullable and set
   // exactly once, at order-creation time, by applyCouponToOrder() —
   // never edited afterwards. These are a point-in-time SNAPSHOT of the
@@ -728,14 +763,14 @@ model Order {
   // historical facts). totalAmount keeps its existing meaning (the actual
   // amount owed/charged); originalAmount is the pre-discount subtotal —
   // absent (null) on every order that never used a coupon.
-  couponId       String?
-  couponCode     String?
-  discountType   CouponDiscountType?
-  discountValue  Decimal?            @db.Decimal(12, 2)
-  originalAmount Decimal?            @db.Decimal(12, 2)
-  discountAmount Decimal?            @db.Decimal(12, 2)
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
+  couponId                  String?
+  couponCode                String?
+  discountType              CouponDiscountType?
+  discountValue             Decimal?            @db.Decimal(12, 2)
+  originalAmount            Decimal?            @db.Decimal(12, 2)
+  discountAmount            Decimal?            @db.Decimal(12, 2)
+  createdAt                 DateTime            @default(now())
+  updatedAt                 DateTime            @updatedAt
 
   organizationId String @default("org_nasaem_default")
 
@@ -753,6 +788,7 @@ model Order {
   umrahGroupMember UmrahGroupMember[]
   couponUsage      CouponUsage?
 
+  @@unique([customerId, selfSubmissionKey])
   @@index([customerId])
   @@index([assignedUserId])
   @@index([branchId])
@@ -908,11 +944,12 @@ model Payment {
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
 
-  order      Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  reviewedBy User?     @relation("PaymentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
-  createdBy  User?     @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  refundOf   Payment?  @relation("PaymentRefunds", fields: [refundOfPaymentId], references: [id], onDelete: Restrict)
-  refunds    Payment[] @relation("PaymentRefunds")
+  order      Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewedBy User?           @relation("PaymentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  createdBy  User?           @relation("PaymentCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  refundOf   Payment?        @relation("PaymentRefunds", fields: [refundOfPaymentId], references: [id], onDelete: Restrict)
+  refunds    Payment[]       @relation("PaymentRefunds")
+  receipt    PaymentReceipt?
 
   @@index([refundOfPaymentId])
   @@index([kind])
@@ -1045,6 +1082,7 @@ model FerryOperator {
   updatedAt DateTime @updatedAt
 
   schedules FerrySchedule[]
+  fares     FerryFare[]
 
   @@index([active])
   @@index([sortOrder])
@@ -1072,12 +1110,239 @@ model FerrySchedule {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  operator FerryOperator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  // A sailing with a vessel is bookable on its own (ferries/ferry-booking.js):
+  // its price comes from FerryFare and basePrice stays 0.
+  vesselId      String?
+  arriveBy      String?
+  status        String   @default("SCHEDULED")
+  // Classes staff have closed on this sailing (no seat count is kept).
+  closedClasses String[] @default([])
+  notes         String?
 
+  operator FerryOperator         @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  vessel   FerryVessel?          @relation(fields: [vesselId], references: [id], onDelete: Restrict)
+  fares    FerryFare[]
+  messages FerrySailingMessage[]
+  requests ContactRequest[]
+
+  // One sailing of a vessel in a direction per day: the same timetable twice adds nothing.
+  @@unique([vesselId, origin, destination, travelDate])
   @@index([operatorId])
   @@index([active])
   @@index([travelDate])
   @@index([sortOrder])
+}
+
+// A ship and what may be sold on it. Its operator is chosen per sailing: the
+// owner has not stated one for every vessel.
+model FerryVessel {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  name        String
+  nameEn      String?
+  // Keys of FERRY_CLASSES (ferries/ferry-catalog.js).
+  classes     String[]
+  // One file with the whole group's tickets (otherwise one per passenger).
+  groupTicket Boolean  @default(false)
+  infantBelow Int      @default(2)
+  adultFrom   Int      @default(12)
+  // Shown to the customer before asking for a change or a cancellation.
+  changeTerms String?
+  cancelTerms String?
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  schedules FerrySchedule[]
+  fares     FerryFare[]
+}
+
+// A fare: never edited, only ended or replaced by a newer one. The most
+// specific wins (this sailing, then this operator, then the vessel).
+model FerryFare {
+  id              String    @id @default(cuid())
+  vesselId        String
+  operatorId      String?
+  scheduleId      String?
+  origin          String
+  destination     String
+  classKey        String
+  adult           Decimal   @db.Decimal(12, 2)
+  child           Decimal?  @db.Decimal(12, 2)
+  infant          Decimal?  @db.Decimal(12, 2)
+  currency        String
+  // Sailing dates it covers.
+  validFrom       DateTime  @db.Date
+  validTo         DateTime? @db.Date
+  endedAt         DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  vessel   FerryVessel    @relation(fields: [vesselId], references: [id], onDelete: Cascade)
+  operator FerryOperator? @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  schedule FerrySchedule? @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([vesselId, classKey])
+}
+
+// An uploaded monthly timetable: its rows wait here for a person's review
+// and nothing is sold before it is published.
+model FerryScheduleImport {
+  id                String    @id @default(cuid())
+  fileName          String
+  storagePath       String
+  mimeType          String
+  // SHEET (rows were read) or DOCUMENT (PDF/image: rows are typed by hand).
+  source            String
+  status            String    @default("REVIEW")
+  rows              Json
+  result            Json?
+  createdByUserId   String?
+  publishedByUserId String?
+  publishedAt       DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+}
+
+// A message staff wrote to everyone booked on a sailing. Each request's
+// delivery is its own CustomerMessageDelivery row (kind EVENT:FERRY_SAILING:<id>).
+model FerrySailingMessage {
+  id              String   @id @default(cuid())
+  scheduleId      String
+  event           String
+  body            String
+  recipients      Int      @default(0)
+  idempotencyKey  String?  @unique
+  createdByUserId String?
+  createdAt       DateTime @default(now())
+
+  schedule FerrySchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@index([scheduleId])
+}
+
+// The preliminary reservation of a flight request. Payment opens only while
+// it is RESERVED and inside its deadline (flight-reservations/flight-policy.js).
+model FlightReservation {
+  id                 String    @id @default(cuid())
+  contactRequestId   String    @unique
+  organizationId     String
+  // VERIFYING | RESERVATION_PENDING | RESERVED | EXPIRED | UNAVAILABLE | MANUAL_REVIEW | LEGACY
+  status             String    @default("RESERVATION_PENDING")
+  provider           String    @default("MANUAL")
+  // The chosen flights as they were offered: [{ from, to, date, offer }].
+  legs               Json
+  // What the customer saw before the reservation (indicative).
+  indicativeTotal    Decimal?  @db.Decimal(14, 2)
+  indicativeCurrency String?
+  // The airline's reservation reference and the time it lapses.
+  pnr                String?
+  deadline           DateTime?
+  previousTotal      Decimal?  @db.Decimal(14, 2)
+  previousCurrency   String?
+  reviewReason       String?
+  confirmedAt        DateTime?
+  confirmedByUserId  String?
+  expiredAt          DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  contactRequest ContactRequest             @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  attempts       FlightReservationAttempt[]
+
+  @@index([status, deadline])
+}
+
+// One call to an airline system to reserve. Written before the call, so a lost
+// answer is looked up again and never sent twice.
+model FlightReservationAttempt {
+  id            String    @id @default(cuid())
+  reservationId String
+  provider      String
+  operationKey  String    @unique
+  // SENT | CONFIRMED | FAILED | UNKNOWN
+  state         String    @default("SENT")
+  detail        String?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+
+  reservation FlightReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([reservationId])
+}
+
+// The health of each airline source, and the agency's switches for it.
+model FlightProviderState {
+  code                String    @id
+  // Automatic ticketing stays off until the owner turns it on for a verified link.
+  autoTicketing       Boolean   @default(false)
+  lastSuccessAt       DateTime?
+  lastErrorAt         DateTime?
+  lastError           String?
+  consecutiveFailures Int       @default(0)
+  suspendedUntil      DateTime?
+  updatedAt           DateTime  @updatedAt
+}
+
+// The durable queue of schedule reads: one row per source, route and month.
+model FlightSyncJob {
+  id            String    @id @default(cuid())
+  provider      String
+  origin        String
+  destination   String
+  // First day of the window it reads, and how many days.
+  windowStart   DateTime  @db.Date
+  windowDays    Int       @default(7)
+  highDemand    Boolean   @default(false)
+  status        String    @default("QUEUED")
+  attempts      Int       @default(0)
+  nextRunAt     DateTime
+  startedAt     DateTime?
+  lastSuccessAt DateTime?
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([provider, origin, destination, windowStart])
+  @@index([status, nextRunAt])
+}
+
+// Changing or cancelling a ticket (ferry, flight): the customer asks, staff
+// state the exact amounts, the customer agrees, then it is carried out
+// (ticket-cases/ticket-cases.service.js). One open case per request (partial
+// unique index in the migration).
+model TicketCase {
+  id                String    @id @default(cuid())
+  organizationId    String
+  contactRequestId  String
+  kind              String
+  status            String    @default("REQUESTED")
+  source            String    @default("CUSTOMER")
+  travelerIds       String[]  @default([])
+  requested         Json
+  reason            String?
+  // The amounts offered to the customer: { lines, total, refundable, currency, conditions }.
+  quote             Json?
+  quotedAt          DateTime?
+  quotedByUserId    String?
+  acceptedAt        DateTime?
+  // Where to send the refund. Finance only; masked once the money is sent.
+  bank              Json?
+  supplierReference String?
+  completedAt       DateTime?
+  completedByUserId String?
+  refundId          String?   @unique
+  refundFile        Json?
+  note              String?
+  idempotencyKey    String?   @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([organizationId, status, createdAt])
 }
 
 // Platform 3.0 Phase 10 (Airline Directory). A standalone reference
@@ -1151,9 +1416,23 @@ model UmrahGroup {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  members UmrahGroupMember[]
+  organizationId String    @default("org_nasaem_default")
+  // PLANNED (staff only) → PUBLISHED (customers see it) → POSTPONED (its
+  // dates were moved) → COMPLETED. umrah-groups/umrah-group-schedule.js.
+  status         String    @default("PLANNED")
+  mode           String?
+  departureAt    DateTime?
+  returnAt       DateTime?
+  publishedAt    DateTime?
+
+  members   UmrahGroupMember[]
+  requests  ContactRequest[]
+  events    UmrahGroupEvent[]
+  changes   UmrahGroupScheduleChange[]
+  suppliers UmrahGroupSupplier[]
 
   @@index([travelDate])
+  @@index([organizationId, status])
 }
 
 model UmrahGroupMember {
@@ -1298,7 +1577,8 @@ model UmrahQueueEntry {
 }
 
 model ContactRequest {
-  umrahQueueEntry UmrahQueueEntry?
+  shiftHandoffs ShiftHandoff[]
+  umrahQueueEntry          UmrahQueueEntry?
   id                       String                      @id @default(cuid())
   // Client-generated key for one submission (the mobile app keeps it across
   // retries): a retried POST returns the request already created instead of
@@ -1380,6 +1660,8 @@ model ContactRequest {
   // Staff priority (LOW | NORMAL | HIGH | URGENT), set by staff with dueAt
   // (case-priority PATCH); orders the work queues, never shown to customers.
   priority               String                      @default("NORMAL")
+  // Waiting for an available employee of its department (auto-assign.js).
+  assignmentQueuedAt     DateTime?
   // Egypt security approval. The canonical travel (entry) date: one typed,
   // indexed date that schedules the staff reminders and the travel queue
   // (intakeData.egyptTravel.entryDate is kept equal for older clients).
@@ -1411,11 +1693,31 @@ model ContactRequest {
   selectedOfferId        String?                     @unique
   selectedOffer          ContactRequestOffer?        @relation("SelectedOffer", fields: [selectedOfferId], references: [id], onDelete: SetNull)
   travelers              Traveler[]
+  guarantors             UmrahGuarantor[]
+  refunds                ContactRequestRefund[]
+  umrahTravelPlan        UmrahTravelPlan?
+  // Seats this request holds on its package (flight/sea); 0 once released.
+  seatsHeld              Int                         @default(0)
   providerSubmissions    ProviderSubmission[]
   tasks                  CaseTask[]
   notes                  CaseNote[]
   notifications          Notification[]
   customerMessages       CustomerMessageDelivery[]
+  serviceChanges         ServiceChangeRequest[]
+  supportingDocuments    SupportingDocument[]
+  biometricAppointments  BiometricAppointment[]
+  ticketCases            TicketCase[]
+  // The sailing this request is booked on (ferries).
+  ferryScheduleId        String?
+  ferrySchedule          FerrySchedule?              @relation(fields: [ferryScheduleId], references: [id], onDelete: SetNull)
+  // The airline reservation behind a flight request (flight-reservations/).
+  flightReservation      FlightReservation?
+  expedites              RequestExpedite[]
+  supportConversations   SupportConversation[]
+  // Umrah packages: the group this request's pilgrims travel with.
+  umrahGroupId           String?
+  umrahGroup             UmrahGroup?                 @relation(fields: [umrahGroupId], references: [id], onDelete: SetNull)
+  reconciliations        PaymentReconciliation[]
 
   @@unique([parentRequestId, linkKind])
   @@index([status])
@@ -1427,6 +1729,8 @@ model ContactRequest {
   @@index([organizationId])
   @@index([assignedUserId])
   @@index([travelEntryDate])
+  @@index([umrahGroupId])
+  @@index([ferryScheduleId])
 }
 
 // Smart Case Operations — Release A. A person the request/case is for, once
@@ -1438,23 +1742,23 @@ model ContactRequest {
 // for requests that don't use this structured form. Each traveler owns their
 // own documents independently via ContactRequestDocument.travelerId below.
 model Traveler {
-  id               String    @id @default(cuid())
-  contactRequestId String
-  fullName         String
-  passportNo       String?
-  nationality      String?
-  birthDate        DateTime?
-  gender           Gender?
+  id                 String          @id @default(cuid())
+  contactRequestId   String
+  fullName           String
+  passportNo         String?
+  nationality        String?
+  birthDate          DateTime?
+  gender             Gender?
   // The traveler this request's own submitting customer corresponds to
   // ("لي") — at most one per request, enforced at the API layer. Every
   // other traveler is "لشخص آخر"/"لعدة أشخاص".
-  isPrimary        Boolean   @default(false)
-  sortOrder        Int       @default(0)
+  isPrimary          Boolean         @default(false)
+  sortOrder          Int             @default(0)
   // The traveler in the original request this one was copied from (the
   // optional Umrah ticket inquiry's pilgrims). Null for every traveler that
   // is not such a copy, and for inquiries opened before this link existed:
   // those are never matched to a pilgrim by name or order.
-  sourceTravelerId String?
+  sourceTravelerId   String?
   // Umrah only: where this pilgrim's visa stands while it is being processed
   // (staff-set; null = never set, shown as pending / in progress by the
   // request's own execution state). "Issued" is never stored: it is derived
@@ -1465,16 +1769,55 @@ model Traveler {
   visaFollowUpAt     DateTime?
   visaStateChangedAt DateTime?
   visaStateChangedBy String?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
+  // Umrah: the guarantor this pilgrim travels under (at most seven per
+  // guarantor, see umrah/umrah-guarantors.js) and the passport/visa facts
+  // staff record. All nullable: older requests and other services leave them empty.
+  guarantorId        String?
+  passportIssueDate  DateTime?
+  passportExpiry     DateTime?
+  visaNumber         String?
+  // Staff only: a note about this traveler's own file.
+  staffNote          String?
+  visaIssuedAt       DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   contactRequest   ContactRequest           @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  guarantor        UmrahGuarantor?          @relation(fields: [guarantorId], references: [id], onDelete: SetNull)
   documents        ContactRequestDocument[]
   sourceTraveler   Traveler?                @relation("TravelerSource", fields: [sourceTravelerId], references: [id], onDelete: SetNull)
   derivedTravelers Traveler[]               @relation("TravelerSource")
 
   @@index([contactRequestId])
   @@index([sourceTravelerId])
+  @@index([guarantorId])
+}
+
+// An Umrah request's guarantor: the Saudi resident whose residence permit
+// (iqama) sponsors up to seven pilgrims of the request. A request may have
+// several. The iqama number is unique within the request (nulls allowed for
+// requests migrated from the single guarantorPhone field). `extraction` holds
+// an OCR suggestion only; nothing in it is applied without a person confirming.
+model UmrahGuarantor {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  organizationId   String
+  fullName         String?
+  phone            String?
+  iqamaNumber      String?
+  iqamaExpiry      DateTime?
+  sortOrder        Int       @default(0)
+  extraction       Json?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest           @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  travelers      Traveler[]
+  documents      ContactRequestDocument[]
+
+  @@unique([contactRequestId, iqamaNumber])
+  @@index([contactRequestId])
+  @@index([organizationId, iqamaNumber])
 }
 
 enum UmrahVisaState {
@@ -1482,6 +1825,8 @@ enum UmrahVisaState {
   IN_PROGRESS
   DELAYED
   REJECTED
+  EXTERNAL_AUTHORITY
+  NEEDS_REVIEW
 }
 
 enum ContactRequestDocumentStatus {
@@ -1559,37 +1904,37 @@ model IntakeDraft {
 }
 
 model ContactRequestDocument {
-  id                String                       @id @default(cuid())
+  id                  String                       @id @default(cuid())
   // Nullable since Release B: a document uploaded during an intake draft
   // has no ContactRequest yet (draftId below holds it instead), and is
   // re-pointed here when the draft is submitted. Every pre-existing row
   // keeps its value, and every existing query by contactRequestId is
   // unaffected.
-  contactRequestId  String?
-  draftId           String?
-  label             String
-  fileName          String
-  storagePath       String
-  mimeType          String
-  sizeBytes         Int
-  status            ContactRequestDocumentStatus @default(PENDING)
-  reviewNote        String?
-  reviewedByUserId  String?
-  reviewedAt        DateTime?
+  contactRequestId    String?
+  draftId             String?
+  label               String
+  fileName            String
+  storagePath         String
+  mimeType            String
+  sizeBytes           Int
+  status              ContactRequestDocumentStatus @default(PENDING)
+  reviewNote          String?
+  reviewedByUserId    String?
+  reviewedAt          DateTime?
   // Smart Case Operations — Release A. Which traveler this document belongs
   // to (null for a CUSTOMER/CASE-scoped document, e.g. a general payment
   // receipt). onDelete: SetNull — deleting a traveler record must never
   // delete the customer's already-uploaded file.
-  travelerId        String?
+  travelerId          String?
   // Versioning: when a rejected document is replaced by a new upload for the
   // same requirement+traveler, the OLD row gets supersededAt set instead of
   // being deleted or mutated — history is preserved, and "the current
   // version" is simply the row (per requirement+traveler) with
   // supersededAt null. Null on every pre-existing row (all still current).
-  supersededAt      DateTime?
+  supersededAt        DateTime?
   // Smart Case Operations — Release F. Gates whether this document may
   // leave the platform in a provider package; see DocumentClassification.
-  classification    DocumentClassification       @default(CUSTOMER_DOCUMENT)
+  classification      DocumentClassification       @default(CUSTOMER_DOCUMENT)
   // Platform 3.0 Phase 6 (Attachment Engine) — links this upload to the
   // specific VisaRequirement checklist item it satisfies, so the upload
   // can actually be validated against that requirement's own allowedMime/
@@ -1598,30 +1943,40 @@ model ContactRequestDocument {
   // checklist (plain contact form, general attachments) keep working
   // unchanged. onDelete: SetNull — deleting a requirement definition must
   // never delete a customer's already-uploaded document.
-  requirementId     String?
+  requirementId       String?
   // Platform 3.0 Phase 7 (Passport OCR Configuration) — set only when the
   // linked VisaRequirement has ocrEnabled and the uploaded file is an
   // image. Purely informational/additive: nothing here is ever written
   // back onto authoritative data, and a failed/absent extraction never
   // blocks the upload itself (see maybeRunPassportOcr).
-  ocrResult         Json?
+  ocrResult           Json?
   // Image-quality hints for staff (blur, glare, darkness, crop, page check)
   // measured on the customer's device. Hints only — never a reason to refuse
   // a file — and never any text read from the passport.
-  qualitySignal     Json?
+  qualitySignal       Json?
   // Transfer receipts (FINANCIAL_DOCUMENT): what the customer says they paid,
   // validated by the server against the agency's eligible account and the
   // invoice version at upload — account snapshot, currency, amount, invoice
   // amount/currency/version, frozen rate. A claim to verify, never "paid".
-  paymentSettlement Json?
-  createdAt         DateTime                     @default(now())
-  updatedAt         DateTime                     @updatedAt
+  paymentSettlement   Json?
+  // Umrah: the guarantor this file belongs to (a GUARANTOR-scoped requirement,
+  // e.g. one residence permit per guarantor). SetNull, like travelerId.
+  guarantorId         String?
+  // Transfer receipts: the bank reference the customer typed (normalized) and
+  // the agency account it was paid into. Used to detect the same transfer
+  // presented for two requests; a duplicate blocks confirmation until an
+  // administrator overrides it with a reason.
+  transferReference   String?
+  settlementAccountId String?
+  createdAt           DateTime                     @default(now())
+  updatedAt           DateTime                     @updatedAt
 
   contactRequest      ContactRequest?              @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
   draft               IntakeDraft?                 @relation(fields: [draftId], references: [id], onDelete: Cascade)
   reviewedBy          User?                        @relation("ContactRequestDocumentReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
   requirement         VisaRequirement?             @relation(fields: [requirementId], references: [id], onDelete: SetNull)
   traveler            Traveler?                    @relation(fields: [travelerId], references: [id], onDelete: SetNull)
+  guarantor           UmrahGuarantor?              @relation(fields: [guarantorId], references: [id], onDelete: SetNull)
   providerSubmissions ProviderSubmissionDocument[]
 
   @@index([contactRequestId])
@@ -1630,6 +1985,7 @@ model ContactRequestDocument {
   @@index([reviewedByUserId])
   @@index([requirementId])
   @@index([travelerId])
+  @@index([settlementAccountId, transferReference])
 }
 
 // What a final file is. GENERAL: the service's final output (visa, ticket
@@ -1657,6 +2013,9 @@ model ContactRequestDeliverable {
   supersededAt      DateTime?
   // APPROVAL only: the issue date written on the approval (date only).
   issuedOn          DateTime?       @db.Date
+  // APPROVAL only: the end written on the document, when it states one;
+  // otherwise the months the customer bought count from issuedOn.
+  validUntil        DateTime?       @db.Date
   label             String
   fileName          String
   storagePath       String
@@ -1674,6 +2033,8 @@ model ContactRequestDeliverable {
   // "the request as a whole" and counts only for a request with at most one
   // traveler (legacy files keep their empty list; see the migration).
   travelerIds       String[]        @default([])
+  // Flights: the airline's ticket number (never the reservation reference).
+  ticketNumber      String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
@@ -1690,6 +2051,8 @@ model ContactRequestOffer {
   contactRequestId  String
   carrier           String
   description       String?
+  // Staff only (see Invoice.internalNote).
+  internalNote      String?
   amount            Decimal   @db.Decimal(12, 2)
   currency          String    @default("SAR")
   // Exchange rate frozen when the price was issued (1 unit of `currency` in
@@ -1730,6 +2093,13 @@ model Invoice {
   amountSdg         Decimal?      @db.Decimal(14, 2)
   rateFixedAt       DateTime?
   description       String?
+  // Staff only, never sent to a customer: how the price was worked out
+  // (supplier cost, rate, agency margin).
+  internalNote      String?
+  // The itemised price: [{ label, quantity, unitPrice, total }] in `currency`.
+  lines             Json?
+  // When the customer confirmed the SDG amount at a newer exchange rate.
+  rateConfirmedAt   DateTime?
   status            InvoiceStatus @default(PENDING)
   // Incremented on every revision of the price. A customer approves or
   // rejects one exact version (the one displayed to them); a decision on
@@ -1795,6 +2165,13 @@ model CustomerMessageDelivery {
   lastError         String?
   lastAttemptAt     DateTime?
   nextAttemptAt     DateTime?
+  // Request events (kind "EVENT:<name>:<ref>"): the text to send, kept for
+  // retries. The confirmation and receipt build theirs from the request.
+  body              String?
+  // What the provider's status webhook said after ACCEPTED (sent, delivered,
+  // read, failed). Only this may be shown as «وصلت»; ACCEPTED alone is not.
+  deliveryStatus    String?
+  deliveredAt       DateTime?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -1803,6 +2180,7 @@ model CustomerMessageDelivery {
   @@unique([contactRequestId, kind, channel])
   @@index([status])
   @@index([status, nextAttemptAt])
+  @@index([providerMessageId])
 }
 
 // Staff tokens revoked by logout. Keyed by the token's jti (or a SHA-256 of
@@ -1869,7 +2247,14 @@ model TravelReminder {
 // (kind PAYMENT_RECEIPT, channel EMAIL).
 model PaymentReceipt {
   id                 String    @id @default(cuid())
-  contactRequestId   String    @unique
+  // A paid request, or one confirmed payment of an order: exactly one is set.
+  contactRequestId   String?   @unique
+  paymentId          String?   @unique
+  // The number the customer knows the request / order by.
+  orderReference     String?
+  organizationId     String?
+  // Copied from the invoice when the payment is approved; never recomputed.
+  lines              Json?
   receiptNo          String    @unique
   amount             Decimal   @db.Decimal(12, 2)
   currency           String
@@ -1895,7 +2280,798 @@ model PaymentReceipt {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
-  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  contactRequest ContactRequest? @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+  payment        Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  corrections PaymentReceiptCorrection[]
 
   @@index([pdfStatus])
+  @@index([organizationId, paidAt])
+}
+
+// ---------------------------------------------------------------------------
+// «نسيم» WhatsApp assistant (modules/whatsapp-bot). Additive tables only: no
+// existing model changes. Staff ids are stored as plain ids (no relation) so
+// the User model is untouched; the admin API resolves names.
+// ---------------------------------------------------------------------------
+
+// One conversation per WhatsApp sender (wa_id, digits only). mode BOT: «نسيم»
+// answers; HUMAN: a staff member took over and the bot stays silent until a
+// staff member releases it (or the idle timeout returns it to BOT).
+model WaConversation {
+  id             String    @id @default(cuid())
+  waId           String    @unique
+  displayName    String?
+  customerId     String?
+  mode           String    @default("BOT")
+  assignedUserId String?
+  handoffReason  String?
+  handoffAt      DateTime?
+  needsAttention Boolean   @default(false)
+  // What the customer asked for so far (service, route, date, travelers…),
+  // merged turn by turn so a follow-up like «طيب بعد بكرة» keeps the route.
+  slots          Json?
+  lastInboundAt  DateTime?
+  lastMessageAt  DateTime?
+  // Claimed while one worker answers this conversation, so two workers (or
+  // two quick webhooks) never answer the same messages twice.
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  messages WaMessage[]
+
+  @@index([mode])
+  @@index([lastMessageAt])
+}
+
+// direction INBOUND: status RECEIVED → PROCESSED | SKIPPED | FAILED.
+// direction OUTBOUND: status PENDING → SENT | FAILED | EXPIRED.
+// waMessageId is Meta's id: unique, so a webhook delivered twice is stored
+// once. botReplyForId is unique, so one inbound message gets at most one bot
+// reply even when two workers race.
+model WaMessage {
+  id             String    @id @default(cuid())
+  conversationId String
+  direction      String
+  author         String
+  kind           String    @default("TEXT")
+  waMessageId    String?   @unique
+  body           String?
+  transcript     String?
+  mediaId        String?
+  status         String
+  intent         String?
+  botReplyForId  String?   @unique
+  staffUserId    String?
+  attempts       Int       @default(0)
+  nextAttemptAt  DateTime?
+  error          String?
+  // Internal only (never sent to the customer): the cost/margin breakdown
+  // behind a quoted price, the parser used, the merged inbound ids.
+  meta           Json?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  conversation WaConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([direction, status, nextAttemptAt])
+  @@index([createdAt])
+  @@index([sentAt])
+}
+
+// A purchase fare observed by a price monitor (Tarco / Badr local monitors,
+// or staff). totalAmount is what the ticket costs on that agent account;
+// netAmount, when the monitor reads it from the statement, is what the agency
+// actually owes after commission (preferred as the cost). Never shown to a
+// customer. quoteKey makes a re-sent observation update instead of duplicate.
+model SupplierFare {
+  id                String    @id @default(cuid())
+  quoteKey          String    @unique
+  source            String
+  account           String
+  airlineCode       String
+  origin            String
+  destination       String
+  departDate        DateTime  @db.Date
+  flightNumber      String?
+  cabin             String?
+  baseAmount        Decimal?  @db.Decimal(14, 2)
+  taxAmount         Decimal?  @db.Decimal(14, 2)
+  totalAmount       Decimal   @db.Decimal(14, 2)
+  netAmount         Decimal?  @db.Decimal(14, 2)
+  currency          String
+  seatsAvailable    Int?
+  available         Boolean   @default(true)
+  observedAt        DateTime
+  // ADULT | CHILD | INFANT
+  passengerType     String    @default("ADULT")
+  // ACTIVE | QUARANTINED (held for review, never quoted) | APPROVED | REJECTED
+  reviewStatus      String    @default("ACTIVE")
+  reviewReason      String?
+  reviewedById      String?
+  reviewedAt        DateTime?
+  raw               Json?
+  // Flight details, only when the monitor read them (never filled in by us).
+  departTime        String?
+  arriveTime        String?
+  durationMinutes   Int?
+  stops             Int?
+  connectionMinutes Int?
+  baggage           String?
+  conditions        String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([origin, destination, departDate])
+  @@index([observedAt])
+  @@index([reviewStatus])
+}
+
+// Agency margin on a purchase cost, by service, optionally narrowed to an
+// airline and/or a route. The most specific active rule wins.
+model BotMarginRule {
+  id            String   @id @default(cuid())
+  service       String   @default("FLIGHT")
+  airlineCode   String?
+  origin        String?
+  destination   String?
+  // ADULT | CHILD | INFANT; null = every passenger type
+  passengerType String?
+  marginPercent Decimal  @db.Decimal(6, 2)
+  minMarginSdg  Decimal  @default(0) @db.Decimal(14, 2)
+  roundToSdg    Int      @default(1000)
+  active        Boolean  @default(true)
+  updatedById   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([service, active])
+}
+
+// ------------------------------------------------ «نسيم» learning centre
+// Past WhatsApp chats imported by a manager to teach «نسيم». Only the
+// redacted text is ever stored (phones, emails, passport/ID/account numbers,
+// links and names removed on import); the uploaded file is never kept and
+// nothing is sent to an outside provider. Nothing extracted is used until a
+// manager approves it.
+model BotLearningImport {
+  id          String   @id @default(cuid())
+  fileNames   Json
+  stats       Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  conversations BotLearningConversation[]
+}
+
+// split TRAIN conversations feed the extraction; TEST conversations are kept
+// aside, never learned from, to measure «نسيم» on chats it has not seen.
+model BotLearningConversation {
+  id         String    @id @default(cuid())
+  importId   String
+  label      String
+  service    String?
+  split      String    @default("TRAIN")
+  // [{ role: "CUSTOMER" | "STAFF", text, at }] — redacted.
+  messages   Json
+  redactions Int       @default(0)
+  startedAt  DateTime?
+  hash       String    @unique
+  createdAt  DateTime  @default(now())
+
+  import BotLearningImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId, split])
+}
+
+// One thing «نسيم» might learn, waiting for a manager:
+// kind FAQ | EXAMPLE | PROCEDURE | STYLE | WARNING; status PENDING →
+// APPROVED | REJECTED, and APPROVED → REVOKED (undo). An approved FAQ or
+// PROCEDURE is written into «معرفة نسيم» (appliedRef = its FAQ id); an
+// approved EXAMPLE is answered from by retrieval. Historical prices are kept
+// apart (historicalPrices) and never in an answer.
+model BotLearningItem {
+  id               String    @id @default(cuid())
+  kind             String
+  status           String    @default("PENDING")
+  service          String?
+  question         String?
+  answer           String?
+  keywords         Json?
+  details          Json?
+  flags            Json?
+  historicalPrices Json?
+  frequency        Int       @default(1)
+  source           String    @default("IMPORT")
+  importId         String?
+  appliedRef       String?
+  createdById      String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, kind])
+  @@index([importId])
+}
+
+// A staff rating (1 / -1) of one «نسيم» reply, with an optional corrected
+// reply (which becomes a pending EXAMPLE).
+model BotReplyFeedback {
+  id             String   @id @default(cuid())
+  messageId      String
+  conversationId String
+  rating         Int
+  correction     String?
+  itemId         String?
+  userId         String
+  createdAt      DateTime @default(now())
+
+  @@unique([messageId, userId])
+  @@index([createdAt])
+}
+
+// Every saved version of «معرفة نسيم», so a change can be undone.
+model BotKnowledgeRevision {
+  id        String   @id @default(cuid())
+  version   Int      @unique
+  value     String
+  userId    String?
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+// One evaluation of «نسيم» on held-out chats (mode BEFORE = without learned
+// knowledge, AFTER = with it).
+model BotEvalRun {
+  id          String   @id @default(cuid())
+  mode        String
+  importId    String?
+  total       Int
+  metrics     Json
+  samples     Json?
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// A refund recorded against a confirmed contact-request payment (owner brief
+// 2026-12-13, phases 5 and 6). It records money the agency returned by hand
+// (bank transfer, cash); nothing here moves money. Administrators only, never
+// more than the confirmed amount, in the receipt's currency, audited.
+model ContactRequestRefund {
+  id               String   @id @default(cuid())
+  contactRequestId String
+  organizationId   String
+  amount           Decimal  @db.Decimal(12, 2)
+  currency         String
+  reason           String
+  method           String   @default("MANUAL")
+  recordedByUserId String?
+  // Client key: a retried submission returns the refund already recorded.
+  idempotencyKey   String?  @unique
+  createdAt        DateTime @default(now())
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+}
+
+// The trip details staff record for a flight/sea Umrah request (owner brief
+// 2026-12-13, phase 8). Never for a visa-only package. Shown to the customer.
+model UmrahTravelPlan {
+  id               String    @id @default(cuid())
+  contactRequestId String    @unique
+  carrier          String?
+  tripNumber       String?
+  departureCity    String?
+  departurePlace   String?
+  departureAt      DateTime?
+  returnAt         DateTime?
+  makkahHotel      String?
+  madinahHotel     String?
+  transport        String?
+  meetingPoint     String?
+  instructions     String?
+  contactNumbers   String?
+  updatedByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+}
+
+// Staff departments (owner brief 2026-12-13, phase 9). One per service kind
+// (deriveServiceKind: UMRAH, EGYPT_CLEARANCE, VISA, …) per organization.
+// Membership never grants a permission: roles decide what a user may do;
+// the department only decides which new requests may be auto-assigned to
+// which employees. autoAssign is off until a manager turns it on.
+model StaffDepartment {
+  id                String   @id @default(cuid())
+  organizationId    String
+  key               String
+  name              String
+  autoAssign        Boolean  @default(false)
+  active            Boolean  @default(true)
+  // On: an EMPLOYEE changes this department's requests only as a member or as
+  // the assignee. Off (default): any employee, as before.
+  restrictToMembers Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  members      StaffDepartmentMember[]
+
+  @@unique([organizationId, key])
+}
+
+model StaffDepartmentMember {
+  id             String    @id @default(cuid())
+  departmentId   String
+  userId         String
+  available      Boolean   @default(true)
+  // Automatic assignment stops at this many open requests; null = no limit.
+  maxOpenCases   Int?
+  lastAssignedAt DateTime?
+  createdAt      DateTime  @default(now())
+
+  department StaffDepartment @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([departmentId, userId])
+  @@index([userId])
+}
+
+// A change asked for on a request in progress (move a circular date, reissue
+// it, change a ferry or flight …): service-changes/service-changes.service.js.
+// The original and requested values stay on the row. Two partial rules live
+// only in the migration: one open change per request and kind.
+model ServiceChangeRequest {
+  id                String    @id @default(cuid())
+  organizationId    String
+  contactRequestId  String
+  kind              String
+  status            String    @default("CHANGE_REQUESTED")
+  source            String    @default("CUSTOMER")
+  requested         Json
+  original          Json
+  travelerIds       String[]  @default([])
+  reason            String?
+  reviewNote        String?
+  feeAmount         Decimal?  @db.Decimal(12, 2)
+  feeCurrency       String?
+  requestedByUserId String?
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  completedAt       DateTime?
+  idempotencyKey    String?   @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([organizationId, status, createdAt])
+}
+
+// A document the relationship rules ask for on a family visit, with where its
+// original stands (family-visit/supporting-documents.js). The rule that asked
+// for it is copied here: changing the rules never changes a submitted request.
+model SupportingDocument {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  travelerId       String?
+  key              String
+  label            String
+  reason           String
+  originalRequired Boolean   @default(false)
+  // [{ authority, doneAt, doneByUserId }]
+  attestations     Json      @default("[]")
+  // null: decided by whether a copy was uploaded (MISSING / COPY_UPLOADED).
+  status           String?
+  note             String?
+  documentId       String?
+  waivedAt         DateTime?
+  updatedByUserId  String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+}
+
+// A biometric appointment the agency books outside the platform
+// (family-visit/biometric-appointments.js). One open appointment per request
+// (partial index in the migration); a changed or missed one stays as history.
+model BiometricAppointment {
+  id                 String    @id @default(cuid())
+  contactRequestId   String
+  centerId           String
+  centerName         String
+  travelerIds        String[]  @default([])
+  preferredDate      DateTime  @db.Date
+  // The time booked, or the alternative offered to the customer.
+  scheduledAt        DateTime?
+  reference          String?
+  status             String    @default("REQUESTED")
+  note               String?
+  acceptedAt         DateTime?
+  confirmedAt        DateTime?
+  outcomeAt          DateTime?
+  handledByUserId    String?
+  remindedAt         DateTime?
+  checkNotifiedAt    DateTime?
+  platformNotifiedAt DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([status, scheduledAt])
+}
+
+// A corrected copy of an issued invoice (a misspelt name …). The original row
+// and file stay as they were; amounts are never corrected here (that is a
+// refund). payment-receipts/payment-receipts.service.js.
+model PaymentReceiptCorrection {
+  id              String   @id @default(cuid())
+  receiptId       String
+  version         Int
+  customerName    String
+  serviceName     String
+  reason          String
+  createdByUserId String?
+  storagePath     String?
+  sizeBytes       Int?
+  createdAt       DateTime @default(now())
+
+  receipt PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Cascade)
+
+  @@unique([receiptId, version])
+}
+
+// A transfer that does not match what was owed (less, more, another currency
+// or account): it stays here until finance decides; the payment cannot be
+// confirmed meanwhile. payment-settlement/payment-reconciliation.js.
+model PaymentReconciliation {
+  id               String    @id @default(cuid())
+  organizationId   String
+  contactRequestId String
+  documentId       String?
+  kind             String
+  expectedAmount   Decimal   @db.Decimal(14, 2)
+  expectedCurrency String
+  receivedAmount   Decimal?  @db.Decimal(14, 2)
+  receivedCurrency String?
+  note             String?
+  status           String    @default("OPEN")
+  resolution       String?
+  resolutionNote   String?
+  openedByUserId   String?
+  resolvedByUserId String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@index([contactRequestId])
+  @@index([organizationId, status, createdAt])
+}
+
+// Prices the agency sets for a service rule (a country visa, an express fee,
+// an age band, a ferry class …): service-prices/service-prices.service.js. A
+// row is never edited: a new price closes the previous one, so what applied
+// on any day can always be read back. Supplier cost is staff only.
+model ServicePrice {
+  id               String    @id @default(cuid())
+  organizationId   String
+  code             String
+  variant          String    @default("")
+  kind             String    @default("PRICE")
+  label            String?
+  amount           Decimal   @db.Decimal(12, 2)
+  currency         String
+  minAge           Int?
+  maxAge           Int?
+  supplierCost     Decimal?  @db.Decimal(12, 2)
+  supplierCurrency String?
+  terms            Json?
+  validFrom        DateTime  @default(now())
+  validTo          DateTime?
+  createdByUserId  String?
+  createdAt        DateTime  @default(now())
+
+  @@index([organizationId, code, variant, validFrom])
+}
+
+// One line of an Umrah group's program (gathering, flight, reception, visits …).
+model UmrahGroupEvent {
+  id        String    @id @default(cuid())
+  groupId   String
+  kind      String
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime?
+  place     String?
+  mapUrl    String?
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId, startsAt])
+}
+
+// «تحديث مواعيد الفوج»: the schedule before and after, never deleted.
+model UmrahGroupScheduleChange {
+  id              String   @id @default(cuid())
+  groupId         String
+  version         Int
+  reason          String
+  causedBy        String
+  postponed       Boolean  @default(false)
+  previous        Json
+  updated         Json
+  changedByUserId String?
+  createdAt       DateTime @default(now())
+
+  group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, version])
+}
+
+// What a supplier (carrier, hotel …) has confirmed for the group. Moving our
+// own dates never confirms anything with them: it turns to RECONFIRM.
+model UmrahGroupSupplier {
+  id              String    @id @default(cuid())
+  groupId         String
+  item            String
+  supplier        String
+  reference       String?
+  status          String    @default("REQUESTED")
+  note            String?
+  confirmedAt     DateTime?
+  updatedByUserId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  group UmrahGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@index([groupId])
+}
+
+// «تسريع الطلب»: the customer asked, free of charge, for attention at one
+// stage of the request (request-expedite). One per stage. Never the paid
+// Egypt emergency or Uganda express, and never a promised time.
+model RequestExpedite {
+  id               String    @id @default(cuid())
+  contactRequestId String
+  organizationId   String
+  stage            String
+  status           String    @default("OPEN")
+  note             String?
+  previousPriority String
+  requestedAt      DateTime  @default(now())
+  handledAt        DateTime?
+  handledByUserId  String?
+  handledNote      String?
+
+  contactRequest ContactRequest @relation(fields: [contactRequestId], references: [id], onDelete: Cascade)
+
+  @@unique([contactRequestId, stage])
+  @@index([organizationId, status, requestedAt])
+}
+
+// Support conversation inside the app and the website (support-chat). Owned by
+// an account (customerId) or a verified phone (phoneNormalized), about one
+// request or general. Never merged with the WhatsApp conversations.
+model SupportConversation {
+  id               String    @id @default(cuid())
+  organizationId   String
+  customerId       String?
+  phoneNormalized  String?
+  customerName     String?
+  contactRequestId String?
+  departmentKey    String    @default("SUPPORT")
+  status           String    @default("OPEN")
+  // BOT: the assistant answers. HUMAN: a person does; the assistant is silent.
+  mode             String    @default("BOT")
+  assignedUserId   String?
+  handoffReason    String?
+  needsAttention   Boolean   @default(false)
+  // What the assistant understood so far (never returned to the customer).
+  slots            Json?
+  customerReadAt   DateTime?
+  staffReadAt      DateTime?
+  lastMessageAt    DateTime  @default(now())
+  rating           Int?
+  ratingComment    String?
+  ratedUserId      String?
+  ratedAt          DateTime?
+  closedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactRequest ContactRequest?  @relation(fields: [contactRequestId], references: [id], onDelete: SetNull)
+  messages       SupportMessage[]
+
+  @@index([customerId, lastMessageAt])
+  @@index([phoneNormalized, lastMessageAt])
+  @@index([organizationId, status, departmentKey, lastMessageAt])
+  @@index([assignedUserId, status])
+  @@index([contactRequestId])
+}
+
+// author: CUSTOMER | STAFF | BOT | SYSTEM. kind: TEXT | VOICE | FILE | NOTE (a
+// NOTE is internal and never leaves the staff screens). clientKey makes a
+// message re-sent after a lost connection the same message.
+model SupportMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  author         String
+  staffUserId    String?
+  kind           String   @default("TEXT")
+  body           String?
+  transcript     String?
+  filePath       String?
+  fileName       String?
+  mimeType       String?
+  sizeBytes      Int?
+  clientKey      String?
+  meta           Json?
+  createdAt      DateTime @default(now())
+
+  conversation SupportConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, clientKey])
+  @@index([conversationId, createdAt])
+}
+
+// People a signed-in customer chose to keep for the next request, with their
+// consent on record. The passport number, birth date and expiry are one sealed
+// value (utils/seal.js, SAVED_TRAVELERS_KEY); staff have no route to it.
+model SavedTraveler {
+  id          String   @id @default(cuid())
+  customerId  String
+  fullName    String
+  nationality String?
+  sealed      String
+  consentAt   DateTime
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+// A notice on the customer home page of the app and the website. It always
+// opens a published service (serviceCode is a Service or VisaType code); the
+// public list leaves out what is hidden, outside its dates or unpublished.
+model HomepageBanner {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  serviceCode String
+  imageKey    String?
+  visible     Boolean   @default(false)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([visible, sortOrder])
+}
+
+// Append-only. Reversals are new rows, never changes to posted amounts.
+model FinanceEntry {
+  id             String   @id @default(cuid())
+  organizationId String
+  actorId        String
+  day            String
+  kind           String
+  currency       String
+  amount         Decimal  @db.Decimal(16, 2)
+  channel        String
+  party          String?
+  account        String?
+  transactionKey String?
+  component      String?
+  rate           Decimal? @db.Decimal(20, 8)
+  targetCurrency String?
+  category       String?
+  memo           String
+  reverses       String?
+  clientKey      String
+  fingerprint    String
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User         @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, clientKey])
+  @@unique([organizationId, reverses])
+  @@index([organizationId, day, currency])
+  @@index([organizationId, transactionKey])
+}
+
+// Append-only bank ledger. ACCOUNT defines a leaf and its opening entry.
+// Each line contains a signed native amount and its signed SDG carrying value.
+model TreasuryEvent {
+  id             String @id @default(cuid())
+  organizationId String
+  actorId        String
+  day            String
+  kind           String
+  clientKey      String
+  fingerprint    String
+  accountCode    String?
+  accountName    String?
+  parentCode     String?
+  currency       String?
+  reference      String?
+  memo           String
+  lines          Json
+  rate           Decimal? @db.Decimal(20,8)
+  journalId      String?
+  reverses       String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, clientKey])
+  @@unique([organizationId, accountCode])
+  @@unique([organizationId, reference])
+  @@unique([organizationId, reverses])
+  @@index([organizationId, day])
+  @@index([organizationId, journalId])
+}
+
+// Append-only management approvals. Period reports are immutable snapshots,
+// independent of subsequent changes in upstream service documents.
+model FinanceControl {
+  id             String @id @default(cuid())
+  organizationId String
+  actorId        String
+  kind           String
+  day            String
+  scope          String
+  payload        Json
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, kind, scope])
+  @@index([organizationId, day])
+}
+
+model ShiftHandoff {
+  id             String @id @default(cuid())
+  organizationId String
+  requestId      String
+  request        ContactRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  fromId         String
+  toId           String
+  fromName       String
+  toName         String
+  lastAction     String
+  nextAction     String
+  dueAt          DateTime
+  createdAt      DateTime @default(now())
+  outcome        String @default("PENDING")
+  resolvedAt     DateTime?
+  resolvedBy     String?
+
+  @@index([organizationId, outcome, dueAt])
+  @@index([requestId, createdAt])
 }

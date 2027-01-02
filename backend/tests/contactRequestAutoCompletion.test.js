@@ -55,6 +55,20 @@ async function submitContactRequest(phone, extra = {}) {
   return res.body.data.id;
 }
 
+// Request-event WhatsApp messages are recorded before the staff response and
+// sent right after it in the background (customer-messages/request-events.js):
+// wait until every recorded one has been attempted before counting calls.
+async function settleEvents() {
+  for (let i = 0; i < 100; i += 1) {
+    const open = await prisma.customerMessageDelivery.count({
+      where: { kind: { startsWith: "EVENT:" }, OR: [{ status: "SENDING" }, { status: "PENDING", attempts: 0 }] },
+    });
+    if (!open) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("event messages did not settle");
+}
+
 async function waitForConfirmation(contactRequestId) {
   for (let i = 0; i < 50; i += 1) {
     const row = await prisma.customerMessageDelivery.findFirst({ where: { contactRequestId, channel: "WHATSAPP" } });
@@ -145,6 +159,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     await advanceToAwaitingConfirmation(superAdminAgent, customerAgent, contactRequestId);
 
     // The file is prepared before payment: a draft, not announced.
+    await settleEvents();
     let beforeCalls = whatsapp.calls.length;
     const draftRes = await attachPdf(
       superAdminAgent
@@ -153,16 +168,19 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     );
     assert.equal(draftRes.status, 201, JSON.stringify(draftRes.body));
     assert.equal(draftRes.body.data.publishedAt, null);
+    await settleEvents();
     assert.equal(whatsapp.calls.length - beforeCalls, 0, "a draft is never announced");
 
     let found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.notEqual(found.status, "CLOSED", "must not close before payment is confirmed (item 1)");
 
     // Payment confirmed: still open (execution not recorded, file not published).
+    await settleEvents();
     beforeCalls = whatsapp.calls.length;
     const confirmRes = await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/confirm-payment`).send({ reason: "تمت المطابقة مع كشف البنك" });
     assert.equal(confirmRes.status, 200, JSON.stringify(confirmRes.body));
     assert.notEqual(confirmRes.body.data.status, "CLOSED", "payment + draft is not completion");
+    await settleEvents();
     let newCalls = whatsapp.calls.slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("تم تأكيد استلام تحويلك"));
@@ -170,10 +188,12 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal((await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/start-execution`).send({})).status, 200);
 
     // Publishing the prepared file is the step that completes the request.
+    await settleEvents();
     beforeCalls = whatsapp.calls.length;
     const publishRes = await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/deliverables/${draftRes.body.data.id}/publish`).send({});
     assert.equal(publishRes.status, 200, JSON.stringify(publishRes.body));
     assert.equal(publishRes.body.completed, true);
+    await settleEvents();
     newCalls = whatsapp.calls.slice(beforeCalls);
     // "your file is ready" + "your request is complete" — two distinct real
     // events, not a duplicate of the same one.
@@ -188,6 +208,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
 
     // Item 4: the closed request is read-only: a further final file is
     // refused, closedAt does not move, nothing is sent.
+    await settleEvents();
     beforeCalls = whatsapp.calls.length;
     const secondDeliverableRes = await attachPdf(
       superAdminAgent
@@ -198,6 +219,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal(secondDeliverableRes.status, 409);
     found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.equal(found.closedAt, closedAtFirst, "closedAt must not change");
+    await settleEvents();
     assert.equal(whatsapp.calls.length - beforeCalls, 0);
   });
 
@@ -207,6 +229,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const phone = `0941${uniqueSuffix()}`;
     const contactRequestId = await submitContactRequest(phone);
 
+    await settleEvents();
     const beforeCalls = whatsapp.calls.length;
     const deliverableRes = await attachPdf(
       superAdminAgent
@@ -218,6 +241,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const found = await getContactRequest(superAdminAgent, contactRequestId);
     assert.notEqual(found.status, "CLOSED");
     assert.equal(found.paymentStatus, "NOT_REQUIRED");
+    await settleEvents();
     assert.equal(whatsapp.calls.length - beforeCalls, 0, "a draft is never announced");
 
     const published = await attachPdf(
@@ -252,6 +276,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal(early.status, 409, "publishing before the recorded start of execution is refused");
     assert.equal((await superAdminAgent.post(`/api/contact-requests/${contactRequestId}/start-execution`).send({})).status, 200);
 
+    await settleEvents();
     const beforeDeliverableCalls = whatsapp.calls.length;
     const deliverableRes = await attachPdf(
       superAdminAgent
@@ -265,6 +290,7 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     assert.equal(found.status, "CLOSED");
     assert.equal(found.outcome, "COMPLETED");
 
+    await settleEvents();
     const newCalls = whatsapp.calls.slice(beforeDeliverableCalls);
     assert.equal(newCalls.length, 2, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("أصبح الملف"));
@@ -283,21 +309,25 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const customerAgent = await loginTrackingAgent(phone);
 
     // (7) NEW -> CONTACTED is a real change: exactly one notification.
+    await settleEvents();
     let beforeCalls = whatsapp.calls.length;
     const changeRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/status`)
       .send({ status: "CONTACTED" });
     assert.equal(changeRes.status, 200);
+    await settleEvents();
     let newCalls = whatsapp.calls.slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("تم التواصل معك"));
 
     // (8) CONTACTED -> CONTACTED (no-op): zero notifications.
+    await settleEvents();
     beforeCalls = whatsapp.calls.length;
     const noopRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/status`)
       .send({ status: "CONTACTED" });
     assert.equal(noopRes.status, 200);
+    await settleEvents();
     newCalls = whatsapp.calls.slice(beforeCalls);
     assert.equal(newCalls.length, 0, JSON.stringify(newCalls));
 
@@ -310,11 +340,13 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     const documentId = uploadRes.body.data.id;
 
     // (9) Accepted -> one notification.
+    await settleEvents();
     beforeCalls = whatsapp.calls.length;
     const acceptRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/documents/${documentId}/status`)
       .send({ status: "ACCEPTED" });
     assert.equal(acceptRes.status, 200);
+    await settleEvents();
     newCalls = whatsapp.calls.slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     assert.ok(newCalls[0].body.text.body.includes("تم قبول أحد مستندات طلبك"));
@@ -328,11 +360,13 @@ describe("auto-completion + customer WhatsApp notifications", () => {
     );
     const secondDocumentId = secondUploadRes.body.data.id;
 
+    await settleEvents();
     beforeCalls = whatsapp.calls.length;
     const rejectRes = await superAdminAgent
       .patch(`/api/contact-requests/${contactRequestId}/documents/${secondDocumentId}/status`)
       .send({ status: "REJECTED", reviewNote: "الصورة غير واضحة" });
     assert.equal(rejectRes.status, 200);
+    await settleEvents();
     newCalls = whatsapp.calls.slice(beforeCalls);
     assert.equal(newCalls.length, 1, JSON.stringify(newCalls));
     // Outside the platform: the fact and the reference only; the file and
