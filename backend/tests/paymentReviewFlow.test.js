@@ -1,4 +1,5 @@
 import "./env.js";
+import { claimFor } from "./helpers/workflow.js";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
@@ -56,6 +57,7 @@ describe("price -> payment accounts -> receipt -> review (contact request)", () 
     const submit = await customerAgent.post("/api/contact-requests").send({ name: "Payment Flow", phone, message: "طلب عمرة لاختبار الدفع" });
     assert.equal(submit.status, 201, JSON.stringify(submit.body));
     const id = submit.body.data.id;
+    await claimFor(employee, id);
 
     // 1) staff issue the price: the SDG equivalent is frozen with it
     const invoiceRes = await employee.post(`/api/contact-requests/${id}/invoice`).send({ amount: 1000, currency: "SAR", description: "عمرة" });

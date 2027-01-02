@@ -6,7 +6,7 @@ import prisma from "../src/config/database.js";
 import { normalizePhone } from "../src/utils/phone.js";
 import { app, request, uniqueSuffix } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, deliverable, staffDetail, testPhone, trackingClient, uploadReceipt } from "./helpers/workflow.js";
+import { PDF, deliverable, staffDetail, testPhone, trackingClient, uploadReceipt, claimFor } from "./helpers/workflow.js";
 import { applyEgyptEntryMode, resolveEgyptEntryMode, resolveEgyptRoute } from "../src/modules/egypt-clearance/egypt-clearance-variants.js";
 
 // Egypt security approval sold per entry method (موافقة حربي — دخول بالطيران /
@@ -139,6 +139,7 @@ describe("Egypt clearance variants", () => {
       const created = await submit(variants[code], { phone, acceptedTotal: total, acceptedCurrency: currency });
       assert.equal(created.status, 201, JSON.stringify(created.body));
       const id = created.body.data.id;
+      await claimFor(employee, id);
       const stored = await prisma.contactRequest.findUnique({ where: { id }, include: { invoice: true } });
       assert.equal(stored.pricingMode, "FIXED");
       assert.equal(stored.pricingSnapshot.total, Number(total));

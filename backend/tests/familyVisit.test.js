@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { app, request } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, testPhone, trackingClient } from "./helpers/workflow.js";
+import { PDF, testPhone, trackingClient, claimFor } from "./helpers/workflow.js";
 import { ageOn, evidenceFor, familyVisitSetting } from "../src/modules/family-visit/family-visit-rules.js";
 import { processAppointmentReminders } from "../src/modules/family-visit/biometric-appointments.js";
 import { nextWorkingDay } from "../src/modules/working-calendar/working-calendar.js";
@@ -28,6 +28,7 @@ async function apply({ travelers, accepted = null, details, skip = [] }) {
   if (accepted) req = req.field("acceptedTotal", String(accepted)).field("acceptedCurrency", "SAR");
   for (const { r, i } of files) req = req.attach("documents", PNG(), { filename: `${r.attachmentType}${i}.png`, contentType: "image/png" });
   const res = await req;
+  if (res.status === 201) await claimFor(employee, res.body.data.id);
   return { res, id: res.body?.data?.id, tracking: trackingClient(phone) };
 }
 const mother = (over = {}) => ({ fullName: "TEST والدة", birthDate: "1980-01-01", passportNo: `M${Math.random()}`.slice(0, 9), values: { relation: "MOTHER", namesDiffer: "false" }, ...over });

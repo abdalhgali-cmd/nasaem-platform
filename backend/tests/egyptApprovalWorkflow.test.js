@@ -18,6 +18,7 @@ import { todayInKhartoum } from "../src/modules/egypt-clearance/egypt-approval-r
 
 const PNG = () => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)]);
 let employee;
+let employeeUser;
 let accountant;
 let otherOrgEmployee;
 let airVisa;
@@ -38,6 +39,8 @@ async function paidEgyptRequest({ travelers = 1, organizationId = "org_nasaem_de
       email: "test-ega@example.test",
       message: "TEST-EGA",
       organizationId,
+      // Assigned to the test employee (claim-before-change, OPS-02).
+      assignedUserId: organizationId === "org_nasaem_default" ? employeeUser.id : null,
       visaTypeId: airVisa.id,
       requestKind: "SERVICE_APPLICATION",
       pricingMode: "FIXED",
@@ -61,7 +64,8 @@ function issueApproval(staff, id, { issuedOn = addDays(0), travelerIds, file = P
 }
 
 before(async () => {
-  employee = staffClient(await createStaffUser({ role: "EMPLOYEE" }));
+  employeeUser = await createStaffUser({ role: "EMPLOYEE" });
+  employee = staffClient(employeeUser);
   accountant = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
   const otherOrg = await createOrganization("egypt-other");
   otherOrgEmployee = staffClient(await createStaffUser({ role: "EMPLOYEE", organizationId: otherOrg.id }));

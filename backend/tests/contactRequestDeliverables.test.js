@@ -1,4 +1,5 @@
 import "./env.js";
+import { claimFor } from "./helpers/workflow.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { app, request, loginAsSuperAdmin, uniqueSuffix, quoteVersion } from "./helpers/api.js";
@@ -112,6 +113,8 @@ describe("contact request deliverables (staff delivery + customer download)", ()
 
     const employeeAgent = request.agent(app);
     await employeeAgent.post("/api/auth/login").send({ email: employeeEmail, password: employeePassword });
+    // The employee takes the request before delivering (OPS-02).
+    await claimFor(employeeAgent, contactRequestId);
 
     const uploadRes = await attachPdf(
       employeeAgent

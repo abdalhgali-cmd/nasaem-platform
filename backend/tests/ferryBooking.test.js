@@ -7,7 +7,7 @@ import XLSX from "xlsx";
 import prisma from "../src/config/database.js";
 import { app, request } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, testPhone, trackingClient } from "./helpers/workflow.js";
+import { PDF, testPhone, trackingClient, claimFor } from "./helpers/workflow.js";
 import { ageCategory } from "../src/modules/ferries/ferry-fares.js";
 import { readDate, readTime } from "../src/modules/ferries/ferry-import.js";
 import { ferrySailings } from "../src/modules/whatsapp-bot/pricing.service.js";
@@ -31,6 +31,8 @@ const check = async (sailing, classKey, travelers) => (await request(app).post(`
 async function book(sailing, classKey, travelers, total) {
   const phone = testPhone();
   const res = await request(app).post("/api/contact-requests").send({ name: NAME, phone, message: "TEST حجز عبّارة", serviceId: service.id, travelers, travelerCount: travelers.length, applicationDetails: details(sailing, classKey), ...(total ? { acceptedTotal: total, acceptedCurrency: "SAR" } : {}) });
+  // The ferry desk takes the booking before working it (OPS-02).
+  if (res.status === 201) await claimFor(desk, res.body.data.id);
   return { res, id: res.body?.data?.id, tracking: trackingClient(phone), phone };
 }
 async function pay(id) {

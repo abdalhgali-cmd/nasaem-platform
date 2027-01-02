@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { uniqueSuffix } from "./helpers/api.js";
 import { createOrganization, createStaffUser, staffClient } from "./helpers/staff.js";
-import { createTestVisa, readyAndPaid, submitRequest, testPhone, trackingClient, uploadReceipt, priceAndApprove, acceptAllDocuments } from "./helpers/workflow.js";
+import { createTestVisa, readyAndPaid, submitRequest, testPhone, trackingClient, uploadReceipt, priceAndApprove, acceptAllDocuments, claimFor } from "./helpers/workflow.js";
 import { assignWaitingRequests, autoAssignRequest } from "../src/modules/staff-departments/auto-assign.js";
 import { onDuty } from "../src/modules/staff-departments/work-schedule.js";
 import { closePassedExpedites } from "../src/modules/request-expedite/request-expedite.service.js";
@@ -111,9 +111,10 @@ describe("permissions", () => {
     const { visaType } = await createTestVisa(staffClient(await createStaffUser({ role: "ADMIN" })));
     const request = await prisma.contactRequest.create({ data: { name: `TEST-OPS ${uniqueSuffix()}`, phone: testPhone(), message: "TEST-OPS", organizationId: organization.id, visaTypeId: visaType.id } });
     const note = (who) => who.post(`/api/contact-requests/${request.id}/notes`).send({ body: "ملاحظة اختبار" });
-    assert.equal((await note(other)).status, 201, "open by default, as before");
+    // Open department: the only gate on an unassigned request is the claim (OPS-02).
+    assert.equal((await note(other)).body.code, "CLAIM_REQUIRED", "open by default: claim first, no department gate");
     assert.equal((await admin.put("/api/staff-departments/VISA").send({ restrictToMembers: true, members: [{ userId: member.user.id }] })).status, 200);
-    assert.equal((await note(member)).status, 201);
+    assert.equal((await note(member)).body.code, "CLAIM_REQUIRED", "a member passes the department gate and meets the claim");
     assert.equal((await note(other)).body.code, "DEPARTMENT_ONLY");
     assert.equal((await other.post(`/api/contact-requests/${request.id}/claim`).send({})).body.code, "DEPARTMENT_ONLY");
     assert.equal((await other.get(`/api/contact-requests/${request.id}`)).status, 200);
@@ -130,6 +131,7 @@ describe("permissions", () => {
     const phone = testPhone();
     const id = await submitRequest({ phone, visaType, requirement, travelers: 1 });
     const tracking = trackingClient(phone);
+    await claimFor(employee, id);
     await acceptAllDocuments(employee, id);
     await priceAndApprove({ staff: employee, tracking, id });
     await uploadReceipt(tracking, id);

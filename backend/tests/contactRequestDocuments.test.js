@@ -1,4 +1,5 @@
 import "./env.js";
+import { claimFor } from "./helpers/workflow.js";
 import { before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { app, request, loginAsSuperAdmin, uniqueSuffix } from "./helpers/api.js";
@@ -66,6 +67,8 @@ describe("contact request documents (customer upload + staff review)", () => {
 
     phone = `096${uniqueSuffix()}`;
     contactRequestId = await submitContactRequest(phone);
+    // The employee takes the request before reviewing it (OPS-02).
+    await claimFor(employeeAgent, contactRequestId);
     customerAgent = await loginTrackingAgent(phone);
   });
 

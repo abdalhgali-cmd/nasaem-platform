@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { app, request, uniqueSuffix } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
-import { PDF, acceptAllDocuments, activityActions, createTestVisa, staffDetail, submitRequest, testPhone, trackingClient, uploadReceipt } from "./helpers/workflow.js";
+import { PDF, acceptAllDocuments, activityActions, createTestVisa, staffDetail, submitRequest, testPhone, trackingClient, uploadReceipt, claimFor } from "./helpers/workflow.js";
 
 // Review of 31c25c6: (1) an unpriced service application could be completed
 // as if it were an inquiry; (2) a paid, executed, delivered Egypt-clearance
@@ -15,12 +15,14 @@ import { PDF, acceptAllDocuments, activityActions, createTestVisa, staffDetail, 
 
 let admin;
 let employee;
+let employeeUser;
 let accountant;
 let fixture;
 
 before(async () => {
   admin = staffClient(await createStaffUser({ role: "ADMIN" }));
-  employee = staffClient(await createStaffUser({ role: "EMPLOYEE" }));
+  employeeUser = await createStaffUser({ role: "EMPLOYEE" });
+  employee = staffClient(employeeUser);
   accountant = staffClient(await createStaffUser({ role: "ACCOUNTANT" }));
   fixture = await createTestVisa(admin);
 });
@@ -36,6 +38,7 @@ describe("inquiries versus service applications", () => {
   test("an unpriced visa application with a missing required document cannot be completed", async () => {
     const phone = testPhone();
     const id = await submitRequest({ phone, ...fixture, travelers: 2, withDocsFor: [0] });
+    await claimFor(employee, id);
     assert.equal((await staffDetail(employee, id)).requestKind, "SERVICE_APPLICATION");
     const res = await complete(employee, id);
     assertConflict(res, "unpriced application");
@@ -57,6 +60,7 @@ describe("inquiries versus service applications", () => {
         travelers: [{ fullName: "TEST-WF مسافر", isPrimary: true }],
       });
       assert.equal(created.status, 201, JSON.stringify(created.body));
+      await claimFor(employee, created.body.data.id);
       const res = await complete(employee, created.body.data.id);
       assertConflict(res, "unpriced flight");
       assert.ok(res.body.reasons.some((r) => r.code === "DOCUMENTS_MISSING"));
@@ -69,6 +73,7 @@ describe("inquiries versus service applications", () => {
     const phone = testPhone();
     const tracking = trackingClient(phone);
     const id = await submitRequest({ phone, ...fixture, travelers: 1 });
+    await claimFor(employee, id);
     await acceptAllDocuments(employee, id);
     // documents complete, but nothing paid, executed or delivered
     let res = await complete(employee, id);
@@ -87,6 +92,7 @@ describe("inquiries versus service applications", () => {
     const created = await request(app).post("/api/contact-requests").send({ name: "TEST-WF استفسار", phone: testPhone(), service: "عمرة", message: "TEST-WF كم سعر العمرة؟" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
+    await claimFor(employee, id);
     const detail = await staffDetail(employee, id);
     assert.equal(detail.requestKind, "INQUIRY");
     assert.ok(detail.allowedActions.includes("COMPLETE"));
@@ -98,13 +104,13 @@ describe("inquiries versus service applications", () => {
 
   test("legacy records (no recorded kind): a service reference means the full workflow; none at all means a legacy inquiry", async () => {
     const legacyApplication = await prisma.contactRequest.create({
-      data: { name: "TEST-WF legacy", phone: "0900000000", phoneNormalized: "249900000000", message: "legacy", visaTypeId: fixture.visaType.id, travelerCount: 1, requirementsSnapshot: [{ id: fixture.requirement.id, name: "جواز", required: true, type: "DOCUMENT", scope: "TRAVELER" }] },
+      data: { name: "TEST-WF legacy", phone: "0900000000", phoneNormalized: "249900000000", message: "legacy", assignedUserId: employeeUser.id, visaTypeId: fixture.visaType.id, travelerCount: 1, requirementsSnapshot: [{ id: fixture.requirement.id, name: "جواز", required: true, type: "DOCUMENT", scope: "TRAVELER" }] },
     });
     assert.equal(legacyApplication.requestKind, null, "nothing is reclassified");
     const res = await complete(employee, legacyApplication.id);
     assertConflict(res, "legacy application");
 
-    const legacyInquiry = await prisma.contactRequest.create({ data: { name: "TEST-WF legacy inquiry", phone: "0900000001", phoneNormalized: "249900000001", message: "سؤال" } });
+    const legacyInquiry = await prisma.contactRequest.create({ data: { name: "TEST-WF legacy inquiry", phone: "0900000001", phoneNormalized: "249900000001", message: "سؤال", assignedUserId: employeeUser.id } });
     assert.equal((await complete(employee, legacyInquiry.id)).status, 200);
     assert.equal((await prisma.contactRequest.findUnique({ where: { id: legacyInquiry.id } })).requestKind, null, "still not reclassified");
   });
@@ -141,6 +147,7 @@ describe("Egypt clearance completion needs its travel plan", () => {
       .attach("documents", PDF(), { filename: "p.pdf", contentType: "application/pdf" });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const id = created.body.data.id;
+    await claimFor(employee, id);
     await acceptAllDocuments(employee, id);
     await employee.post(`/api/contact-requests/${id}/invoice`).send({ amount: 50000, currency: "SDG" });
     const version = (await tracking.request(id)).invoice.version;
@@ -216,6 +223,7 @@ describe("customer price decisions require the exact quote version", () => {
     const phone = testPhone();
     const tracking = trackingClient(phone);
     const id = await submitRequest({ phone, ...fixture, travelers: 1 });
+    await claimFor(employee, id);
     assert.equal((await employee.post(`/api/contact-requests/${id}/invoice`).send({ amount, currency: "USD" })).status, 200);
     return { id, tracking };
   }

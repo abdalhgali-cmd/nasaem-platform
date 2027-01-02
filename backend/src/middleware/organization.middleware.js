@@ -1,5 +1,4 @@
 import prisma from "../config/database.js";
-import { SERVICE_KIND_FILTERS } from "../modules/contact-requests/contact-requests.service.js";
 import { deriveServiceKind } from "../modules/contact-request-progress/request-progress.js";
 import { withStaffRequestScope } from "../modules/contact-request-workflow/staff-request-scope.js";
 
@@ -38,8 +37,8 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 // SUPER_ADMIN) keep their authority (including reassigning), and the finance
 // role is unchanged: it only reaches finance actions through its own guards.
 // An unassigned request is taken with the explicit, concurrency-safe claim
-// operation (POST /:id/claim), never by editing it. Scoped to Umrah requests
-// so the Egypt approval flows are untouched.
+// operation (POST /:id/claim), never by editing it, for every service
+// (owner decision 2027-01-02).
 async function enforceUmrahAssignment(req, res, next, contactRequest) {
   // An employee using their financial authorization acts as the accountant.
   if ((req.actingRole || req.user.role) !== "EMPLOYEE" || READ_METHODS.has(req.method)) return next();
@@ -51,9 +50,8 @@ async function enforceUmrahAssignment(req, res, next, contactRequest) {
   if (contactRequest.assignedUserId) {
     return res.status(403).json({ success: false, code: "ASSIGNED_TO_OTHER", message: "هذا الطلب مُسند إلى موظف آخر. يعيد المدير إسناده إذا لزم." });
   }
-  // An unassigned request needs the explicit claim only for Umrah.
-  const isUmrah = await prisma.contactRequest.count({ where: { id: contactRequest.id, AND: [SERVICE_KIND_FILTERS.UMRAH] } });
-  if (!isUmrah) return next();
+  // Owner decision 2027-01-02 (OPS-02): every service — an unassigned request
+  // is claimed first (POST /:id/claim), then changed. Managers are not bound.
   return res.status(409).json({ success: false, code: "CLAIM_REQUIRED", message: "هذا الطلب غير مُسند لأحد. استلمه أولًا ثم تابع العمل عليه." });
 }
 

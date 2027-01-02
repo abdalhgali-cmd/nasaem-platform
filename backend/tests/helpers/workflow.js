@@ -120,3 +120,12 @@ export function deliverable(staff, id, { label = "TEST-WF الملف النها�
 export async function activityActions(id) {
   return (await prisma.activityLog.findMany({ where: { entity: "ContactRequest", entityId: id }, orderBy: { createdAt: "asc" } })).map((row) => row.action);
 }
+
+// Owner decision 2027-01-02 (OPS-02): an employee claims an unassigned
+// request before changing it, in every service. Tests that have an employee
+// work a fresh request take it this way first, as staff do.
+export async function claimFor(staff, id) {
+  const res = await staff.post(`/api/contact-requests/${id}/claim`).send({});
+  assert.equal(res.status, 200, `claim ${id}: ${JSON.stringify(res.body)}`);
+  return res.body;
+}
