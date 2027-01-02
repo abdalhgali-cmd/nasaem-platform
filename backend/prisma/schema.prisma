@@ -2036,6 +2036,12 @@ model ContactRequestDeliverable {
   travelerIds       String[]        @default([])
   // Flights: the airline's ticket number (never the reservation reference).
   ticketNumber      String?
+  // Receipt (OPS-04): first customer download of the published file
+  // (technical delivery) and the customer's own confirmation (TRACKING or
+  // PORTAL). Neither is set by staff.
+  firstDownloadedAt    DateTime?
+  customerConfirmedAt  DateTime?
+  customerConfirmedVia String?
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 

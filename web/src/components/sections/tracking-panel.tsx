@@ -64,6 +64,7 @@ type TrackedDocument = {
 type TrackedDeliverable = {
   id: string;
   label: string;
+  customerConfirmedAt?: string | null;
 };
 
 // Smart Case Operations — Release D (Customer Portal 2.0). Derived
@@ -1189,7 +1190,8 @@ function RequestReference({ requestId }: { requestId: string }) {
   );
 }
 
-function RequestDeliverablesPanel({ req }: { req: TrackedRequest }) {
+function RequestDeliverablesPanel({ req, onActionComplete }: { req: TrackedRequest; onActionComplete: () => Promise<void> }) {
+  const { acting, actionError, postAction } = useTrackingAction(onActionComplete);
   // Egypt approval/circular/ticket files are listed in their own section.
   const typed = egyptDeliverableIds(req.egypt);
   const deliverables = req.deliverables.filter((deliverable) => !typed.has(deliverable.id));
@@ -1212,9 +1214,23 @@ function RequestDeliverablesPanel({ req }: { req: TrackedRequest }) {
               <Download className="size-4" />
               {deliverable.label}
             </a>
+            {deliverable.customerConfirmedAt ? (
+              <span className="mt-1 block text-xs font-semibold text-emerald-700" data-receipt="confirmed">أكدت استلام هذا الملف</span>
+            ) : (
+              <button
+                type="button"
+                disabled={acting}
+                data-receipt="confirm"
+                onClick={() => void postAction(`/tracking/requests/${encodeURIComponent(req.id)}/deliverables/${encodeURIComponent(deliverable.id)}/confirm-receipt`)}
+                className="mt-1 rounded-lg border border-border px-3 py-1 text-xs font-semibold transition-colors hover:bg-muted disabled:opacity-60"
+              >
+                استلمت الملف
+              </button>
+            )}
           </li>
         ))}
       </ul>
+      {actionError ? <p className="mt-2 text-xs text-destructive" role="alert">{actionError}</p> : null}
     </div>
   );
 }
@@ -1454,7 +1470,7 @@ export function TrackingPanel() {
                 {req.flight ? <FlightReservationCard requestId={req.id} flight={req.flight} onActionComplete={refreshRequests} /> : null}
                 {req.ticketCases ? <TicketCasesSection requestId={req.id} data={req.ticketCases} onActionComplete={refreshRequests} /> : null}
                 <div id={`deliverables-${req.id}`} className="scroll-mt-24">
-                  {req.progress?.umrah ? null : <RequestDeliverablesPanel req={req} />}
+                  {req.progress?.umrah ? null : <RequestDeliverablesPanel req={req} onActionComplete={refreshRequests} />}
                 </div>
                 <div id={`pricing-${req.id}`} className="scroll-mt-24">
                   <RequestInvoicePanel req={req} onActionComplete={refreshRequests} />

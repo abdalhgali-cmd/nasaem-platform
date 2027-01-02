@@ -14,6 +14,7 @@ import { buildPaginationMeta } from "../../utils/pagination.js";
 import { getSystemActorId } from "../../utils/systemActor.js";
 import { createOrder } from "../orders/orders.service.js";
 import { getContactRequestDeliverableFile } from "../contact-request-deliverables/contact-request-deliverables.service.js";
+import { confirmReceipt, markCustomerDownload } from "../contact-request-deliverables/receipt.js";
 import { createContactRequestDocument } from "../contact-request-documents/contact-request-documents.service.js";
 import { COUPON_ERROR_MESSAGES } from "../coupons/coupons.service.js";
 import { applicationView, withApplicationContext } from "../application-forms/application-requests.js";
@@ -271,7 +272,7 @@ const CUSTOMER_REQUEST_INCLUDE = {
   // For the completion policy only (Egypt travel tasks); not returned.
   tasks: { where: { status: "OPEN", source: "SYSTEM" }, select: { id: true, title: true, status: true, source: true, systemKey: true } },
   // Drafts are filtered out in toCustomerRequest (publishedAt null).
-  deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, validUntil: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, ticketNumber: true, createdAt: true }, orderBy: { createdAt: "desc" } },
+  deliverables: { select: { id: true, kind: true, version: true, issuedOn: true, validUntil: true, supersededAt: true, label: true, fileName: true, mimeType: true, sizeBytes: true, publishedAt: true, travelerIds: true, ticketNumber: true, firstDownloadedAt: true, customerConfirmedAt: true, createdAt: true }, orderBy: { createdAt: "desc" } },
   // Egypt approval: the linked flight inquiry's tickets and the paid receipt.
   linkedRequests: WORKFLOW_INCLUDE.linkedRequests,
   paymentReceipt: { select: { receiptNo: true, pdfStatus: true, amount: true, currency: true } },
@@ -385,7 +386,13 @@ export async function uploadMyRequestDocument(customerId, requestId, { label, fi
 export async function getMyRequestDeliverableFile(customerId, requestId, deliverableId) {
   const request = await prisma.contactRequest.findFirst({ where: { id: requestId, customerId }, select: { id: true } });
   if (!request) return null;
-  return getContactRequestDeliverableFile(requestId, deliverableId, { publishedOnly: true });
+  const file = await getContactRequestDeliverableFile(requestId, deliverableId, { publishedOnly: true });
+  if (file) await markCustomerDownload(deliverableId);
+  return file;
+}
+
+export function confirmMyRequestDeliverableReceipt(customerId, requestId, deliverableId) {
+  return confirmReceipt({ customerId }, requestId, deliverableId, "PORTAL");
 }
 
 export { getRequestNextAction };
