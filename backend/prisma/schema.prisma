@@ -3075,3 +3075,29 @@ model ShiftHandoff {
   @@index([organizationId, outcome, dueAt])
   @@index([requestId, createdAt])
 }
+
+// Durable outbox for WhatsApp messages without a ContactRequest (order status
+// and payments, staff alerts). Same states as CustomerMessageDelivery:
+// PENDING, SENDING, ACCEPTED (provider took it — not proof of delivery),
+// UNCERTAIN (send interrupted, never auto-resent), FAILED (dead letter after
+// the retry limit), SKIPPED (not configured / no recipient).
+model OutboundMessage {
+  id                String    @id @default(cuid())
+  organizationId    String?
+  dedupeKey         String    @unique
+  topic             String
+  channel           String    @default("WHATSAPP")
+  recipient         String
+  body              String
+  status            String    @default("PENDING")
+  attempts          Int       @default(0)
+  providerMessageId String?
+  lastError         String?
+  lastAttemptAt     DateTime?
+  nextAttemptAt     DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([organizationId, status])
+}

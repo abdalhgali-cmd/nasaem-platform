@@ -23,7 +23,7 @@ import { autoAssignRequest } from "../staff-departments/auto-assign.js";
 import { umrahStaffQueue } from "../umrah/umrah-staff-queue.js";
 import { ACTIONS, autoCompletes, checkAction, completionBlockers, evaluateDelivery, evaluateReadiness, deliveryDeliverables, allowedActions, hasCurrentReceipt, confirmWithoutReceiptRefusal } from "../contact-request-workflow/workflow-policy.js";
 import { WORKFLOW_INCLUDE, auditInTransaction, refuseWith, setAfterMutationHook, withLockedRequest } from "../contact-request-workflow/workflow-lock.js";
-import { sendWhatsAppMessage } from "../../utils/whatsapp.js";
+import { queueOutbound } from "../customer-messages/outbox.js";
 import "../country-visas/country-visas.js";
 import "../family-visit/family-visit.js";
 import { applicationForm } from "../application-forms/application-forms.js";
@@ -557,10 +557,12 @@ export async function announceNewContactRequest(contactRequest, { documentCount 
   // a slow provider must not delay or fail the submission.
   sendRequestConfirmations(contactRequest.id).catch((error) => console.error("[customer-messages] confirmation failed", error?.message));
 
-  sendWhatsAppMessage(
-    process.env.WHATSAPP_ADMIN_NUMBER,
-    `طلب تواصل جديد من الموقع\nالاسم: ${contactRequest.name}\nالهاتف: ${contactRequest.phone}\nالرسالة: ${contactRequest.message.slice(0, 200)}`
-  );
+  // Staff alert, recorded in the outbox (S-05). Only when a number is set.
+  if (process.env.WHATSAPP_ADMIN_NUMBER) queueOutbound({
+    organizationId: contactRequest.organizationId, dedupeKey: `STAFF_NEW_REQUEST:${contactRequest.id}`, topic: "STAFF_NEW_REQUEST",
+    recipient: process.env.WHATSAPP_ADMIN_NUMBER,
+    body: `طلب تواصل جديد من الموقع\nالاسم: ${contactRequest.name}\nالهاتف: ${contactRequest.phone}\nالرسالة: ${contactRequest.message.slice(0, 200)}`,
+  }).catch(() => {});
 }
 
 // Smart Case Operations — Release C groundwork (readiness engine). Purely

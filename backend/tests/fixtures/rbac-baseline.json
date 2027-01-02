@@ -1,4 +1,6 @@
 {
+  "GET /api/outbox": ["ADMIN", "SUPER_ADMIN"],
+  "POST /api/outbox/:id/resend": ["ADMIN", "SUPER_ADMIN"],
   "POST /api/contact-requests/:id/approval-delivery": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/contact-requests/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
   "GET /api/contact-requests/:id/shift-handoffs": ["ADMIN", "EMPLOYEE", "SUPER_ADMIN"],
