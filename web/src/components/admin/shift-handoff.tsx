@@ -4,10 +4,10 @@ import * as React from "react";
 import { API_URL } from "@/lib/api-url";
 
 type Entry = { id: string; requestId: string; fromName: string; toName: string; lastAction: string; nextAction: string;
-  dueAt: string; createdAt: string; resolvedAt: string | null; outcome: string; canAccept: boolean; canCancel: boolean; late: boolean };
+  dueAt: string; createdAt: string; resolvedAt: string | null; outcome: string; canAccept: boolean; canCancel: boolean; canReject?: boolean; late: boolean; note?: string | null };
 type Info = { rows: Entry[]; staff: { id: string; fullName: string }[] };
 const format = (value: string) => new Date(value).toLocaleString("ar-SD", { timeZone: "Africa/Khartoum", dateStyle: "short", timeStyle: "short" });
-const labels: Record<string,string> = { ACCEPTED: "تم الاستلام", PENDING: "بانتظار الاستلام", CANCELLED: "ملغي", SUPERSEDED: "انتهى بتغيّر الحالة" };
+const labels: Record<string,string> = { ACCEPTED: "تم الاستلام", PENDING: "بانتظار الاستلام", CANCELLED: "ملغي", REJECTED: "اعتذر المستلم", SUPERSEDED: "انتهى بتغيّر الحالة" };
 const button = "rounded-lg bg-primary px-3 py-2 text-sm font-bold text-primary-foreground disabled:opacity-50";
 const field = "w-full rounded-lg border border-border bg-background p-2 text-sm";
 
@@ -68,6 +68,15 @@ export function ShiftHandoff({ requestId, onChanged }: { requestId?: string; onC
       </> : <a className="font-bold underline" href={"/admin/cases?requestId=" + encodeURIComponent(r.requestId)}>فتح الطلب · {r.requestId.slice(-6)}</a>}
       <p>المتابعة {format(r.dueAt)}</p>
       {requestId && r.canAccept && <button type="button" disabled={busy} className={button} onClick={() => void send({ action: "accept", id: r.id })}>تأكيد الاستلام</button>}
+      {r.note && <p>سبب الاعتذار — {r.note}</p>}
+      {requestId && r.canReject && <form className="grid gap-2" onSubmit={e => {
+        e.preventDefault();
+        const reason = String(new FormData(e.currentTarget).get("reason") || "").trim();
+        void send({ action: "reject", id: r.id, reason });
+      }}>
+        <label>سبب الاعتذار عن الاستلام<input className={field} name="reason" minLength={3} maxLength={500} required /></label>
+        <button type="submit" disabled={busy} className="rounded-lg border border-border px-3 py-2 text-sm">اعتذار عن الاستلام</button>
+      </form>}
       {requestId && r.canCancel && <button type="button" disabled={busy} onClick={() => void send({ action: "cancel", id: r.id })}>إلغاء التسليم</button>}
     </article>)}
   </section>;

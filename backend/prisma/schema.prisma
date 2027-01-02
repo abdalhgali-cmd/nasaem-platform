@@ -3072,6 +3072,10 @@ model ShiftHandoff {
   outcome        String @default("PENDING")
   resolvedAt     DateTime?
   resolvedBy     String?
+  // Reason given by a recipient who declines (outcome REJECTED).
+  note           String?
+  // Set once when the deadline passed and managers were told.
+  escalatedAt    DateTime?
 
   @@index([organizationId, outcome, dueAt])
   @@index([requestId, createdAt])
