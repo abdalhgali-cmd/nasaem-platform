@@ -230,28 +230,41 @@ export function MyCustody() {
   </section>;
 }
 
+type View="pending"|"history"|"open";
+type Page={data:Entry[];meta:{totals:Record<View,number>;page:number;pages:number;total:number}};
+
+// SEC-08: the server pages each view and counts the tabs over every row the
+// caller may see, so the numbers never depend on the page that is loaded.
 export function ExternalIntake() {
-  const [rows,setRows]=React.useState<Entry[]>();
+  const [result,setResult]=React.useState<Page>();
   const [error,fail]=React.useState("");
   const [notice,say]=React.useState("");
   const [version,bump]=React.useReducer(n=>n+1,0);
-  const [history,toggle]=React.useState<boolean|"open">(false);
+  const [view,setView]=React.useState<View>("pending");
+  const [page,setPage]=React.useState(1);
   const [active,select]=React.useState("");
   const [query,search]=React.useState("");
-  function refresh(msg:string){say(msg);fail("");setRows(undefined);select("");bump();}
+  const [term,setTerm]=React.useState("");
+  function refresh(msg:string){say(msg);fail("");setResult(undefined);select("");bump();}
+  function toggle(next:View){setView(next);setPage(1);select("");}
+  React.useEffect(()=>{const id=setTimeout(()=>{setTerm(query.trim());setPage(1);},300);return ()=>clearTimeout(id);},[query]);
   React.useEffect(()=>{
     let live=true;
-    adminRequest<{data:Entry[]}>(endpoint).then(r=>{if(live)setRows(r.data);}).catch(e=>{if(live)fail(message(e));});
+    const params=new URLSearchParams({view,page:String(page),pageSize:"20"});
+    if(term) params.set("q",term);
+    adminRequest<Page>(endpoint+"?"+params).then(r=>{if(live)setResult(r);}).catch(e=>{if(live)fail(message(e));});
     return ()=>{live=false;};
-  },[version]);
-  const visible=rows?.filter(r=>(history==="open"?r.custody&&r.custody.remaining!=="0.00":Boolean(r.decision)===history) && [r.id,r.reference,r.payer,r.receiver,r.holder,r.enteredBy,r.note].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
+  },[version,view,page,term]);
+  const rows=result?.data;
+  const totals=result?.meta.totals;
+  const visible=rows;
   return <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-    <IntakeForm saved={id=>{toggle(false);search("");refresh("حُفظ للمراجعة · "+id);}}/>
+    <IntakeForm saved={id=>{toggle("pending");search("");refresh("حُفظ للمراجعة · "+id);}}/>
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={history?secondary:button} onClick={()=>toggle(false)}>بانتظار المراجعة ({rows?.filter(r=>!r.decision).length??0})</button>
-        <button type="button" className={history===true?button:secondary} onClick={()=>toggle(true)}>سجل القرارات</button>
-        <button type="button" className={history==="open"?button:secondary} onClick={()=>toggle("open")}>العهد المفتوحة ({rows?.filter(r=>r.custody&&r.custody.remaining!=="0.00").length??0})</button>
+        <button type="button" className={view==="pending"?button:secondary} onClick={()=>toggle("pending")}>بانتظار المراجعة ({totals?.pending??0})</button>
+        <button type="button" className={view==="history"?button:secondary} onClick={()=>toggle("history")}>سجل القرارات ({totals?.history??0})</button>
+        <button type="button" className={view==="open"?button:secondary} onClick={()=>toggle("open")}>العهد المفتوحة ({totals?.open??0})</button>
         <button type="button" className={secondary} onClick={()=>refresh("")}>تحديث السجل</button>
       </div>
       <input className={input} type="search" aria-label="بحث في التحصيل" placeholder="ابحث بالمرجع أو الدافع أو المستلم" value={query} onChange={e=>search(e.target.value)}/>
@@ -267,6 +280,11 @@ export function ExternalIntake() {
         </button>
         {active===r.id && <Review entry={r} refresh={refresh}/>}
       </article>)}
+      {result && result.meta.pages>1 && <nav className="flex items-center gap-2" aria-label="صفحات التحصيل">
+        <button type="button" className={secondary} disabled={result.meta.page<=1} onClick={()=>setPage(result.meta.page-1)}>السابق</button>
+        <span className="text-sm">صفحة {result.meta.page} من {result.meta.pages} · {result.meta.total} عملية</span>
+        <button type="button" className={secondary} disabled={result.meta.page>=result.meta.pages} onClick={()=>setPage(result.meta.page+1)}>التالي</button>
+      </nav>}
     </div>
   </section>;
 }

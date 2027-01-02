@@ -205,3 +205,33 @@ test("personal custody held by an employee: they record their own remittance, se
   await finance.post(decide).send(approve).expect(200);
   assert.equal((await mine.get(path).expect(200)).body.data[0].custody.remaining,"60.00");
 });
+
+test("external finance queue (SEC-08): server pages each view, tab totals cover every row", async t => {
+  const organizationId=(await createOrganization()).id;
+  t.after(async()=>{await cleanup(organizationId);});
+  const maker=staffClient(await createStaffUser({organizationId,role:"ADMIN"}));
+  const reviewer=staffClient(await createStaffUser({organizationId,role:"ACCOUNTANT"}));
+  const tag=uniqueSuffix();
+  const ids=[];
+  for(let i=0;i<5;i++) ids.push((await send(maker,{...input,reference:`PG${tag}${i}`,payer:`Payer ${tag} ${i}`},`page-${tag}-${i}`).expect(201)).body.data.id);
+  await reviewer.post(path+"/"+ids[0]+"/review").send({action:"REJECT",reason:"wrong reference"}).expect(200);
+
+  const first=(await reviewer.get(path).query({view:"pending",pageSize:2,page:1}).expect(200)).body;
+  assert.equal(first.data.length,2);
+  assert.deepEqual(first.meta.totals,{pending:4,history:1,open:0});
+  assert.equal(first.meta.total,4);
+  assert.equal(first.meta.pages,2);
+  const last=(await reviewer.get(path).query({view:"pending",pageSize:2,page:9}).expect(200)).body;
+  assert.equal(last.meta.page,2);
+  assert.equal(last.data.length,2);
+  assert.equal(new Set([...first.data,...last.data].map(r=>r.id)).size,4);
+  // Totals are the same on every page and every view, and a search narrows only the view.
+  const history=(await reviewer.get(path).query({view:"history"}).expect(200)).body;
+  assert.deepEqual(history.meta.totals,first.meta.totals);
+  assert.deepEqual(history.data.map(r=>r.id),[ids[0]]);
+  const found=(await reviewer.get(path).query({view:"pending",q:`PG${tag}3`}).expect(200)).body;
+  assert.deepEqual(found.data.map(r=>r.id),[ids[3]]);
+  assert.equal(found.meta.totals.pending,4);
+  // Without a view the old full list stays for callers that need it (the employee's own custody page).
+  assert.equal((await reviewer.get(path).expect(200)).body.data.length,5);
+});

@@ -184,7 +184,22 @@ export async function externalQueue(req,res) {
       canReview:!d && req.user.id!==r.actorId && req.user.id!==holder?.id,
       decision:d ? {...d.payload,by:d.actor.fullName,at:d.createdAt} : null};
   });
-  res.set("Cache-Control","private, no-store").json({success:true,data});
+  // SEC-08: the finance queue is paged on the server. The counts on the tabs
+  // come from every row the caller may see, never from the current page.
+  const isOpen=r=>Boolean(r.custody && r.custody.remaining!=="0.00");
+  const totals={pending:data.filter(r=>!r.decision).length,history:data.filter(r=>r.decision).length,open:data.filter(isOpen).length};
+  const view=String(req.query.view||"");
+  if(!["pending","history","open"].includes(view)) {
+    return res.set("Cache-Control","private, no-store").json({success:true,data,meta:{totals}});
+  }
+  const q=String(req.query.q||"").trim().toLowerCase().slice(0,100);
+  const pageSize=Math.min(Math.max(Number.parseInt(req.query.pageSize,10)||20,1),100);
+  const inView=data.filter(r=>view==="open"?isOpen(r):Boolean(r.decision)===(view==="history"))
+    .filter(r=>!q || [r.id,r.reference,r.payer,r.receiver,r.holder,r.enteredBy,r.note].join(" ").toLowerCase().includes(q));
+  const pages=Math.max(Math.ceil(inView.length/pageSize),1);
+  const page=Math.min(Math.max(Number.parseInt(req.query.page,10)||1,1),pages);
+  res.set("Cache-Control","private, no-store").json({success:true,data:inView.slice((page-1)*pageSize,page*pageSize),
+    meta:{totals,view,q,page,pageSize,pages,total:inView.length}});
 }
 
 async function loadProof(row) {
