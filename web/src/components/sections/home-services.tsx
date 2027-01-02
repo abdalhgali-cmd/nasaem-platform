@@ -67,7 +67,7 @@ export function HomeServices({ catalog: initial }: { catalog: PublicCatalog }) {
           </ul>
         </div>
       )}
-      <div className="grid grid-cols-2 gap-3 [&>a]:flex [&>a]:min-h-17 [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-2xl [&>a]:px-4 [&>a]:py-3 [&_b]:flex-1 [&_b]:text-lg [&_b]:font-extrabold sm:[&_b]:text-xl">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 [&>a]:flex [&>a]:min-h-17 [&>a]:items-center [&>a]:gap-3 [&>a]:rounded-2xl [&>a]:px-4 [&>a]:py-3 [&_b]:flex-1 [&_b]:text-lg [&_b]:font-extrabold sm:[&_b]:text-xl">
         <Link href="/track" className="bg-[#e6e9f7] text-primary transition hover:bg-[#dadff4] dark:bg-card dark:text-navy"><Route className="size-8 shrink-0" aria-hidden="true" /><b>تتبّع طلبك</b><ArrowLeft className="size-6 shrink-0 max-sm:hidden" aria-hidden="true" /></Link>
         <Link href="/tickets" className="border border-border bg-card text-primary transition hover:border-primary dark:text-secondary"><ServiceArt name="flight" size={32} /><b>حجز تذكرة</b><ArrowLeft className="size-6 shrink-0 max-sm:hidden" aria-hidden="true" /></Link>
       </div>

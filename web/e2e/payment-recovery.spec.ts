@@ -88,12 +88,12 @@ test("payment recovery: lost reply on submit and on receipt, then rejection and 
     // server and finishes instead of showing an error.
     const earlier = await page.request.post(`${BACKEND}/api/contact-requests/${id}/payment-access/receipt`, {
       headers: { "X-Payment-Access": token },
-      multipart: { file: { name: "receipt.png", mimeType: "image/png", buffer: fs.readFileSync(FIXTURE) } },
+      multipart: { file: { name: "receipt.png", mimeType: "image/png", buffer: Buffer.concat([fs.readFileSync(FIXTURE), Buffer.from(`${Math.random()}`)]) } },
     });
     expect(earlier.status(), await earlier.text()).toBe(201);
     await page.route(`${BACKEND}/api/contact-requests/${id}/payment-access/receipt`, (route) => route.abort("connectionreset"));
     await step.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
-    await step.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
+    await step.getByTestId("payment-receipt-input").setInputFiles({ name: "sample-document.png", mimeType: "image/png", buffer: Buffer.concat([fs.readFileSync(FIXTURE), Buffer.from(`${Math.random()}`)]) });
     await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
     await expect(page.getByTestId("payment-status")).toHaveText("بانتظار مراجعة الدفع", { timeout: 15_000 });
     let detail = (await (await admin.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;
@@ -112,7 +112,7 @@ test("payment recovery: lost reply on submit and on receipt, then rejection and 
     await expect(trackStep).toContainText("المبلغ في الإيصال غير مطابق", { timeout: 15_000 });
     await expect(trackStep.getByTestId("payment-account").filter({ hasText: accountNumber })).toBeVisible();
     await trackStep.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
-    await trackStep.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
+    await trackStep.getByTestId("payment-receipt-input").setInputFiles({ name: "sample-document.png", mimeType: "image/png", buffer: Buffer.concat([fs.readFileSync(FIXTURE), Buffer.from(`${Math.random()}`)]) });
     await trackStep.getByRole("button", { name: "رفع الإيصال للمراجعة" }).click();
     await expect(page.getByTestId("payment-under-review")).toContainText("قيد المراجعة", { timeout: 15_000 });
     detail = (await (await admin.get(`${BACKEND}/api/contact-requests/${id}`)).json()).data;

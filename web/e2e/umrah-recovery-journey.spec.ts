@@ -139,7 +139,7 @@ test("two pilgrims: interrupted upload, resume, lost answer and retry, targeted 
     const step = page.getByTestId("payment-step");
     await expect(step.getByTestId("payment-amount")).toHaveText("1,400 SAR", { timeout: 15_000 });
     await step.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
-    await step.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
+    await step.getByTestId("payment-receipt-input").setInputFiles({ name: "sample-document.png", mimeType: "image/png", buffer: Buffer.concat([fs.readFileSync(FIXTURE), Buffer.from(`${Math.random()}`)]) });
     const receiptSent = page.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
     await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
     expect((await receiptSent).status()).toBe(201);

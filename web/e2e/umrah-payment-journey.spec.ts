@@ -217,7 +217,7 @@ for (const type of KINDS) test(`Umrah ${type.kind}: package → pilgrims + guara
     await step.getByTestId("payment-account").filter({ hasText: accountNumber }).getByRole("radio").check();
     // The bank reference (optional, normalized by the server).
     await step.getByTestId("payment-transfer-reference").fill(`trx-${stamp}`);
-    await step.getByTestId("payment-receipt-input").setInputFiles(FIXTURE);
+    await step.getByTestId("payment-receipt-input").setInputFiles({ name: "sample-document.png", mimeType: "image/png", buffer: Buffer.concat([readFileSync(FIXTURE), Buffer.from(`${Math.random()}`)]) });
     const uploaded = page.waitForResponse((r) => r.url().includes("/payment-access/receipt"));
     await step.getByRole("button", { name: "إرسال الطلب للمراجعة" }).click();
     expect((await uploaded).status()).toBe(201);
