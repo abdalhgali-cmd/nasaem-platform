@@ -39,7 +39,8 @@ test("external finance: tenant, actor, proof, concurrent claims and multi-order 
   const staff=staffClient(await make("EMPLOYEE"));
   const content=staffClient(await make("CONTENT_MANAGER"));
   await content.post(path).send(input).expect(403);
-  await staff.get(path).expect(403);
+  // An employee reads only personal custodies they hold: none here.
+  assert.deepEqual((await staff.get(path).expect(200)).body.data,[]);
   await maker.post(path).field(input).attach("image",Buffer.from("fake"),"proof.png").expect(400);
   await send(maker,{...input,destination:"PERSONAL",receiver:"not-present"},"unknown").expect(400);
   const body={...input,destination:"PERSONAL",receiver:holder.employeeNo};
@@ -168,4 +169,39 @@ test("personal custody: independent proof, rejected and partial remittances, com
   await send(maker,{...input,reference:"TEST112"},"again").expect(409);
   assert.equal(await prisma.paymentReceipt.count({where:{organizationId}}),1);
   assert.equal(await prisma.financeControl.count({where:{organizationId,kind:"EXTERNAL_ALLOCATION"}}),1);
+});
+
+test("personal custody held by an employee: they record their own remittance, see only their custody, and never approve it",async t=>{
+  const organizationId=(await createOrganization()).id;
+  t.after(()=>cleanup(organizationId));
+  const make=role=>createStaffUser({organizationId,role});
+  const holder=await make("EMPLOYEE");
+  const mine=staffClient(holder);
+  const colleague=staffClient(await make("EMPLOYEE"));
+  const maker=staffClient(await make("ADMIN"));
+  const finance=staffClient(await make("ACCOUNTANT"));
+  const intake=await send(maker,{...input,reference:"EMP0123",destination:"PERSONAL",receiver:holder.employeeNo},"emp-original").expect(201);
+  const url=path+"/"+intake.body.data.id;
+  const deposit=(client,ref,amount)=>client.post(url+"/deposit")
+    .field({day:input.day,amount,currency:"SDG",reference:ref,destination:"AGENCY",receiver:"Bank A"}).attach("image",proof(ref),"bank.png");
+  // Not visible and not depositable before finance matches the intake.
+  assert.deepEqual((await mine.get(path).expect(200)).body.data,[]);
+  await deposit(mine,"EMP200","10").expect(409);
+  const numbers=[(await receipt(organizationId,100.3)).receiptNo];
+  const {revision}=(await finance.post(url+"/review").send({action:"PREVIEW",numbers}).expect(200)).body.data;
+  await finance.post(url+"/review").send({action:"MATCH",numbers,revision,verified:true,reason:"TEST matched bank"}).expect(200);
+  const listed=(await mine.get(path).expect(200)).body.data;
+  assert.equal(listed.length,1);
+  assert.equal(listed[0].custody.remaining,"100.30");
+  assert.equal(listed[0].canReview,false);
+  assert.deepEqual((await colleague.get(path).expect(200)).body.data,[]);
+  await deposit(colleague,"EMP201","10").expect(403);
+  const id=(await deposit(mine,"EMP202","40.30").expect(201)).body.data.id;
+  const decide=path+"/"+id+"/deposit-review";
+  const approve={action:"APPROVE",verified:true,reason:"TEST matched bank"};
+  await mine.post(decide).send(approve).expect(403);
+  await mine.get(path+"/"+id+"/proof").expect(403);
+  assert.equal((await mine.get(path).expect(200)).body.data[0].custody.deposits[0].canReview,false);
+  await finance.post(decide).send(approve).expect(200);
+  assert.equal((await mine.get(path).expect(200)).body.data[0].custody.remaining,"60.00");
 });

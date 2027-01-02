@@ -204,6 +204,32 @@ function Custody({entry,refresh}:{entry:Entry;refresh:Refresh}){
   </section>;
 }
 
+// An employee's own personal custodies: balance, remittance form and its
+// review state. The server returns only custodies they hold.
+export function MyCustody() {
+  const [rows,setRows]=React.useState<Entry[]>();
+  const [error,fail]=React.useState("");
+  const [notice,say]=React.useState("");
+  const [version,bump]=React.useReducer(n=>n+1,0);
+  function refresh(msg:string){say(msg);fail("");setRows(undefined);bump();}
+  React.useEffect(()=>{
+    let live=true;
+    adminRequest<{data:Entry[]}>(endpoint).then(r=>{if(live)setRows(r.data);}).catch(e=>{if(live)fail(message(e));});
+    return ()=>{live=false;};
+  },[version]);
+  return <section className="max-w-2xl space-y-3">
+    <p className="text-sm">تسجّل هنا توريد المبالغ التي استلمتها شخصياً. يعتمدها مراجع مالي مستقل، ولا يقل الرصيد قبل الاعتماد.</p>
+    {notice && <p role="status">{notice}</p>}
+    {error && <p role="alert" className="text-destructive">{error}</p>}
+    {!rows&&!error && <p>جارٍ تحميل العهد…</p>}
+    {rows?.length===0 && <p>لا توجد عهدة مالية باسمك</p>}
+    {rows?.map(r=><article className={box} key={r.id}>
+      <p className="font-bold">{r.payer} · <bdi>{r.amount} {r.currency}</bdi> · {r.day}</p>
+      <Custody entry={r} refresh={refresh}/>
+    </article>)}
+  </section>;
+}
+
 export function ExternalIntake() {
   const [rows,setRows]=React.useState<Entry[]>();
   const [error,fail]=React.useState("");
