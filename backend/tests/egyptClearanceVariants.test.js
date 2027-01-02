@@ -4,7 +4,7 @@ import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
 import { normalizePhone } from "../src/utils/phone.js";
-import { app, request } from "./helpers/api.js";
+import { app, request, uniqueSuffix } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
 import { PDF, deliverable, staffDetail, testPhone, trackingClient, uploadReceipt } from "./helpers/workflow.js";
 import { applyEgyptEntryMode, resolveEgyptEntryMode, resolveEgyptRoute } from "../src/modules/egypt-clearance/egypt-clearance-variants.js";
@@ -58,7 +58,7 @@ function submit(variant, { phone, acceptedTotal, acceptedCurrency, answers, rout
     .field("phone", phone)
     .field("message", "TEST-EG موافقة")
     .field("visaTypeId", variant.visaType.id)
-    .field("travelers", JSON.stringify([{ fullName: "TEST-EG مسافر", passportNo: "P1234567", birthDate: "1990-01-01", isPrimary: true }]))
+    .field("travelers", JSON.stringify([{ fullName: "TEST-EG مسافر", passportNo: `T${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-8).toUpperCase()}`, birthDate: "1990-01-01", isPrimary: true }]))
     .field("documentLabels", JSON.stringify(["جواز"]))
     .field("documentRequirementIds", JSON.stringify([passport.id]))
     .field("documentTravelerIndexes", JSON.stringify(["0"]))
@@ -100,7 +100,7 @@ describe("Egypt clearance variants: unconfigured or quoted variants are not book
     const border = variants["VISA-EGYPT-CLEARANCE-BORDER"];
     const created = await request(app).post("/api/intake-drafts").send({ serviceKind: "visa", visaTypeId: border.visaType.id });
     const token = created.body.data.token;
-    await request(app).patch(`/api/intake-drafts/${token}`).send({ name: "TEST-EG", phone: testPhone(), travelerCount: 1, travelers: [{ fullName: "TEST-EG", passportNo: "P7654321", birthDate: "1991-02-02" }] });
+    await request(app).patch(`/api/intake-drafts/${token}`).send({ name: "TEST-EG", phone: testPhone(), travelerCount: 1, travelers: [{ fullName: "TEST-EG", passportNo: `T${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-8).toUpperCase()}`, birthDate: "1991-02-02" }] });
     const passport = border.requirements.find((r) => r.attachmentType === "passport_copy");
     const uploaded = await request(app).post(`/api/intake-drafts/${token}/documents`).field("label", "جواز").field("requirementId", passport.id).field("travelerIndex", "0").attach("file", PDF(), { filename: "p.pdf", contentType: "application/pdf" });
     assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
@@ -249,7 +249,7 @@ describe("Egypt clearance variants: route and a single entry-method choice", () 
     const air = variants["VISA-EGYPT-CLEARANCE-AIR"];
     const created = await request(app).post("/api/intake-drafts").send({ serviceKind: "visa", visaTypeId: air.visaType.id });
     const token = created.body.data.token;
-    await request(app).patch(`/api/intake-drafts/${token}`).send({ name: "TEST-EG", phone: testPhone(), travelerCount: 1, travelers: [{ fullName: "TEST-EG", passportNo: "P7654322", birthDate: "1991-02-02" }] });
+    await request(app).patch(`/api/intake-drafts/${token}`).send({ name: "TEST-EG", phone: testPhone(), travelerCount: 1, travelers: [{ fullName: "TEST-EG", passportNo: `T${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-8).toUpperCase()}`, birthDate: "1991-02-02" }] });
     const passport = air.requirements.find((r) => r.attachmentType === "passport_copy");
     await request(app).post(`/api/intake-drafts/${token}/documents`).field("label", "جواز").field("requirementId", passport.id).field("travelerIndex", "0").attach("file", PDF(), { filename: "p.pdf", contentType: "application/pdf" });
     const ok = await request(app).post(`/api/intake-drafts/${token}/submit`).send({ acceptedTotal: "120.00", acceptedCurrency: "USD", departureCity: "كسلا", arrivalAirport: "القاهرة" });

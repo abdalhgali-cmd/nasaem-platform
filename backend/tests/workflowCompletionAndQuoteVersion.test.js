@@ -3,7 +3,7 @@ import "./helpers/journeyLimits.js";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import prisma from "../src/config/database.js";
-import { app, request } from "./helpers/api.js";
+import { app, request, uniqueSuffix } from "./helpers/api.js";
 import { createStaffUser, staffClient } from "./helpers/staff.js";
 import { PDF, acceptAllDocuments, activityActions, createTestVisa, staffDetail, submitRequest, testPhone, trackingClient, uploadReceipt } from "./helpers/workflow.js";
 
@@ -133,7 +133,7 @@ describe("Egypt clearance completion needs its travel plan", () => {
       .field("phone", phone)
       .field("message", "TEST-WF موافقة أمنية")
       .field("visaTypeId", egypt.id)
-      .field("travelers", JSON.stringify([{ fullName: "TEST-WF مسافر مصر", passportNo: "SYNTH-WF-EGYPT", birthDate: "1990-01-01", isPrimary: true }]))
+      .field("travelers", JSON.stringify([{ fullName: "TEST-WF مسافر مصر", passportNo: `T${uniqueSuffix().replace(/[^0-9A-Za-z]/g, "").slice(-8).toUpperCase()}`, birthDate: "1990-01-01", isPrimary: true }]))
       .field("answers", JSON.stringify({ [entryRequirement.id]: typeof option === "string" ? option : option.value }))
       .field("documentLabels", JSON.stringify(["جواز"]))
       .field("documentRequirementIds", JSON.stringify([passportRequirement.id]))

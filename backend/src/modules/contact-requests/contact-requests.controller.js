@@ -90,6 +90,7 @@ const UPLOAD_REQUIREMENT_ERROR_MESSAGES = {
   PRICE_UNAVAILABLE: PRICE_UNAVAILABLE_MESSAGE,
   DUPLICATE_TRAVELER: "رقم جواز مكرر داخل الطلب نفسه. لكل مسافر جواز واحد؛ احذف التكرار أو صحّح الرقم.",
   SUBMISSION_KEY_CONFLICT: "تعذر إكمال الإرسال، يرجى المحاولة مرة أخرى",
+  DUPLICATE_ACTIVE_REQUEST: "يوجد طلب مفتوح لنفس الجواز والخدمة وتاريخ السفر. تابع طلبك الحالي، أو تواصل معنا إذا كنت تريد طلباً إضافياً.",
 };
 
 export async function storeContactRequest(req, res, next) {
@@ -134,7 +135,7 @@ export async function storeContactRequest(req, res, next) {
       });
     }
     if (contactRequest?.error) {
-      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : ["SUBMISSION_KEY_CONFLICT", "PRICE_UNAVAILABLE"].includes(contactRequest.error) || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" || contactRequest.error === "GUARANTOR_PILGRIM_LIMIT_ACROSS" ? 409 : 400;
+      const status = contactRequest.error === "FEATURE_DISABLED" ? 403 : ["SUBMISSION_KEY_CONFLICT", "PRICE_UNAVAILABLE", "DUPLICATE_ACTIVE_REQUEST"].includes(contactRequest.error) || contactRequest.error === "EGYPT_VARIANT_UNAVAILABLE" || contactRequest.error === "GUARANTOR_PILGRIM_LIMIT_ACROSS" ? 409 : 400;
       return res.status(status).json({
         success: false,
         message: UPLOAD_REQUIREMENT_ERROR_MESSAGES[contactRequest.error] || "Validation failed",

@@ -32,6 +32,7 @@ const DRAFT_ERROR_RESPONSES = {
   EXPIRED: { status: 410, message: "انتهت صلاحية هذا الطلب، يرجى بدء طلب جديد" },
   ALREADY_SUBMITTED: { status: 409, message: "تم إرسال هذا الطلب بالفعل" },
   SUBMISSION_KEY_CONFLICT: { status: 409, message: "مفتاح الإرسال مستخدم لطلب آخر" },
+  DUPLICATE_ACTIVE_REQUEST: { status: 409, message: "يوجد طلب مفتوح لنفس الجواز والخدمة وتاريخ السفر. تابع طلبك الحالي، أو تواصل معنا إذا كنت تريد طلباً إضافياً." },
   DRAFT_CHANGED: { status: 409, message: "تغيّرت بيانات الطلب أثناء الإرسال. راجعها ثم أعد المحاولة" },
   INCOMPLETE_DRAFT: { status: 400, message: "الاسم ورقم الهاتف مطلوبان قبل إرسال الطلب" },
   EGYPT_VARIANT_REQUIRED: { status: 400, message: "اختر نوع الموافقة وطريقة الدخول قبل إرسال الطلب." },
