@@ -18,6 +18,14 @@ function entries(features, prefix) {
     .filter(Boolean);
 }
 
+// Earlier default names, which say no more than the kind does.
+const STOCK_NAMES = ["تأشيرة عمرة فقط", "عمرة مع خدمات الطيران", "عمرة مع خدمات البحر"];
+/** The agency's own name for the package, or "" when it only repeats the kind. */
+export function umrahOwnName(item) {
+  const name = String(item?.name || "").trim();
+  return STOCK_NAMES.includes(name) || name === umrahPackageDetails(item).kindLabel ? "" : name;
+}
+
 export function umrahPackageDetails(item) {
   const kind = String(entries(item?.features, "KIND")[0] || "").toUpperCase();
   return {

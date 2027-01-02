@@ -7,6 +7,8 @@ import { createWorker } from "tesseract.js";
 import { acquireOcrSlot, assertOcrImageWithinLimits, releaseOcrSlot } from "../passport-ocr/passport-ocr.service.js";
 
 const JOB_TIMEOUT_MS = 30_000;
+// All turns of one picture together: a slow picture never holds the reader for long.
+const TURN_BUDGET_MS = 20_000;
 const SOLID_CONFIDENCE = 75;
 // A page photographed sideways or upside down is read again turned.
 const TURNS = [0, Math.PI / 2, -Math.PI / 2, Math.PI];
@@ -48,11 +50,13 @@ export async function readImageText(image) {
   await acquireOcrSlot();
   try {
     const worker = await getWorker();
+    const started = Date.now();
     let best = { text: "", solidWords: -1 };
     for (const turn of TURNS) {
       const read = await recognize(worker, image, turn);
       if (read.solidWords > best.solidWords) best = read;
       if (best.solidWords > FEW_WORDS * 2) break;
+      if (Date.now() - started > TURN_BUDGET_MS) throw new Error("OCR budget spent"); // not judged: staff look at it
     }
     return best;
   } finally {

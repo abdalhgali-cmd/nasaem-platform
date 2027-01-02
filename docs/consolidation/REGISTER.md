@@ -22,6 +22,31 @@ heads gave 171 contained, 13 equivalent and 53 unique (all covered by the heads 
 
 `ux/nasaem-customer-morning-20270102` (#247) is not in the table: it was merged here in full.
 
+## Tags and releases
+
+All 8 tags and the 8 releases built from them point to commits that are in `main`.
+
+## Flights
+
+| Earlier work | Where it is now |
+|---|---|
+| Manual inventory, import, FX (#8, #13, #14, #17, #18) | `flights/`, `/admin/flight-sources` |
+| Booking, tickets, payment (#12, #66, `relaxed-brahmagupta`) | `flight-bookings/`: price, seats and passenger ages decided by the server; a client's amount or customer id is never trusted |
+| Provider registry, price re-check, PNR gate (#122) | `flight-reservations/`: one reservation per operation key, unknown outcomes reconciled, tickets by staff |
+| Fares read by the airline monitors | `flight-offers.js`: old or unreviewed fares are not shown, and a total is indicative until staff confirm |
+
+Tarco, Badr, GNS and TripStack are declared and **not connected** (`connected: () => false`): they refuse to
+search or book, so nothing of theirs can be shown as live availability. Connecting one needs a contract,
+credentials and a test environment from the supplier.
+
+## Re-checked by reading the code
+
+The security and money heads were opened again and their test names compared with the current suite:
+#42 (all present), #58 (file type from its own bytes), #66 and `relaxed-brahmagupta` (main never links a
+public booking to an existing customer at all), `dreamy-wozniak` (all present), #223 (main locks the catalog
+row and the accepted total), #213 (organization guard and knowledge lock present), #224 and #226 (one outbox
+and one assignment engine, both newer).
+
 ## The 65 unique heads
 
 | Decision | Heads |

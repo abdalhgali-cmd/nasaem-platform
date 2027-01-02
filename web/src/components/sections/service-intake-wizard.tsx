@@ -21,7 +21,7 @@ import { API_URL } from "@/lib/api-url";
 import { resolveServiceHref } from "@/lib/service-routes";
 import { siteConfig } from "@/lib/site-config";
 import { isTravelPackage } from "@/lib/service-routes";
-import { UMRAH_KIND_LABELS, isValidContactPhone, umrahPackageDetails } from "@/lib/umrah-package";
+import { UMRAH_KIND_LABELS, isValidContactPhone, umrahOwnName, umrahPackageDetails } from "@/lib/umrah-package";
 import { customerErrorMessage } from "@/lib/network-error";
 import { customerAuthHeaders } from "@/lib/customer-api";
 import { emptyGuarantor, guarantorProblem, guarantorsPayload, MAX_PILGRIMS_PER_GUARANTOR, pilgrimCounts, type GuarantorForm } from "@/lib/umrah-guarantors";
@@ -1998,8 +1998,8 @@ export function ServiceIntakeWizard({
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <span className="font-bold text-foreground" data-testid="intake-option-name">{item.name}</span>
-                    {kind && UMRAH_KIND_LABELS[kind] !== item.name ? <span className="text-sm font-semibold text-primary dark:text-secondary" data-testid="package-kind">{UMRAH_KIND_LABELS[kind]}</span> : null}
+                    <span className="font-bold text-foreground" data-testid="intake-option-name">{(kind ? umrahOwnName(item as PublicService) || UMRAH_KIND_LABELS[kind] : "") || item.name}</span>
+                    {kind && umrahOwnName(item as PublicService) ? <span className="text-sm font-semibold text-primary dark:text-secondary" data-testid="package-kind">{UMRAH_KIND_LABELS[kind]}</span> : null}
                     {service !== "package" ? (
                       <span className="text-xs text-muted-foreground">{(item as PublicVisaType).country}</span>
                     ) : null}
@@ -2570,7 +2570,7 @@ export function ServiceIntakeWizard({
               <div className="rounded-xl border border-border/70 p-4" data-testid="review-package">
                 <ReviewHeading title="الباقة" onEdit={() => goToSection("select")} />
                 <div className="mt-2 flex flex-col gap-1 text-muted-foreground">
-                  <span className="font-semibold text-foreground">{selectedPackage.name}</span>
+                  <span className="font-semibold text-foreground">{(umrahKind ? umrahOwnName(selectedPackage) || UMRAH_KIND_LABELS[umrahKind] : "") || selectedPackage.name}</span>
                   {umrahPackageDetails(selectedPackage.features).included.length ? (
                     <span>يشمل: {umrahPackageDetails(selectedPackage.features).included.join("، ")}</span>
                   ) : null}

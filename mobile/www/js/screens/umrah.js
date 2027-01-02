@@ -1,6 +1,6 @@
 import { esc, toast, skeletonList, confirmDialog } from "../ui.js";
 import { startingPrice, sdgText, sdgUnavailable, SDG_UNAVAILABLE_NOTICE, shortDescription, durationOf } from "../service-view.js";
-import { umrahTripFacts, isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahPackageDetails, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
+import { umrahTripFacts, isApprovedUmrahPackage, isUmrahPackage, umrahLoadState, umrahOwnName, umrahPackageDetails, umrahPriceText, UMRAH_PRICE_MISSING } from "../umrah-view.js";
 import { icon } from "../icons.js";
 import { railHtml, stepHeadHtml } from "../step-rail.js";
 import { enterStep } from "../flow-view.js";
@@ -156,7 +156,7 @@ function packageCard(pkg) {
   // The kind in the agency's own words; the package's name too when it says
   // more (two flight packages are told apart by it).
   const title = details.kindLabel || pkg.name;
-  const own = pkg.name && pkg.name !== title ? pkg.name : "";
+  const own = details.kindLabel ? umrahOwnName(pkg) : "";
   const fixed = umrahPriceText(pkg);
   const price = startingPrice(pkg);
   const sdg = fixed && price ? sdgText(price) || (sdgUnavailable(price) ? SDG_UNAVAILABLE_NOTICE : "") : "";
@@ -188,7 +188,7 @@ function mountIntake(bodyEl, item, baseItem = null, { onEditPackage = null, onCo
   bodyEl.querySelector("#umrahIntakeMount").replaceChildren(mount);
   const fixed = umrahPriceText(item);
   const selection = {
-    summary: `الباقة المختارة: ${umrahPackageDetails(item).kindLabel || item.name} — ${fixed}`,
+    summary: `الباقة المختارة: ${[umrahPackageDetails(item).kindLabel, umrahOwnName(item)].filter(Boolean).join("، ") || item.name} — ${fixed}`,
     details: { type: "UMRAH_PACKAGE", packageId: item.id, name: item.name, basePrice: startingPrice(item)?.amount ?? null, currency: startingPrice(item)?.currency ?? null },
   };
   renderIntakeScreen({ bodyEl: mount, setTitle: () => {}, item, selection, fallbackRequirementsItem: baseItem, showSelection: false, requireChecklist: true, onEditPackage,

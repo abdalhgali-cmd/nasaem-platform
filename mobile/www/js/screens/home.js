@@ -48,10 +48,10 @@ export async function renderHomeScreen({ bodyEl }) {
         <ul class="nx-cards" id="homeServices">${HOME_GROUPS.map((group) => groupCard(group)).join("")}</ul>
       </section>
 
-      <button class="nx-track" id="homeTicketsBtn">${icon("flight", { size: 28 })}<b>حجز تذكرة</b>${icon("chevron-end", { size: 24 })}</button>
-      <button class="nx-track" id="homeTrackBtn">
-        ${icon("route", { size: 34 })}<b>تتبّع طلبك</b>${icon("chevron-end", { size: 24 })}
-      </button>
+      <div class="nx-pair">
+        <button class="nx-track" id="homeTrackBtn">${icon("route", { size: 28 })}<b>تتبّع طلبك</b></button>
+        <button class="nx-track" id="homeTicketsBtn">${icon("flight", { size: 28 })}<b>حجز تذكرة</b></button>
+      </div>
       <section class="nx-stack" id="homeBanners" aria-labelledby="homeBannersTitle" hidden></section>
       <div class="nx-more">
         <button type="button" class="nx-quiet" id="homeSmartGuideBtn"><span>محتاج مساعدة في الاختيار؟</span>${icon("chevron-start", { size: 18 })}</button>
