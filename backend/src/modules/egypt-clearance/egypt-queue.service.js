@@ -1,4 +1,5 @@
 import { attachReviews } from "./delivery-review.js";
+import { employeeVisibleWhere } from "../contact-request-workflow/staff-visibility.js";
 import { flagPendingFollowups } from "./pending-followups.js";
 // Staff queue and travel schedule for Egypt security approval requests of
 // one organization. Every stage is derived from the request's stored facts
@@ -195,6 +196,8 @@ export async function listEgyptQueue(organizationId, { stage, filter, entryMode,
       organizationId,
       visaType: { code: { in: EGYPT_CODES } },
       ...assigneeWhere,
+      // S-04: an employee's queue holds only their own, unassigned and offered requests.
+      ...(viewerRole === "EMPLOYEE" && userId ? { AND: [employeeVisibleWhere(userId)] } : {}),
       ...(includeClosed || stage === "CLOSED" ? {} : { status: { not: "CLOSED" } }),
       ...(from || to ? { travelEntryDate: { ...(from ? { gte: new Date(`${from}T00:00:00.000Z`) } : {}), ...(to ? { lte: new Date(`${to}T00:00:00.000Z`) } : {}) } } : {}),
       ...(term

@@ -1,6 +1,7 @@
 import prisma from "../config/database.js";
 import { deriveServiceKind } from "../modules/contact-request-progress/request-progress.js";
 import { withStaffRequestScope } from "../modules/contact-request-workflow/staff-request-scope.js";
+import { CLAIM_VIEW_ROUTES, offeredTo } from "../modules/contact-request-workflow/staff-visibility.js";
 
 // Staff resource routes fail closed with 404 when the id belongs to another
 // organization. Returning the same response as a nonexistent id avoids
@@ -33,7 +34,7 @@ export async function requireContactRequestOrganizationOnly(req, res, next) {
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 // T10: a regular EMPLOYEE may change an Umrah request only while it is
-// assigned to them; any other service only while it is unassigned or theirs. Reading is open to all staff. Managers (ADMIN,
+// assigned to them; any other service only while it is unassigned or theirs. Reading follows S-04 (enforceEmployeeRead). Managers (ADMIN,
 // SUPER_ADMIN) keep their authority (including reassigning), and the finance
 // role is unchanged: it only reaches finance actions through its own guards.
 // An unassigned request is taken with the explicit, concurrency-safe claim
@@ -41,8 +42,9 @@ const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 // (owner decision 2027-01-02).
 async function enforceUmrahAssignment(req, res, next, contactRequest) {
   // An employee using their financial authorization acts as the accountant.
-  if ((req.actingRole || req.user.role) !== "EMPLOYEE" || READ_METHODS.has(req.method)) return next();
+  if ((req.actingRole || req.user.role) !== "EMPLOYEE") return next();
   if (contactRequest.assignedUserId === req.user.id) return next();
+  if (READ_METHODS.has(req.method)) return enforceEmployeeRead(req, res, next, contactRequest);
   if (await outsideDepartment(req, contactRequest)) return refuseDepartment(res);
   // Every service: a request assigned to a colleague is theirs to change
   // (audit 2027-01-02; it used to hold for Umrah only). Reassignment or an
@@ -53,6 +55,23 @@ async function enforceUmrahAssignment(req, res, next, contactRequest) {
   // Owner decision 2027-01-02 (OPS-02): every service — an unassigned request
   // is claimed first (POST /:id/claim), then changed. Managers are not bound.
   return res.status(409).json({ success: false, code: "CLAIM_REQUIRED", message: "هذا الطلب غير مُسند لأحد. استلمه أولًا ثم تابع العمل عليه." });
+}
+
+// S-04 least-privilege reads (owner decision 2027-01-02). The employee is not
+// the assignee here. A pending handoff offered to them opens the request so
+// they can decide; a colleague's request stays closed; an unassigned one shows
+// only the claim view (CLAIM_VIEW_ROUTES, masked in the controller).
+async function enforceEmployeeRead(req, res, next, contactRequest) {
+  if (await outsideDepartment(req, contactRequest)) return refuseDepartment(res);
+  if (await offeredTo(contactRequest.id, req.user.id)) return next();
+  if (contactRequest.assignedUserId) {
+    return res.status(403).json({ success: false, code: "ASSIGNED_TO_OTHER", message: "هذا الطلب مُسند إلى موظف آخر. يعيد المدير إسناده إذا لزم." });
+  }
+  if (CLAIM_VIEW_ROUTES.has(req.route?.path)) {
+    req.staffView = "CLAIM";
+    return next();
+  }
+  return res.status(409).json({ success: false, code: "CLAIM_REQUIRED", message: "استلم الطلب أولًا لتطّلع على ملفاته وبياناته الكاملة." });
 }
 
 // A department the managers closed to its members (restrictToMembers): another

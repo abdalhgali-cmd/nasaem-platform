@@ -4,7 +4,8 @@ States: NOT_STARTED, IN_PROGRESS, IMPLEMENTED, TESTED, REVIEWED, MERGED, QA_DEPL
 
 | ID | Pri | Task | State | Files | Acceptance | Blocker / next |
 |---|---|---|---|---|---|---|
-| SEC-04 | P1 | Least-privilege reads: employee sees full request/passports only when assigned, department member, or delegated; unassigned queue shows minimum fields to claim; managers org-wide; accountant finance fields only | NOT_STARTED | organization.middleware, contact-requests list/search, documents download, dashboards, exports | RBAC matrix doc + 403/404 tests per endpoint family | large; design first |
+| SEC-04 | P1 | Least-privilege reads for requests (phase 1) | IMPLEMENTED, TESTED | organization.middleware, staff-visibility.js, list/Egypt queue/ops board | `leastPrivilegeReads.test.js` 4/4; full backend 1817 with 3 tests updated to the new rule; 12 employee E2E files pass locally | PR pending CI |
+| SEC-04b | P2 | Same model for catalog orders, customers, order documents, support chat, notifications; mask phone/e-mail in list rows of unassigned requests | NOT_STARTED | orders, customers, documents | — | — |
 | SEC-05 | P1 | Outbox for Order/Payment WhatsApp + admin alert | MERGED, QA_DEPLOYED | payments.controller, orders.service, customer-messages | no direct `sendWhatsAppMessage` outside OTP; retry/dead-letter tests | #253; `outboundMessageOutbox.test.js` |
 | OPS-01 | P1 | Refuse exact duplicate active request (org + normalized passport + service/variant + travel date); audited admin exception | MERGED, QA_DEPLOYED | case-intelligence, contact-requests intake | concurrent-submission test | #251; `duplicateActiveRequest.test.js` |
 | OPS-02 | P1 | Claim required before sensitive actions in every service (today Umrah only for unassigned) | MERGED, QA_DEPLOYED | organization.middleware, workflow-lock | per-service tests; E2E adjusted | claim branch in #257; 24 test files now claim first |
@@ -24,4 +25,4 @@ States: NOT_STARTED, IN_PROGRESS, IMPLEMENTED, TESTED, REVIEWED, MERGED, QA_DEPL
 | EXT-05 | — | Commercial prices B-01..B-03 | BLOCKED | — | — | owner |
 | DAST-01 | P2 | OWASP ZAP baseline against QA; MobSF static scan of the QA APK | NOT_STARTED | — | report with findings triaged | — |
 
-**Next task:** SEC-04 (least-privilege reads), design first.
+**Next task:** SEC-04b, then SVC-01.

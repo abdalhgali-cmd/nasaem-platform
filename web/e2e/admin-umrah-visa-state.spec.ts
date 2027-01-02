@@ -157,7 +157,7 @@ test.describe.serial("Umrah visa state", () => {
     await assertNoHorizontalOverflow(page);
   });
 
-  test("EMPLOYEE: an unassigned request is claimed first; a colleague then sees it read-only; the server enforces it", async ({ browser }) => {
+  test("EMPLOYEE: an unassigned request is claimed first; a colleague then cannot open it (S-04); the server enforces it", async ({ browser }) => {
     const row = (await (await admin.request.get(`${BACKEND}/api/contact-requests/${requestId}`)).json()).data;
     expect(row.assignedUserId ?? null).toBeNull();
     const first = await staffPage(browser, admin, "EMPLOYEE");
@@ -175,9 +175,13 @@ test.describe.serial("Umrah visa state", () => {
     await expect(first.page.getByTestId("umrah-claim")).toHaveCount(0);
     await expect(first.page.getByTestId("visa-state-form")).toBeVisible();
 
+    // S-04 (owner decision 2027-01-02): a colleague's request is closed to reading too.
+    const read = await second.page.request.get(`${BACKEND}/api/contact-requests/${requestId}`);
+    expect(read.status()).toBe(403);
+    expect((await read.json()).code).toBe("ASSIGNED_TO_OTHER");
     await second.page.goto(`${WEB}/admin/cases?requestId=${requestId}&tab=umrah`);
-    await expect(second.page.locator("#umrah-workspace")).toBeVisible({ timeout: 20_000 });
-    await expect(second.page.getByTestId("umrah-readonly")).toContainText("للقراءة فقط");
+    await expect(second.page.getByText("هذا الطلب مُسند إلى موظف آخر").first()).toBeVisible({ timeout: 20_000 });
+    await expect(second.page.locator("#umrah-workspace")).toHaveCount(0);
     await expect(second.page.getByTestId("umrah-claim")).toHaveCount(0);
     await expect(second.page.getByTestId("visa-state-form")).toHaveCount(0);
     const refused = await second.page.request.patch(`${BACKEND}/api/contact-requests/${requestId}/travelers/${travelers[1].id}/visa-state`, { headers, data: { state: "IN_PROGRESS" } });

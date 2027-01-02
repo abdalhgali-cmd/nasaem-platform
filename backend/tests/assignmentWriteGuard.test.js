@@ -56,8 +56,11 @@ test("another employee cannot change an Egypt request assigned to a colleague; t
   assert.equal(unchanged.travelEntryDate, null);
   assert.equal((await staffClient(owner).patch(`/api/contact-requests/${row.id}/egypt/travel-date`).send(body)).status, 200);
   assert.equal((await staffClient(manager).patch(`/api/contact-requests/${row.id}/egypt/travel-date`).send({ ...body, entryDate: addDays(21) })).status, 200);
-  // Reading stays open to staff.
-  assert.equal((await staffClient(other).get(`/api/contact-requests/${row.id}/egypt`)).status, 200);
+  // S-04 (owner decision 2027-01-02): a colleague's request is closed to reading too.
+  const read = await staffClient(other).get(`/api/contact-requests/${row.id}/egypt`);
+  assert.equal(read.status, 403);
+  assert.equal(read.body.code, "ASSIGNED_TO_OTHER");
+  assert.equal((await staffClient(owner).get(`/api/contact-requests/${row.id}/egypt`)).status, 200);
 });
 
 // Owner decision 2027-01-02 (OPS-02) replaced "no claim outside Umrah":
