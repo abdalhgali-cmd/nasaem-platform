@@ -11,6 +11,7 @@ import { renderSmartGuideScreen } from "./screens/smart-guide.js";
 import { renderServicesScreen, renderVisasHubScreen, renderPackagesHubScreen, renderServiceDetailScreen } from "./screens/services.js";
 import { renderUmrahScreen } from "./screens/umrah.js";
 import { renderFlightsScreen } from "./screens/flights.js";
+import { renderTicketsScreen } from "./screens/tickets.js";
 import { renderFerriesScreen } from "./screens/ferries.js";
 import { renderHotelsScreen } from "./screens/hotels.js";
 import { renderEgyptClearanceScreen } from "./screens/egypt-clearance.js";
@@ -64,6 +65,7 @@ function registerAllScreens() {
   registerScreen("serviceInfo", renderServiceInfoScreen);
   registerScreen("serviceDetail", renderServiceDetailScreen);
   registerScreen("umrah", renderUmrahScreen);
+  registerScreen("tickets", renderTicketsScreen);
   registerScreen("flights", renderFlightsScreen);
   registerScreen("ferries", renderFerriesScreen);
   registerScreen("hotels", renderHotelsScreen);

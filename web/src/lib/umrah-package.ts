@@ -5,8 +5,8 @@ export type UmrahPackageKind = "VISA_ONLY" | "AIR" | "SEA";
 
 export const UMRAH_KIND_LABELS: Record<UmrahPackageKind, string> = {
   VISA_ONLY: "تأشيرة فقط",
-  AIR: "مع خدمات الطيران",
-  SEA: "مع خدمات البحر",
+  AIR: "عمرة مع خدمات بالطيران",
+  SEA: "عمرة مع خدمات بالبحر",
 };
 
 const KINDS = Object.keys(UMRAH_KIND_LABELS) as UmrahPackageKind[];

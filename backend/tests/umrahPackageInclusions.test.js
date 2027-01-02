@@ -6,7 +6,9 @@ test("Umrah flight and sea defaults include lodging and local transport, not mea
   for (const code of ["SVC-UMRAH-AIR", "SVC-UMRAH-SEA"]) {
     const item = UMRAH_PACKAGE_TYPES.find((entry) => entry.code === code);
     assert.ok(item.features.includes("INCLUDED: السكن"));
-    assert.ok(item.features.includes("INCLUDED: التنقلات داخل المملكة"));
+    assert.ok(item.features.includes("INCLUDED: الترحيل"));
+    assert.ok(item.features.includes("INCLUDED: زيارة المشاعر المقدسة في مكة والمدينة"));
+    assert.ok(item.features.some((entry) => /^INCLUDED: تذاكر .*ذهاباً وعودة$/.test(entry)));
     assert.ok(item.features.includes("EXCLUDED: الإعاشة (الوجبات)"));
     assert.ok(!item.features.includes("EXCLUDED: السكن"));
     assert.ok(!item.features.includes("EXCLUDED: النقل داخل السعودية"));

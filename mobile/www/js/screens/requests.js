@@ -545,24 +545,12 @@ export async function renderRequestDetailScreen({ bodyEl, setTitle, params }) {
     `;
 
     const panel = bodyEl.querySelector("#trackingActionPanel");
-    bodyEl.querySelectorAll(".umrah-tickets-btn").forEach((ticketButton) => ticketButton.addEventListener("click", async (event) => {
-      const button = event.currentTarget;
-      const mode = button.dataset.ticketMode;
-      if (button.disabled) return;
-      button.disabled = true;
-      const done = () => { toast("أُرسل طلب حجز التذاكر إلى الوكالة"); load(); };
-      if (viaTracking) {
-        button.disabled = false;
-        return ensureTrackingAndRun(panel, () => tracking.requestUmrahTickets(request.id, mode), { onDone: done });
+    bodyEl.querySelector("#umrahBookTicket")?.addEventListener("click", () => {
+      const booking = umrah?.ticketBooking;
+      if (booking?.available && !booking.inquiryId) {
+        go("tickets", { modes: booking.modes || [booking.mode] }, { title: "حجز تذكرة" });
       }
-      try {
-        await api(`/customer/requests/${request.id}/umrah/tickets`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
-        done();
-      } catch (error) {
-        toast(error.message, { tone: "error" });
-        button.disabled = false;
-      }
-    }));
+    });
     bindProgressTrack(bodyEl, { request, progress: request.progress, esc });
     if (umrah) bindUmrahJourney(bodyEl, runProgressAction);
 

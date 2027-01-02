@@ -9,7 +9,7 @@ import type { PublicSiteSettings } from "@/lib/public-settings";
 
 type LogoUrls = { light?: string; dark?: string };
 
-const FORM_ROUTES = ["/umrah", "/track", "/contact", "/flights", "/ferries", "/flight-booking", "/hotels", "/account"];
+const FORM_ROUTES = ["/umrah", "/track", "/contact", "/flights", "/ferries", "/tickets", "/flight-booking", "/hotels", "/account"];
 const FORM_ROUTE_PREFIXES = ["/visas/", "/services/", "/account/"];
 
 export function isFormRoute(pathname: string) {

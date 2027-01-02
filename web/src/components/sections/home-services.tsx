@@ -67,6 +67,7 @@ export function HomeServices({ catalog: initial }: { catalog: PublicCatalog }) {
           </ul>
         </div>
       )}
+      <Link href="/tickets" className="flex min-h-17 items-center gap-4 rounded-2xl border border-border bg-card px-5 py-3 text-primary dark:text-secondary"><ServiceArt name="flight" size={44} /><b className="flex-1 text-xl font-extrabold">حجز تذكرة</b><ArrowLeft className="size-6 shrink-0" aria-hidden="true" /></Link>
       <Link href="/track" className="flex min-h-17 items-center gap-4 rounded-2xl bg-[#e6e9f7] px-5 py-3 text-primary transition hover:bg-[#dadff4] dark:bg-card dark:text-navy">
         <Route className="size-8 shrink-0" aria-hidden="true" /><b className="flex-1 text-xl font-extrabold">تتبّع طلبك</b><ArrowLeft className="size-6 shrink-0" aria-hidden="true" />
       </Link>
